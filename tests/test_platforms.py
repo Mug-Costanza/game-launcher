@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Pretends to be Linux, a Mac and Windows, with made-up folders in a temporary home, and checks which games are found and how they would start. Starts nothing.
     /usr/bin/python3 tests/test_platforms.py"""
-import importlib.machinery, importlib.util, os, plistlib, struct, subprocess, sys, tempfile, unittest, urllib.request
+import importlib.machinery, importlib.util, json, os, plistlib, sqlite3, struct, subprocess, sys, tempfile, unittest, urllib.request
 from unittest import mock
 sys.dont_write_bytecode = True; REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def put(path, data=b""):
@@ -22,7 +22,7 @@ class Platforms(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.home = t.name
         for s, n in ROMS.items(): put(f"{self.home}/Games/ROMs/{s}/{n}", b"x")
-    def games(self, m): return {g["name"]: g for g in m.scan()}
+    def games(self, m): found = m.scan(); self.names = [g["name"] for g in found]; return {g["name"]: g for g in found}
     def test_linux(self):
         steam(self.home + "/.steam/steam", self.home + "/lib"); os.makedirs(self.home + "/.local/share/flatpak/app/org.DolphinEmu.dolphin-emu"); m = self.load("linux"); f = self.home + "/Games/ROMs/"
         with mock.patch.object(m, "ROMS", [self.home + "/Games/ROMs"]): g = self.games(m)
@@ -55,6 +55,59 @@ class Platforms(unittest.TestCase):
             with mock.patch.object(m, "running", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("isn't installed", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))
             for running, ident, want in ((1000, "1000,0", True), (0, "1000,0", False), (5, "1000,0", False), (5, f"{3000000000 << 32 | 0x02000000},3000000000", True)):
                 with mock.patch.object(m, "registry", return_value=running): self.assertEqual(m.still_on("steam", ident)(), want)
+    def item(self, top, name, **more):
+        """One of Epic's notes about an installed game, with its folder."""
+        d = f"{self.home}/Epic/{name}"; os.makedirs(d, exist_ok=True)
+        put(f"{top}/EpicGamesLauncher/Data/Manifests/{name}.item", json.dumps({"AppName": name, "DisplayName": name + "™", "CatalogNamespace": "ns", "CatalogItemId": "it", "MainGameAppName": name, "AppCategories": ["public", "games", "applications"], "InstallLocation": d, **more}))
+    def cave(self, path, exe, flavor):
+        d = self.home + "/itch"; put(f"{d}/{exe}/x" if flavor == "app-macos" else f"{d}/{exe}"); os.makedirs(os.path.dirname(path)); db = sqlite3.connect(path)
+        db.executescript("CREATE TABLE games (id, title, classification); CREATE TABLE caves (game_id, custom_install_folder, install_location_id, install_folder_name, verdict); CREATE TABLE install_locations (id, path);")
+        ok = json.dumps({"candidates": [{"path": "index.html", "flavor": "html"}, {"path": exe, "flavor": flavor}]}); db.execute("INSERT INTO install_locations VALUES ('a', ?)", (self.home,))
+        for i, name, kind, own, v in ((1, "Paper Boat", "game", "", ok), (2, "Level Maker", "tool", "", ok), (3, "Broken Boat", "game", "", "{"), (4, "Web Boat", "game", "", json.dumps({"candidates": [{"path": "index.html", "flavor": "html"}]}))): db.execute("INSERT INTO games VALUES (?, ?, ?)", (i, name, kind)); db.execute("INSERT INTO caves VALUES (?, ?, 'a', 'itch', ?)", (i, own, v))
+        db.commit(); db.close()
+    def heroic(self, top):
+        """Heroic with one game that Epic's own program has too and one of its own."""
+        for i in ("Orbit", "Solo"): os.makedirs(f"{self.home}/Heroic/{i}", exist_ok=True)
+        put(top + "/legendaryConfig/legendary/installed.json", json.dumps({i: {"install_path": f"{self.home}/Heroic/{i}"} for i in ("Orbit", "Solo")}))
+        put(top + "/store_cache/legendary_library.json", json.dumps({"library": [{"app_name": i, "title": i, "runner": "legendary"} for i in ("Orbit", "Solo")]})); put(top + "/store_cache/gog_library.json", "{")
+    def quiet(self, m):
+        """Broken files are reported; keep that out of the test's own output."""
+        with mock.patch.object(sys, "stderr", __import__("io").StringIO()) as e: g = self.games(m); return g, e.getvalue()
+    def test_windows_stores(self):
+        """Other stores' games on Windows, from made-up files and registry entries, some of them broken."""
+        h = self.home; P, P86, D, R, L = (f"{h}/{x}" for x in ("PF", "PF86", "Data", "Roaming", "L")); env = {"LOCALAPPDATA": L, "ProgramFiles": P, "ProgramFiles(x86)": P86, "ProgramData": D, "APPDATA": R}
+        steam(P86 + "/Steam", h + "/lib"); self.item(D + "/Epic", "Orbit"); self.item(D + "/Epic", "Star Miner"); self.item(D + "/Epic", "UE_5.4", AppCategories=["public", "engines"]); self.item(D + "/Epic", "Orbit Skins", MainGameAppName="Orbit", AppCategories=["addons"]); self.item(D + "/Epic", "Brush Pack", AppCategories=["plugins", "plugins/engine"])
+        self.item(D + "/Epic", "Half", bIsIncompleteInstall=True); self.item(D + "/Epic", "Editor", AppCategories=["public", "applications"]); self.item(D + "/Epic", "Gone", InstallLocation=h + "/nowhere"); self.item(D + "/Epic", "Moved", InstallLocation=h + "/nowhere", CatalogItemId=""); put(D + "/Epic/UnrealEngineLauncher/LauncherInstalled.dat", json.dumps({"InstallationList": [{"AppName": "Moved", "InstallLocation": h + "/Epic/Moved"}]}))
+        for n, b in (("a", "{"), ("b", "[]"), ("c", "{}"), ("d", '{"AppName": 5}'), ("e", b"\xff\xfe\0")): put(f"{D}/Epic/EpicGamesLauncher/Data/Manifests/{n}.item", b)
+        G = h + "/GOG"; put(G + "/Quest/bin/quest.exe"); put(G + "/Quest/goggame-11.info", json.dumps({"gameId": "11", "rootGameId": "11", "playTasks": [{"path": "setup.exe"}, {"isPrimary": True, "path": "bin\\quest.exe", "arguments": '-a "b c"', "workingDir": "bin"}]})); put(G + "/Old/old.exe"); put(G + "/Bad/bad.exe"); put(G + "/Bad/goggame-14.info", "{"); put(G + "/My Game/my.exe")
+        A = P + "/EA Games/"; xml = lambda i, t, exe: f'<?xml version="1.0"?><DiPManifest><contentIDs><contentID>{i}</contentID><contentID>9</contentID></contentIDs><gameTitles><gameTitle locale="de_DE">Falsch</gameTitle><gameTitle locale="en_US">{t}</gameTitle></gameTitles><runtime><launcher><filePath>[HKEY_LOCAL_MACHINE\\X\\Install Dir]{exe}</filePath></launcher></runtime></DiPManifest>'
+        put(A + "Goal/__Installer/installerdata.xml", xml(71, "Goal™ 26", "goal.exe")); put(A + "Goal/goal.exe"); put(A + "Coming/__Installer/installerdata.xml", xml(72, "Coming", "coming.exe")); put(A + "Torn/__Installer/installerdata.xml", "<DiP"); put(h + "/Else/Tank/__Installer/installerdata.xml", xml(73, "Tank", "tank.exe")); put(h + "/Else/Tank/tank.exe"); put(h + "/Classic/x.exe")
+        put(D + "/Origin/LocalContent/Classic/c.mfst", "?id=OFB-EAST%3a5&dipinstallpath=&dipInstallPath=" + (h + "/Classic").replace("/", "%5c")); put(D + "/Origin/LocalContent/S/s.mfst", "?id=5%40steam&dipInstallPath=" + h + "/Else"); put(D + "/Origin/LocalContent/S/t.mfst", b"\xff\0")
+        for x in ("Ubi/Isle", "Bnet/Hero", "Bnet/Star", "Amz/Farm"): os.makedirs(f"{h}/{x}")
+        put(P86 + "/Battle.net/Battle.net.exe"); part = lambda n, b: bytes([n << 3 | 2, len(b)]) + b; put(D + "/Battle.net/Agent/product.db", part(1, part(1, b"s2_enus") + part(2, b"s2") + part(3, part(1, (h + "/Bnet/Star").encode()) + b"\x10\x01")) + part(1, b"\x0a\x50") + part(1, part(1, b"agent") + part(3, part(1, h.encode()))))
+        os.makedirs(L + "/Amazon Games/Data/Games/Sql"); db = sqlite3.connect(L + "/Amazon Games/Data/Games/Sql/GameInstallInfo.sqlite"); db.execute("CREATE TABLE DbSet (Id, ProductTitle, InstallDirectory, Installed)")
+        for r in (("amzn1.x", "Farm", h + "/Amz/Farm", 1), ("amzn1.y", "Not now", h, 0), ("amzn1.z", None, None, 1)): db.execute("INSERT INTO DbSet VALUES (?, ?, ?, ?)", r)
+        db.commit(); db.close(); self.cave(R + "/itch/db/butler.db", "boat.exe", "windows"); self.heroic(R + "/heroic")
+        keys = {r"Software\GOG.com\Games": [("11", {"gameid": "11", "gamename": "Quest", "path": G + "/Quest"}), ("12", {"gameid": "12", "gamename": "Quest Extra", "path": G + "/Quest", "dependson": "11"}), ("13", {"gamename": "Old", "path": G + "/Old", "exe": G + "/Old/old.exe", "launchparam": "-x"}), ("14", {"gamename": "Bad", "path": G + "/Bad"}), ("15", {}), ("16", {"gamename": "My Game", "path": G + "/My Game", "exe": G + "/My Game/my.exe"})],
+            r"Software\Ubisoft\Launcher\Installs": [("635", {"installdir": h + "/Ubi/Isle/"}), ("636", {"installdir": h + "/lib/steamapps/common/Star Miner/"}), ("x", {"installdir": h + "/Ubi"}), ("637", {})],
+            r"Software\Microsoft\Windows\CurrentVersion\Uninstall": [("Uplay Install 635", {"displayname": "Isle Raider®"}), ("{1}", {"installlocation": h + "/Else/Tank\\"}), ("Hearthstone", {"installlocation": h + "/Bnet/Hero", "uninstallstring": '"C:\\ProgramData\\Battle.net\\Agent\\Blizzard Uninstaller.exe" --lang=enUS --uid=hs_beta --displayname="Hearthstone"'}), ("T", {"installlocation": h, "uninstallstring": "Battle.net --uid=prometheus_test "}), ("odd", {"installlocation": 5})]}
+        with mock.patch.object(subprocess, "run"): m = self.load("win32", env)
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: keys[k]), mock.patch.object(m, "opens", return_value=True):
+            every, said = self.quiet(m); g = {n: x for n, x in every.items() if x["group"] in m.STORES.values()}
+            self.assertEqual({n: x["group"] for n, x in g.items()}, {"Orbit": "Epic Games", "Moved": "Epic Games", "Solo": "Epic Games", "Quest": "GOG", "Old": "GOG", "My Game": "GOG", "Goal 26": "EA", "Tank": "EA", "Classic": "EA", "Isle Raider": "Ubisoft", "Hearthstone": "Battle.net", "StarCraft II": "Battle.net", "Farm": "Amazon Games", "Paper Boat": "itch.io"})
+            self.assertEqual({n: x["cmd"] for n, x in g.items()}, {"Orbit": ["open", "com.epicgames.launcher://apps/ns%3Ait%3AOrbit?action=launch&silent=true"], "Moved": ["open", "com.epicgames.launcher://apps/Moved?action=launch&silent=true"], "Solo": ["open", "heroic://launch/legendary/Solo?gui=false"],
+                "Quest": ["open", G + "/Quest/bin/quest.exe", '-a "b c"', G + "/Quest/bin"], "Old": ["open", G + "/Old/old.exe", "-x", G + "/Old"], "My Game": ["open", G + "/My Game/my.exe", "", G + "/My Game"], "Goal 26": ["open", "origin2://game/launch?offerIds=71,9&autoDownload=1"], "Tank": ["open", "origin2://game/launch?offerIds=73,9&autoDownload=1"], "Classic": ["open", "origin2://game/launch?offerIds=OFB-EAST:5&autoDownload=1"],
+                "Isle Raider": ["open", "uplay://launch/635/0"], "Hearthstone": [P86 + "/Battle.net/Battle.net.exe", "--exec=launch WTCG"], "StarCraft II": [P86 + "/Battle.net/Battle.net.exe", "--exec=launch S2"], "Farm": ["open", "amazon-games://play/amzn1.x"], "Paper Boat": ["open", h + "/itch/boat.exe", "", h + "/itch"]})
+            self.assertEqual(every["Star Miner"]["group"], "Steam"); self.assertEqual(sorted(self.names).count("My Game") + sorted(self.names).count("Orbit") + sorted(self.names).count("Star Miner"), 3); self.assertIn("epic_games", said); self.assertIn("gog_games", said)
+            self.assertIsNone(m.trouble(g["Quest"])); self.assertIn("isn't installed", m.trouble({**g["Quest"], "folder": h + "/nowhere"}))
+            with mock.patch.object(m, "programs", lambda: [G + "/Quest\\bin\\quest.exe"]): self.assertTrue(m.still_on("folder", G + "/Quest")()); self.assertFalse(m.still_on("folder", G + "/Que")())
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: []), mock.patch.object(m, "opens", return_value=False): self.assertEqual({x["group"] for x in self.quiet(m)[0].values()} & set(m.STORES.values()), {"Battle.net", "itch.io"})      # those two don't go by addresses
+    def test_mac_stores(self):
+        S = self.home + "/Library/Application Support"; A = self.home + "/Applications/"; steam(S + "/Steam", self.home + "/lib"); app(A + "Epic Games Launcher.app", "Epic"); app(A + "Heroic.app", "Heroic"); self.item(S + "/Epic", "Orbit"); put(S + "/Epic/EpicGamesLauncher/Data/Manifests/x.item", "{"); self.heroic(S + "/heroic"); self.cave(S + "/itch/db/butler.db", "Boat.app", "app-macos")
+        app(A + "Quest.app", "quest"); put(A + "Quest.app/Contents/Resources/goggame-11.info", json.dumps({"gameId": "11", "rootGameId": "11", "name": "Quest"})); put(A + "Quest.app/Contents/Resources/goggame-12.info", json.dumps({"gameId": "12", "rootGameId": "11", "name": "Quest Extra"})); m = self.load("darwin"); g = {n: x for n, x in self.quiet(m)[0].items() if x["group"] in m.STORES.values()}
+        self.assertEqual({n: (x["group"], x["cmd"], x["folder"]) for n, x in g.items()}, {"Orbit": ("Epic Games", ["open", "com.epicgames.launcher://apps/ns%3Ait%3AOrbit?action=launch&silent=true"], self.home + "/Epic/Orbit"), "Solo": ("Epic Games", ["open", "heroic://launch/legendary/Solo?gui=false"], self.home + "/Heroic/Solo"),
+            "Quest": ("GOG", ["open", A + "Quest.app"], A + "Quest.app"), "Paper Boat": ("itch.io", ["open", self.home + "/itch/Boat.app"], self.home + "/itch")})
+        with mock.patch.object(m.subprocess, "run", return_value=mock.Mock(stdout=f"  11    11 S+   {A}Quest.app/Contents/MacOS/quest\n")): self.assertTrue(m.still_on("started", g["Quest"]["folder"])()); self.assertFalse(m.still_on("folder", g["Orbit"]["folder"])())
     def test_xinput(self):
         with mock.patch.object(subprocess, "run"): m = self.load("win32", {"LOCALAPPDATA": self.home + "/L"})
         seen = []; pad = m.XPad(seen.append); now = {"b": 0, "lt": 0, "x": 0, "y": 0}
@@ -64,6 +117,7 @@ class Platforms(unittest.TestCase):
                 b.raw = struct.pack("<IHBBhhhh", 1, now["b"], now["lt"], 0, now["x"], now["y"], 0, 0); return 0
         pad.lib = Lib(); now["b"] = 0x1000; pad.poll(); self.assertEqual(seen, [])                      # held since before
         now["b"] = 0; pad.poll(); now["b"] = 0x1000; pad.poll(); pad.poll(); self.assertEqual(seen, ["play"]); now.update(b=0, lt=200); pad.poll(); pad.poll(); self.assertEqual(seen, ["play", "letter-"])
+        now.update(lt=0, b=0x100); pad.poll(); now["b"] = 0x200; pad.poll(); self.assertEqual(seen[2:], ["system-", "system+"]); del seen[2:]; now["b"] = 0
         now.update(lt=0, y=30000); pad.poll(); pad.poll(); self.assertEqual(seen[2:], ["up"]); now["y"] = 0; pad.poll(); self.assertIsNone(pad.held); now["b"] = 8; pad.poll(); self.assertEqual(seen[-1], "right"); now["b"] = 0; pad.poll()
     def test_time_and_sync(self):
         """Time played is added up, and Syncthing is found where each system keeps it and asked only on this computer."""

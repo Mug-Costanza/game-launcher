@@ -12,7 +12,7 @@ wine = lambda *a, **k: run("wine", *a, env=env | {"WINEPATH": f"{tools}/bin;{src
 shutil.rmtree(work + "/package", ignore_errors=True); os.makedirs(rt + "/bin")
 
 # --- Python and GTK, without what only developers need
-no = shutil.ignore_patterns("test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "config-*", "*.a", "*.pc", "__pycache__", "_tkinter*", "_test*", "_ctypes_test*", "_sqlite3*", "sqlite3", "_curses*", "curses", "xxlimited*")
+no = shutil.ignore_patterns("test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "config-*", "*.a", "*.pc", "__pycache__", "_tkinter*", "_test*", "_ctypes_test*", "_curses*", "curses", "xxlimited*")
 py = os.path.basename(next(iter(glob.glob(src + "/lib/python3.*")))); shutil.copytree(f"{src}/lib/{py}", f"{rt}/lib/{py}", ignore=no)
 for d in ("lib/girepository-1.0", "lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/AdwaitaLegacy", "share/icons/hicolor", "share/fontconfig", "share/licenses", "share/themes", "etc/ssl"):
     if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors"))

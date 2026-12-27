@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""All Games: one window with every game on this PC - Steam, Minecraft, Roblox, Project 06 and the emulator games.
+"""All Games: one window with every game on this PC - Steam, Epic, GOG and other stores (through Heroic and Lutris), Minecraft, Roblox, Project 06 and the emulator games.
 The list is read fresh each time it opens, so new Steam games and newly copied ROMs appear by themselves.
 Nine views, remembered: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack (the button at the top right, v, Ctrl+1 to 9, or Ctrl+Tab for the next).
 Twenty-five themes, remembered: at the bottom of the same menu, or t for the next. Customize there makes themes of your own.
@@ -14,23 +14,51 @@ def registry(key, name):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k: return winreg.QueryValueEx(k, name)[0]
     except (OSError, AttributeError): return None
+def registry_keys(key):
+    """The keys inside one of the Windows registry's, each as its name and its values. Programs of 32 and 64 bits keep theirs apart, and some keep them for one user."""
+    out = []
+    for root, view in ((winreg.HKEY_LOCAL_MACHINE, 0x200), (winreg.HKEY_LOCAL_MACHINE, 0x100), (winreg.HKEY_CURRENT_USER, 0)) if winreg else ():
+        try:
+            with winreg.OpenKey(root, key, 0, winreg.KEY_READ | view) as top:
+                for i in range(winreg.QueryInfoKey(top)[0]):
+                    try:
+                        name = winreg.EnumKey(top, i)
+                        with winreg.OpenKey(top, name, 0, winreg.KEY_READ | view) as k: out.append((name, {n.lower(): v for n, v, _ in (winreg.EnumValue(k, j) for j in range(winreg.QueryInfoKey(k)[1]))}))
+                    except OSError: pass
+        except OSError: pass
+    return out
+def opens(scheme):
+    """Windows: whether a program is there for addresses that start with this word."""
+    try: winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, scheme + r"\shell\open\command")); return True
+    except (OSError, AttributeError): return False
 QUIET = {"creationflags": 0x08000000} if SYS == "win" else {}                 # Windows: no black console window for small helpers
 DATA = {"linux": lambda: os.path.expanduser("~/.local/share/game-launcher"), "mac": lambda: os.path.expanduser("~/Library/Application Support/All Games"),
         "win": lambda: os.environ.get("LOCALAPPDATA", os.path.expanduser("~/AppData/Local")).replace("\\", "/") + "/All Games"}[SYS]()
 def program(path, *args):
     """How to start one of these two programs: by itself on Linux, with the present Python elsewhere."""
     return [path, *args] if SYS == "linux" else [sys.executable, "-I", "-X", "utf8", path, *args]
+def programs():
+    """Windows: the files of all programs that are running, as far as Windows tells."""
+    k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; k.CloseHandle.argtypes = (ctypes.c_void_p,); k.QueryFullProcessImageNameW.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_wchar_p, ctypes.c_void_p)
+    ids = (ctypes.c_uint * 8192)(); size = ctypes.c_uint(); k.K32EnumProcesses(ids, ctypes.sizeof(ids), ctypes.byref(size))
+    for i in ids[:size.value // 4]:
+        h = i and i != os.getpid() and k.OpenProcess(0x1000, 0, i)
+        if not h: continue
+        n = ctypes.c_uint(32768); b = ctypes.create_unicode_buffer(n.value); ok = k.QueryFullProcessImageNameW(h, 0, b, ctypes.byref(n)); k.CloseHandle(h)
+        if ok: yield b.value
 def still_on(kind, ident):
-    """Mac and Windows: gives a function that tells whether the game is still open. Steam's name what it is running; on a Mac, by the game's folder."""
+    """Mac and Windows: gives a function that tells whether the game is still open. Steam names what it is running; games of other stores, and all on a Mac, are known by their folder."""
     if SYS == "win" and kind == "steam":
         ids = {int(i) for i in ident.split(",")}; own = max(ids) >> 32        # one added by hand can have another number here, so any will do
         return lambda: bool(v := registry(r"Software\Valve\Steam", "RunningAppID")) and (bool(own) or v in ids)
+    if SYS == "win" and kind in ("folder", "started"):
+        same = lambda f: os.path.normcase(f).replace("\\", "/").rstrip("/"); tops = tuple({same(ident) + "/", same(os.path.realpath(ident)) + "/"}); return lambda: any(same(f).startswith(tops) for f in programs())
     if SYS == "win":
         k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint); h = k.OpenProcess(0x100000, 0, int(ident)); return lambda: bool(h) and k.WaitForSingleObject(h, 0) == 0x102
     def on():
         out = subprocess.run(["ps", "-axo", "pid=,pgid=,stat=,command="], capture_output=True, text=True, errors="replace").stdout
         for pid, group, state, command in (x.split(None, 3) for x in out.splitlines() if len(x.split(None, 3)) == 4):
-            if state[0] != "Z" and int(pid) != os.getpid() and (ident.casefold() + "/" in command.casefold() if kind == "steam" else group == ident): return True
+            if state[0] != "Z" and int(pid) != os.getpid() and (ident.casefold() + "/" in command.casefold() if kind != "own" else group == ident): return True
         return False
     return on
 def hold(f, wait=True):
@@ -64,7 +92,12 @@ def come_back(kind, ident, place, game=""):
     def on():
         for d in filter(str.isdigit, os.listdir("/proc")):
             try:
-                if kind == "steam":                                           # Steam starts its games itself, each under a process that names it
+                if kind == "folder":                                          # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
+                    a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
+                    if d == me or "--come-back" in a: continue
+                    if ident + "/" in a: return True
+                    if (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh"): return True
+                elif kind == "steam":                                           # Steam starts its games itself, each under a process that names it
                     a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
                     if b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(",")): return True
                 else:                                                         # anything else: whatever is left of what was started here
@@ -74,7 +107,7 @@ def come_back(kind, ident, place, game=""):
         return False
     if SYS != "linux": on = still_on(kind, ident)
     mine = lambda: open(turn).read() == me                                    # a game started later takes over
-    end = time.monotonic() + (3600 if kind == "steam" else 0)                 # Steam may update the game first
+    end = time.monotonic() + {"steam": 3600, "folder": 900 if SYS == "linux" else 3600, "started": 60}.get(kind, 0)       # the store may update the game first
     while not on():
         if time.monotonic() >= end or not mine(): return
         time.sleep(2)
@@ -95,7 +128,7 @@ if SYS == "win" and sys.stderr is None:                                       # 
     except OSError: pass
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0")
-import cairo, collections, random, urllib.parse, urllib.request
+import cairo, collections, datetime, hashlib, random, sqlite3, urllib.parse, urllib.request
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.repository import GdkX11
 
@@ -176,7 +209,200 @@ def steam_shortcuts():
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0.*?(?:\x02LastPlayTime\0(.{4})|\x08\x08)", b, re.S | re.I):
             i = struct.unpack("<I", m[1])[0]
-            if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", steam_link(f"steam://rungameid/{i << 32 | 0x02000000}"), art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0)
+            if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", steam_link(f"steam://rungameid/{i << 32 | 0x02000000}"), art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0, **({"about": m[0].decode("utf-8", "replace").replace("\\", "/").casefold()} if SYS != "linux" else {}))
+STORES = {"legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
+          "itchio": "itch.io", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
+def starter(program, app):
+    """How to run a program: from the system, or as a flatpak; None if it isn't here."""
+    p = next((d + "/" + program for d in (HOME + "/.local/bin", "/usr/local/bin", "/usr/bin", "/usr/games") if os.access(d + "/" + program, os.X_OK)), None)
+    return [p] if p else ["flatpak", "run", app] if installed(app) else None
+def table(path, *keys):
+    """What a JSON file holds under these names, or nothing."""
+    try:
+        d = json.load(open(path))
+        for k in keys: d = d[k]
+        return d if isinstance(d, (list, dict)) else []
+    except (OSError, ValueError, KeyError, TypeError): return []
+def heroic_games():
+    """Installed games in Heroic: Epic, GOG, Amazon and others. Its own files are read, no store is asked."""
+    app = "com.heroicgameslauncher.hgl"; run = starter("heroic", app) if SYS == "linux" else ["open"] if (mac_app("Heroic.app") if SYS == "mac" else opens("heroic")) else None; seen = set()
+    for top in {"linux": (HOME + "/.config/heroic", f"{HOME}/.var/app/{app}/config/heroic"), "mac": (HOME + "/Library/Application Support/heroic",), "win": (roaming() + "/heroic",)}[SYS] if run else ():
+        there = {}                                                             # what is installed, by runner and name: the folder
+        d = table(top + "/legendaryConfig/legendary/installed.json"); there["legendary"] = {k: v.get("install_path") or "" for k, v in d.items() if isinstance(v, dict) and not v.get("is_dlc")} if isinstance(d, dict) else {}
+        there["gog"] = {str(v["appName"]): v.get("install_path") or "" for v in table(top + "/gog_store/installed.json", "installed") if isinstance(v, dict) and v.get("appName") and not v.get("is_dlc")}
+        there["nile"] = {str(v["id"]): v.get("path") or "" for v in table(top + "/nile_config/nile/installed.json") if isinstance(v, dict) and v.get("id")}
+        times = table(top + "/store/timestamp.json"); times = times if isinstance(times, dict) else {}
+        for path, key in [(p, k) for p in sorted(glob.glob(glob.escape(top) + "/store_cache/*_library.json")) + [top + "/sideload_apps/library.json"] for k in ("library", "games")]:
+            for g in table(path, key):
+                if not isinstance(g, dict) or not g.get("app_name") or not g.get("title"): continue
+                i, r = str(g["app_name"]), str(g.get("runner")); inst = g.get("install") if isinstance(g.get("install"), dict) else {}
+                if r == "steam" or inst.get("is_dlc") or i.startswith("gog-redist") or (i not in there[r] if r in there else not g.get("is_installed")) or (r, i) in seen: continue
+                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/"); folder = folder if SYS == "linux" else tidy(folder); t = times.get(i); t = t if isinstance(t, dict) else {}
+                try: last = int(datetime.datetime.fromisoformat(str(t.get("lastPlayed"))).timestamp())
+                except (ValueError, OverflowError): last = 0
+                art = next((u for u in (g.get("art_square"), g.get("art_cover")) if isinstance(u, str) and u), ""); kept = f"{top}/images-cache/{hashlib.sha256(art.encode()).hexdigest()}"; c = art[7:] if art.startswith("file://") else art if art.startswith("/") else kept
+                yield game(f"heroic:{r}:{i}", str(g["title"]).strip(), STORES.get(r, "PC"), [*run, f"heroic://launch/{r}/{urllib.parse.quote(i, safe='')}?gui=false"], c if art and os.path.isfile(c) else None, played=last,
+                           minutes=int(t.get("totalPlayed") or 0) if isinstance(t.get("totalPlayed"), (int, float)) else 0, folder=folder if folder.count("/") > (2 if SYS == "linux" else 1) else "", art=art if art.startswith("https://") else "")
+def lutris_games():
+    """Installed games in Lutris: EA, Ubisoft, Battle.net, or added by hand."""
+    app = "net.lutris.Lutris"; run = starter("lutris", app)
+    for data, cache in ((HOME + "/.local/share/lutris", HOME + "/.cache/lutris"), (f"{HOME}/.var/app/{app}/data/lutris", f"{HOME}/.var/app/{app}/cache/lutris")) if run else ():
+        if not os.path.exists(data + "/pga.db"): continue
+        db = sqlite3.connect(f"file:{urllib.parse.quote(data)}/pga.db?mode=ro", uri=True, timeout=2)
+        try: rows = db.execute("SELECT id, name, slug, directory, lastplayed, playtime, service FROM games WHERE installed = 1 AND name <> ''").fetchall()
+        finally: db.close()
+        for i, name, slug, folder, last, hours, service in rows:
+            if service in ("steam", "steamwindows", "steamfamily", "xdg", "flathub"): continue      # here already, or not games
+            folder = (folder or "").rstrip("/"); c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
+            yield game(f"lutris:{i}", name, STORES.get(service, "PC"), [*run, f"lutris:rungameid/{i}"], c, played=int(last or 0), minutes=int(float(hours or 0) * 60), folder=folder if folder.count("/") > 2 else "")
+
+# --- Mac and Windows: games from other stores, from what their programs keep on the disk and in the registry. Only what is installed; no sign-ins and nothing from the internet.
+def roaming(): return os.environ.get("APPDATA", HOME + "/AppData/Roaming").replace("\\", "/")
+def for_all(): return os.environ.get("ProgramData", "C:/ProgramData").replace("\\", "/")
+def tidy(folder): folder = folder.strip().strip('"'); return (folder.replace("\\", "/") if SYS == "win" else folder).rstrip("/")
+def installed_game(id, name, group, cmd, folder, **more):
+    """A store's game, or None if its folder isn't there (any more)."""
+    folder = tidy(folder); name = re.sub(r"\s+", " ", re.sub("[™®©]", "", name)).strip()
+    return game(id, name, group, cmd, folder=folder, **more) if name and os.path.isabs(folder) and folder.count("/") and os.path.isdir(folder) else None
+def each(things, make):
+    """Make a game of each thing; one that is broken must not hide the rest."""
+    for x in things:
+        try: g = make(x)
+        except Exception as e: print(make.__qualname__.split(".")[0], repr(e), file=sys.stderr); continue
+        if g: yield g
+def json_in(path):
+    with open(path, encoding="utf-8-sig", errors="replace") as f: d = json.load(f)
+    if not isinstance(d, dict): raise ValueError("not what was expected in " + os.path.basename(path))
+    return d
+def uninstallers(): return registry_keys(r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+def epic_games():
+    top = HOME + "/Library/Application Support/Epic" if SYS == "mac" else for_all() + "/Epic"
+    if not (mac_app("Epic Games Launcher.app") if SYS == "mac" else opens("com.epicgames.launcher")): return
+    try: moved = {a["AppName"]: a["InstallLocation"] for a in json_in(top + "/UnrealEngineLauncher/LauncherInstalled.dat")["InstallationList"]}
+    except (OSError, ValueError, KeyError, TypeError): moved = {}
+    def make(f):
+        m = json_in(f); a = m["AppName"]; kinds = {k.lower() for k in m.get("AppCategories") or ()}; more = "addons/launchable" in kinds
+        if not a or m.get("bIsIncompleteInstall") or a.startswith("UE_") or any(k.startswith(("plugins", "engines")) for k in kinds) or any(c.startswith("UE_") for c in m.get("CompatibleApps") or ()): return None      # the engine and things for it
+        if not more and (kinds and "games" not in kinds or "addons" in kinds or m.get("MainGameAppName") not in (None, "", a)): return None      # a tool, or something that belongs to a game
+        parts = [m.get("CatalogNamespace"), m.get("CatalogItemId"), a]; d = m.get("InstallLocation") or ""; d = d if os.path.isdir(d) else moved.get(a, d)
+        return installed_game("epic:" + a, m.get("DisplayName") or os.path.basename(tidy(d)), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in (parts if all(parts) else [a])) + "?action=launch&silent=true"], d)
+    yield from each(sorted(glob.glob(glob.escape(top + "/EpicGamesLauncher/Data/Manifests") + "/*.item")), make)
+def gog_games():
+    """These start by themselves, without GOG Galaxy."""
+    def windows(entry):
+        i, v = entry; i = str(v.get("gameid") or i); d = tidy(v["path"]); note = f"{d}/goggame-{i}.info"
+        if v.get("dependson"): return None                                    # more for another game
+        if os.path.exists(note):
+            m = json_in(note); t = next((t for t in m.get("playTasks") or () if t.get("isPrimary") and t.get("path")), None)
+            if not t or str(m.get("rootGameId") or i) != i: return None
+            exe, words, at = d + "/" + tidy(t["path"]).lstrip("/"), t.get("arguments") or "", d + "/" + tidy(t.get("workingDir") or "")
+        else: exe, words, at = tidy(v["exe"]), v.get("launchparam") or "", tidy(v.get("workingdir") or d)
+        return installed_game("gog:" + i, v["gamename"], "GOG", ["open", os.path.normpath(exe), words, os.path.normpath(at if os.path.isdir(at) else os.path.dirname(exe))], d, alone=True) if os.path.isfile(exe) else None
+    def mac(f):
+        i = os.path.basename(f)[8:-5]; m = json_in(f); a = os.path.dirname(os.path.dirname(os.path.dirname(f)))
+        return installed_game("gog:" + i, m.get("name") or os.path.basename(a)[:-4], "GOG", ["open", a], a, alone=True) if str(m.get("rootGameId") or i) == i else None
+    if SYS == "win": yield from each(registry_keys(r"Software\GOG.com\Games"), windows)
+    else: yield from each(sorted(f for top in ("/Applications", HOME + "/Applications") for deep in ("", "/*") for f in glob.glob(f"{glob.escape(top)}{deep}/*.app/Contents/Resources/goggame-*.info")), mac)
+def ea_games():
+    """Games from the EA app, or Origin before it. The EA app's own list is encrypted, so this looks at what each game's installer leaves behind."""
+    if SYS != "win" or not opens("origin2"): return
+    import xml.etree.ElementTree as tree
+    note = "/__Installer/installerdata.xml"; found = {}                       # the folder in small letters: the folder, Origin's name for the game
+    def add(d, i=""):
+        d = tidy(d)
+        if d: old = found.setdefault(d.casefold(), [d, ""]); old[1] = old[1] or i
+    for f in glob.glob(glob.escape(for_all()) + "/Origin/LocalContent/**/*.mfst", recursive=True):
+        q = urllib.parse.parse_qs(read(f, 1 << 20).lstrip("?")); i = (q.get("id") or [""])[0]
+        if i and not i.lower().endswith("@steam") and q.get("dipInstallPath"): add(max(q["dipInstallPath"], key=len), i)
+    for _, v in uninstallers():
+        d = v.get("installlocation")
+        if isinstance(d, str) and d.strip() and os.path.exists(tidy(d) + note): add(d)
+    for top in (PF + "/EA Games", PF + "/Origin Games", PF86 + "/Origin Games", PF86 + "/EA Games"):
+        for f in glob.glob(glob.escape(top) + "/*" + note): add(f.replace("\\", "/")[:-len(note)])
+    def make(x):
+        d, i = x; name = os.path.basename(d)
+        if os.path.exists(d + note):
+            t = tree.parse(d + note); names = [n.text if n.tag == "gameTitle" else n.findtext("title") for tag in ("gameTitle", "localeInfo") for n in t.iter(tag) if n.get("locale") == "en_US"]
+            name = next((n for n in names if n and n.strip()), name); i = ",".join(c.text.strip() for c in t.iter("contentID") if c.text) or i
+            files = [f.rpartition("]")[2] for l in t.iter("launcher") if (f := l.findtext("filePath")) and "://" not in f]
+            if files and not any(os.path.exists(f"{d}/{tidy(f).lstrip('/')}") for f in files): return None            # still downloading, or gone
+        return installed_game("ea:" + i.split(",")[0], name, "EA", ["open", f"origin2://game/launch?offerIds={urllib.parse.quote(i, safe=',:')}&autoDownload=1"], d) if i else None
+    yield from each(list(found.values()), make)
+def ubisoft_games():
+    if SYS != "win" or not opens("uplay"): return
+    names = {k[14:]: v["displayname"] for k, v in uninstallers() if k.startswith("Uplay Install ") and isinstance(v.get("displayname"), str)}
+    yield from each(registry_keys(r"Software\Ubisoft\Launcher\Installs"), lambda e: installed_game("ubisoft:" + e[0], names.get(e[0]) or os.path.basename(tidy(e[1]["installdir"])), "Ubisoft", ["open", f"uplay://launch/{int(e[0])}/0"], e[1]["installdir"]))
+BLIZZARD = {k: (code, name) for k, code, name in (x.split(" ", 2) for x in """wow WoW World of Warcraft|wow_classic WoW_wow_classic World of Warcraft Classic|diablo3 D3 Diablo III|fenris Fen Diablo IV|osi OSI Diablo II: Resurrected|d1 D1 Diablo|anbs ANBS Diablo Immortal|s1 S1 StarCraft|s2 S2 StarCraft II
+hs_beta WTCG Hearthstone|heroes Hero Heroes of the Storm|prometheus Pro Overwatch|w1 W1 Warcraft: Orcs & Humans|w2 W2 Warcraft II: Battle.net Edition|w1r W1R Warcraft: Remastered|w2r W2R Warcraft II: Remastered|w3 W3 Warcraft III: Reforged|gryphon GRY Warcraft Rumble|rtro RTRO Blizzard Arcade Collection
+wlby WLBY Crash Bandicoot 4: It's About Time|viper VIPR Call of Duty: Black Ops 4|odin ODIN Call of Duty: Modern Warfare|lazarus LAZR Call of Duty: Modern Warfare 2 Campaign Remastered|zeus ZEUS Call of Duty: Black Ops Cold War|fore FORE Call of Duty: Vanguard|auks AUKS Call of Duty: Modern Warfare II|pinta PNTA Call of Duty: Modern Warfare III
+aris ARIS Doom: The Dark Ages|scorpio SCOR Sea of Thieves|arkansas ARK The Outer Worlds 2|libra LBRA Tony Hawk's Pro Skater 3 + 4|aqua AQUA Avowed""".replace("\n", "|").split("|"))}      # Battle.net's word for a game, the one it starts with, its name
+def message(b):
+    """The parts of a protobuf message, by number; the first of each."""
+    out = {}; i = 0
+    def number():
+        nonlocal i; n = shift = 0
+        while True:
+            c = b[i]; i += 1; n |= (c & 127) << shift; shift += 7
+            if c < 128: return n
+    while i < len(b):
+        k = number(); v = None
+        if k & 7 == 0: v = number()
+        elif k & 7 == 1: i += 8
+        elif k & 7 == 5: i += 4
+        elif k & 7 == 2:
+            n = number(); v = b[i:i + n]; i += n
+            if i > len(b): raise ValueError("cut off")
+        else: raise ValueError("not a message")
+        out.setdefault(k >> 3, []).append(v)
+    return out
+def battlenet_games():
+    if SYS != "win": return
+    entries = [(k, v, tidy(v["installlocation"])) for k, v in uninstallers() if isinstance(v.get("installlocation"), str)]
+    client = next((f for f in (*(d + "/Battle.net.exe" for k, _, d in entries if k == "Battle.net"), PF86 + "/Battle.net/Battle.net.exe") if os.path.isfile(f)), None)
+    if not client: return
+    there = [(m[1], d) for _, v, d in entries if (m := re.search(r"Battle\.net.*--uid=([^\s\"]+)", str(v.get("uninstallstring") or "")))]
+    try:                                                                      # Battle.net's own list, for games that aren't in the registry: each has its word and, in its settings, its folder
+        with open(for_all() + "/Battle.net/Agent/product.db", "rb") as f: listed = message(f.read()).get(1, [])
+    except (OSError, ValueError, IndexError) as e: listed = []; isinstance(e, FileNotFoundError) or print("battlenet_games", repr(e), file=sys.stderr)
+    for b in listed:
+        try: p = message(b); there.append((p[1][0].decode(), message(p[3][0])[1][0].decode()))
+        except (ValueError, IndexError, KeyError, AttributeError, TypeError): pass
+    seen = set()
+    def make(x):
+        k = x[0].lower(); k = k if k in BLIZZARD else re.sub(r"_(en|de|fr|es|it|pl|pt|ru|ko|zh|ja)[a-z]{2}$", "", k)
+        if k not in BLIZZARD or k in seen: return None                        # also its own parts and test versions
+        code, name = BLIZZARD[k]; g = installed_game("battlenet:" + k, name, "Battle.net", [os.path.normpath(client), "--exec=launch " + code], x[1]); g and seen.add(k); return g
+    yield from each(there, make)
+def rows(path, ask):
+    """From a store's own SQLite file, only read. The store may be using it just now."""
+    if not os.path.isfile(path): return []
+    db = sqlite3.connect(f"file://{'/' * (path[0] != '/')}{urllib.parse.quote(path, safe='/:')}?mode=ro", uri=True, timeout=2)
+    try: return db.execute(ask).fetchall()
+    finally: db.close()
+def amazon_games():
+    if SYS != "win" or not opens("amazon-games"): return
+    yield from each(rows(LOCAL + "/Amazon Games/Data/Games/Sql/GameInstallInfo.sqlite", "SELECT Id, ProductTitle, InstallDirectory FROM DbSet WHERE Installed = 1"), lambda r: installed_game("amazon:" + r[0], r[1], "Amazon Games", ["open", "amazon-games://play/" + urllib.parse.quote(r[0], safe="")], r[2]))
+def itch_games():
+    """These start by themselves: the itch app would ask first. Games for the browser are left out."""
+    def make(r):
+        i, name, own, top, folder, verdict = r; d = own or os.path.join(top, folder); want = "app-macos" if SYS == "mac" else "windows"
+        c = next((c for c in json.loads(verdict)["candidates"] if c.get("flavor") == want and not c.get("helper")), None); f = c and os.path.normpath(os.path.join(d, c["path"]))
+        return installed_game(f"itch:{i}", name, "itch.io", ["open", f] if SYS == "mac" else ["open", f, "", os.path.dirname(f)], d, alone=True) if f and os.path.exists(f) else None
+    top = HOME + "/Library/Application Support" if SYS == "mac" else roaming()
+    yield from each(rows(top + "/itch/db/butler.db", "SELECT g.id, g.title, c.custom_install_folder, l.path, c.install_folder_name, c.verdict FROM caves c JOIN games g ON g.id = c.game_id LEFT JOIN install_locations l ON l.id = c.install_location_id WHERE g.classification = 'game'"), make)
+SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games) if SYS != "linux" else ()
+def once(games):
+    """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
+    title = lambda g: re.sub(r"[\W_]+", "", re.sub("[™®©]", "", g["name"]).casefold()) or g["name"]; ours = {f.__name__[:-6] for f in (*SHOPS, heroic_games)}; store = lambda g: g["id"].split(":")[0] in ours
+    seen = {title(g) for g in games if g["id"].startswith("steam:")}; steam = tuple(tidy(x).casefold() + "/steamapps/" for x in (*libraries(), STEAM)); places = set(); titles = set(); links = set(); out = []
+    for g in games:
+        if store(g):
+            t = title(g); at = g["folder"].casefold()
+            if t in seen or at in places or (at + "/").startswith(steam): continue
+            seen.add(t); titles.add(t); at and places.add(at); links.update(x.casefold().split("?")[0] for x in g["cmd"] if "://" in x)
+        out.append(g)
+    return [g for g in out if not (g["id"].startswith("shortcut:") and (title(g) in titles or any(x + "/" in g["about"] for x in places) or any(x in g["about"] for x in links)))]
+
 def pc_games():
     if SYS != "linux":
         for id, name, places in (("minecraft:latest", "Minecraft", ("Minecraft.app",) if SYS == "mac" else (PF86 + "/Minecraft Launcher/MinecraftLauncher.exe", PF + "/Minecraft Launcher/MinecraftLauncher.exe")),
@@ -388,15 +614,18 @@ class Sync:
 
 def scan():
     out = []; FOUND.clear()
-    for source in (steam_games, steam_shortcuts, pc_games, rom_games, emulators):
+    for source in (steam_games, steam_shortcuts, *SHOPS, heroic_games, *((lutris_games,) if SYS == "linux" else ()), pc_games, rom_games, emulators):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
+    if SYS != "linux": out = once(out)
+    theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
     return sorted(out, key=lambda g: re.sub(r"^(the|a|an) ", "", g["name"].casefold()))
 
 def trouble(g):
     """Why this can't start, in plain words, or None."""
     s = g.get("system"); app = g.get("app"); FOUND.clear()
     if os.path.isabs(g["cmd"][0]) and not os.path.exists(g["cmd"][0]): return f"{g['name']} isn't installed any more."
+    if SYS != "linux" and g.get("folder") and not os.path.isdir(g["folder"]): return f"{g['name']} isn't installed any more."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
     if s in MORE and app == RETRO and not core(s): return f"RetroArch needs a core for {g['group']} first. Open RetroArch (under Emulators), then Online Updater > Core Downloader, and get \"{MORE[s][4][0]}\"."
     if s:
@@ -409,7 +638,12 @@ def trouble(g):
             if not any(os.path.getsize(f) >= 1 << 20 for f in glob.glob(glob.escape(d) + "/*") if os.path.isfile(f)): return "PCSX2 needs a PlayStation 2 BIOS first. Open PCSX2 (under Emulators) and point it to yours."
     if app and running(app): return f"{g.get('emulator', g['name'])} is already open. Close it first."
     return None
+class Handed:
+    """In place of a process: something that Windows opened for us."""
+    pid = 0
+    def wait(self, _seconds): return 0
 def spawn(cmd):
+    if SYS == "win" and cmd[0] == "open": os.startfile(cmd[1], "open", *cmd[2:]); return Handed()      # an address for a store's program, or a game with its words and where to start it; Windows may ask to allow it
     if SYS != "linux": os.makedirs(os.path.dirname(LOG), exist_ok=True)
     try: os.path.getsize(LOG) > 1 << 20 and os.remove(LOG)
     except OSError: pass                                                      # not there yet, or (Windows) a game still writes to it
@@ -1204,7 +1438,7 @@ class Launcher(Gtk.Application):
         threading.Thread(target=work, daemon=True).start()
     def about(self, g): return "  \u00b7  ".join(t for t in (ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
     def spent(self, g):
-        i = g["id"]; return self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
+        i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
     def times(self):
         self.minutes = steam_minutes()
         try: self.time_in = {k: v for k, v in json.load(open(DATA + "/time.json")).items() if isinstance(v, (int, float))}
@@ -1433,7 +1667,7 @@ class Launcher(Gtk.Application):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def show(self):
         typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
         self.groups = groups
         if self.group not in groups: self.group = "All"
         [c.destroy() for c in self.tabs.get_children()]
@@ -1563,9 +1797,9 @@ class Launcher(Gtk.Application):
             self.starting = False
             if why: self.say(why, 9)
             elif self.win:
-                n = re.search(r"rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
-                if SYS == "mac" and n and "folder" not in g: self.note.hide(); self.win.iconify(); return      # no way to tell when it closes: wait in the Dock
-                try: spawn(program(os.path.abspath(sys.argv[0]), "--come-back", *(("steam", g.get("folder") or f"{n},{n >> 32}") if n else ("own", str(p.pid))), self.place(g), g["id"]))
+                n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
+                if g["cmd"][0] == "open" and not g.get("folder"): self.note.hide(); self.win.iconify(); return      # no way to tell when it closes: wait in the Dock or on the taskbar
+                try: spawn(program(os.path.abspath(sys.argv[0]), "--come-back", *(("steam", g.get("folder") or f"{n},{n >> 32}") if n else ("started" if g.get("alone") else "folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))), self.place(g), g["id"]))
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
         threading.Thread(target=work, daemon=True).start()
