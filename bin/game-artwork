@@ -149,6 +149,43 @@ def put(e, match, replace=False):
             if not pic and size and (cover or e["cover"]): pic = spread(cover or GdkPixbuf.Pixbuf.new_from_file(e["cover"]), *size)
             if pic: save(pic, f"{d}/{i}{p}.png"); done.add(p)
     return bool(done)
+def padded(cover, head):
+    """Whether Steam made this cover from the wide picture, with blur above and below it: then that picture is in it, always at the same place."""
+    w, h = cover.get_width(), cover.get_height(); high = round(w * head.get_height() / head.get_width()); y = round(h * .1467)
+    if y + high > h: return False
+    a, b = (p.scale_simple(30, 14, GdkPixbuf.InterpType.BILINEAR) for p in (cover.new_subpixbuf(0, y, w, high), head)); n = [(p.get_pixels(), p.get_rowstride(), p.get_n_channels()) for p in (a, b)]
+    return sum(abs(n[0][0][Y * n[0][1] + X * n[0][2] + c] - n[1][0][Y * n[1][1] + X * n[1][2] + c]) for Y in range(14) for X in range(30) for c in range(3)) / 1260 < 9
+def unpad(cover, head):
+    """Only the wide picture, in its own shape."""
+    w = cover.get_width(); return cover.new_subpixbuf(0, round(cover.get_height() * .1467) + 1, w, round(w * head.get_height() / head.get_width()) - 2).copy()
+def tidy(say):
+    """Cut the blur off such covers. Only the launcher's copy changes."""
+    done = []
+    for e in entries():
+        own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg")
+        if not e["id"].startswith("steam:") or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not os.path.exists(head): continue
+        try:
+            c, h = (GdkPixbuf.Pixbuf.new_from_file(x) for x in (e["cover"], head))
+            if padded(c, h): say(f"Cutting the blur off {e['name']}\u2026"); save(unpad(c, h), own); done.append(e["name"])
+        except (GLib.Error, OSError) as x: print(e["name"], repr(x), file=sys.stderr)
+    return done
+def widen(say, force, state, key_time):
+    """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
+    tried = state.setdefault("wide", {})
+    for e in entries():
+        to = L.wide_file(e["id"])
+        if e["id"].startswith("steam:") or os.path.exists(to) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
+        say(f"Looking for a wide picture of {e['name']}\u2026")
+        try:
+            for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
+                d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
+                if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
+                    if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
+                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); break
+            else: tried[e["id"]] = time.time()
+        except Offline: return True
+        except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
+    return False
 def size(path):
     i = path and GdkPixbuf.Pixbuf.get_file_info(path); return i[1:] if i and i[0] else (0, 0)
 def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"]) and 0 < max(size(e["cover"])) < SHARP
@@ -176,7 +213,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         if ok: added.append(e["name"]); tried.pop(e["id"], None)
         else: left.append(e["name"])
         if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
-    soft = state.setdefault("small", {})
+    added += tidy(say); soft = state.setdefault("small", {})
     for e in entries():
         if broken: break
         if not small(e) or not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time: continue
@@ -186,6 +223,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); soft.pop(e["id"], None)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
+    if not broken: widen(say, force, state, key_time)
     write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; } button:hover { background: #33373e; }
