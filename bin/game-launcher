@@ -874,7 +874,7 @@ class Covers(Gtk.Box):
             if was[:2] != (self.mode, len(ids)) or not ids or (self.cell + self.off) % len(ids) != i: self.cell, self.off, self.pop = i, 0, {i: 0.}
             else: self.pop = {self.cell: 1.}
             self.lay()
-        self.leaner.set_visible(self.mode == "infinite"); self.cam = self.cam_aim()
+        self.leaner.set_visible(self.mode == "infinite" and bool(ids)); self.cam = self.cam_aim()
         side = self.mode == "wheel"
         if side != self.side:                                                # the wheel has its text beside the big cover, the others below
             self.side = side; self.margins = None; self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, False, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
@@ -1126,12 +1126,16 @@ class Covers(Gtk.Box):
             for R in range(1, full + 1):
                 cols = max(1, math.ceil(N / R)); m = (cols - 1) / 2; t = max(1.9, R * .95)
                 while t < 60:
-                    px = h * self.EYE / 2.6; e = self.level(R, t); q = [self.bounds(X, Z, Y, a, self.BOX * k, k, (2 * px / w, 2 * px / h, *e)) for x in {-m, m} for r in range(R) for X, Z, Y, a, k in [self.seat(x, r, R, t, lean)]]
+                    px = h * self.EYE / 2.6; e = self.level(R, t)
+                    if lean:                                                 # its near end is larger: put the middle of what is seen in the middle
+                        S = 2.6 / (t * self.EYE); self.aside = 0.
+                        for _ in range(4): l, k = [self.seat(x, 0, R, t, 1.) for x in (-m, m)]; a, b = l[0] - self.BOX / 2 * S, k[0] + self.BOX / 2 * S; self.aside -= (a / max(.2, 1 - l[1] / 2.6) + b / (1 - k[1] / 2.6)) / 2 / S
+                    q = [self.bounds(X, Z, Y, a, self.BOX * k, k, (2 * px / w, 2 * px / h, *e)) for x in {-m, m} for r in range(R) for X, Z, Y, a, k in [self.seat(x, r, R, t, lean)]]
                     if all(b and b[0] > -.96 and b[1] < .96 and b[2] > -.96 and b[3] < .96 for b in q): break
                     t *= 1.05
-                if not best or t < best[0] - .01: best = t, R, cols
+                if not best or t < best[0] - .01: best = t, R, cols; aside = self.aside
                 if R >= N: break
-            tall, self.rows, self.columns = best
+            tall, self.rows, self.columns = best; self.aside = aside
         if not (self.laid and self.laid[0][:4] == key[:4]): self.tall, self.lean = tall, lean      # only turning it is shown as a movement
         self.laid = key, tall; self.size = "t:" if h / tall * self.get_scale_factor() <= 300 else "u:"; self.sides = (3, 3); self.cam = self.cam if self.loops else self.cam_aim()
     def tilt(self, on):
