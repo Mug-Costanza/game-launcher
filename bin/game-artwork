@@ -149,6 +149,30 @@ def put(e, match, replace=False):
             if not pic and size and (cover or e["cover"]): pic = spread(cover or GdkPixbuf.Pixbuf.new_from_file(e["cover"]), *size)
             if pic: save(pic, f"{d}/{i}{p}.png"); done.add(p)
     return bool(done)
+def padded(cover, head):
+    """Whether Steam made this cover from the wide picture, with blur above and below it: then that picture is in it, always at the same place."""
+    w, h = cover.get_width(), cover.get_height(); high = round(w * head.get_height() / head.get_width()); y = round(h * .1467)
+    if y + high > h: return False
+    a, b = (p.scale_simple(30, 14, GdkPixbuf.InterpType.BILINEAR) for p in (cover.new_subpixbuf(0, y, w, high), head)); n = [(p.get_pixels(), p.get_rowstride(), p.get_n_channels()) for p in (a, b)]
+    return sum(abs(n[0][0][Y * n[0][1] + X * n[0][2] + c] - n[1][0][Y * n[1][1] + X * n[1][2] + c]) for Y in range(14) for X in range(30) for c in range(3)) / 1260 < 9
+def unpad(cover, head, wide):
+    """The wide picture at the top, fading into the game's own art, instead of blur."""
+    W, H = 600, 900; k = 1.05 * max(W / wide.get_width(), H / wide.get_height()); big = wide.scale_simple(round(wide.get_width() * k), round(wide.get_height() * k), GdkPixbuf.InterpType.BILINEAR)
+    out = big.new_subpixbuf((big.get_width() - W) // 2, (big.get_height() - H) // 2, W, H).copy(); high = round(W * head.get_height() / head.get_width()); top = head.scale_simple(W, high, GdkPixbuf.InterpType.BILINEAR); soft = 60
+    top.copy_area(0, 0, W, high - soft, out, 0, 0)
+    for n in range(soft): y = high - soft + n; top.composite(out, 0, y, W, 1, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, round(255 * (1 - n / soft)))
+    return out
+def tidy(say):
+    """Replace covers that are mostly blur. Only the launcher's copy changes."""
+    done = []
+    for e in entries():
+        own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg"); wide = L.hero(e)
+        if not e["id"].startswith("steam:") or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not wide or not os.path.exists(head): continue
+        try:
+            c, h = (GdkPixbuf.Pixbuf.new_from_file(x) for x in (e["cover"], head))
+            if padded(c, h): say(f"Making a better cover for {e['name']}\u2026"); save(unpad(c, h, GdkPixbuf.Pixbuf.new_from_file(wide)), own); done.append(e["name"])
+        except (GLib.Error, OSError) as x: print(e["name"], repr(x), file=sys.stderr)
+    return done
 def widen(say, force, state, key_time):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
     tried = state.setdefault("wide", {})
@@ -193,7 +217,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         if ok: added.append(e["name"]); tried.pop(e["id"], None)
         else: left.append(e["name"])
         if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
-    soft = state.setdefault("small", {})
+    added += tidy(say); soft = state.setdefault("small", {})
     for e in entries():
         if broken: break
         if not small(e) or not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time: continue

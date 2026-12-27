@@ -610,8 +610,9 @@ class Cover(Gtk.DrawingArea):
             if not f or not f.startswith("/"): continue
             try:
                 if size: return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True)
-                p, (w, h) = small(f, 512); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # fill the tile, or show a wide box whole
-                return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
+                p, (w, h) = small(f, 512); fill = .5 < w / h < 1.8; k = max(W / w, H / h) if fill else min(W / w, H / h)      # no bars, unless hardly anything would be left
+                p = p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR); more = p.get_width() - W
+                return p.new_subpixbuf(int(more * (.4 if self.g["group"] == "Nintendo 64" else .5)), 0, W, p.get_height()).copy() if fill and more > 0 else p      # the red strip on the right matters less
             except (GLib.Error, TypeError, ZeroDivisionError): pass
     def paint(self, _w, c):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
