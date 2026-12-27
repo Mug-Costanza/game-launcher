@@ -35,8 +35,11 @@ while todo:
     done.add(f); todo += [dlls[n.lower()] for n in imports(f) if n.lower() in dlls]
     if f.startswith(src): shutil.copy(f, rt + "/bin")
 run("glib-compile-schemas", rt + "/share/glib-2.0/schemas")
-loaders = rt + "/lib/gdk-pixbuf-2.0/2.10.0"; cache = subprocess.run(["wine", src + "/bin/gdk-pixbuf-query-loaders.exe"], env=env, capture_output=True, text=True, check=True).stdout.replace("\r", "")
-cache = re.sub(r'^"[^"\n]*[\\/]([^"\\/]+\.dll)"', r'"lib\\\\gdk-pixbuf-2.0\\\\2.10.0\\\\loaders\\\\\1"', "\n".join(x for x in cache.split("\n") if not x.startswith("#")), flags=re.M); assert "svg" in cache and "png" in cache.lower() or "svg" in cache; open(loaders + "/loaders.cache", "w").write(cache)
+loaders = rt + "/lib/gdk-pixbuf-2.0/2.10.0"
+with open(work + "/loaders.txt", "w") as f: run("wine", src + "/bin/gdk-pixbuf-query-loaders.exe", env=env, stdout=f)      # a file, as wine's own helpers would keep a pipe open
+cache = open(work + "/loaders.txt").read().replace("\r", "")
+cache = re.sub(r'^"[^"\n]*[\\/]([^"\\/]+\.dll)"', r'"lib\\\\gdk-pixbuf-2.0\\\\2.10.0\\\\loaders\\\\\1"', "\n".join(x for x in cache.split("\n") if not x.startswith("#")), flags=re.M); assert "svg" in cache
+open(loaders + "/loaders.cache", "w").write(cache)
 
 # --- the programs
 app = top + "/app"; [os.makedirs(f"{app}/{d}") for d in ("bin", "icons", "logos")]
@@ -53,4 +56,5 @@ for name, prog in (("All Games", "game-launcher"), ("Game Artwork", "game-artwor
 os.makedirs(out, exist_ok=True); z = f"{out}/All-Games-{version}-windows.zip"; os.path.exists(z) and os.remove(z)
 zipped = subprocess.Popen(["zip", "-qrX9", z, "All Games"], cwd=work + "/package")
 win = lambda p: "Z:" + p.replace("/", "\\"); wine(tools + "/bin/makensis.exe", "/V2", "/DVERSION=" + version, "/DFILES=" + win(top), "/DOUTPUT=" + win(f"{out}/All-Games-{version}-windows-setup.exe"), win(here + "/installer.nsi"))
-assert zipped.wait() == 0; run("sh", "-c", "du -sh \"$1\"; ls -l \"$2\"", "sh", top, out)
+assert zipped.wait() == 0; subprocess.run([next(f for f in (shutil.which("wineserver"), "/usr/lib/x86_64-linux-gnu/wine/wineserver") if f), "-k"], env=env)      # only the one in WORK
+run("sh", "-c", "du -sh \"$1\"; ls -l \"$2\"", "sh", top, out)
