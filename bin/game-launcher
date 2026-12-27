@@ -990,12 +990,12 @@ class Thumb(Gtk.DrawingArea):
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
-    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = 0; self.watch = None; self.root = "/dev/input"
+    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.pulled = 0; self.watch = None; self.root = "/dev/input"
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
         elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]
     def drop(self, path):
-        fd, src, _ = self.open.pop(path); GLib.source_remove(src); os.close(fd); self.hold(None)
+        fd, src, _ = self.open.pop(path); GLib.source_remove(src); os.close(fd); self.hold(None); self.pull(None)
     def is_pad(self, path):
         """Mice and keyboards can show up as joysticks too: a controller has an A button."""
         try: bits = int("".join(w.zfill(16) for w in open(f"/sys/class/input/{os.path.basename(path)}/device/capabilities/key").read().split()), 16); return bool(bits >> 0x130 & 1)
@@ -1014,7 +1014,7 @@ class Pad:
         try: data = os.read(fd, 8 * 64)
         except BlockingIOError: return True
         except OSError: data = b""
-        if not data: self.open.pop(path, None); os.close(fd); self.hold(None); return False      # unplugged
+        if not data: self.open.pop(path, None); os.close(fd); self.hold(None); self.pull(None); return False      # unplugged
         for _, v, kind, n in struct.iter_unpack("<IhBB", data[:len(data) // 8 * 8]): self.event(self.open[path][2], kind, n, v)
         return path in self.open
     def event(self, st, kind, n, v):
@@ -1022,10 +1022,19 @@ class Pad:
         if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and self.act(a)
         elif kind & 0x7f == 2 and n < len(axes):
             code = axes[n]; old = st["axes"].get(code, 0); st["axes"][code] = v; first = kind & 0x80
-            if code in (2, 5): not first and v > 8000 >= old and self.act("letter-" if code == 2 else "letter+"); return
+            left, right = (10, 9) if 9 in axes and 10 in axes else (2, 5)       # over Bluetooth, Xbox controllers have their triggers there, and the right stick on 2 and 5
+            if code in (left, right):
+                if not first and v > 8000 >= old: self.pull("letter-" if code == left else "letter+")
+                elif v <= 8000 < old: self.pull(None)
+                return
             if code not in (0, 1, 16, 17) or first: return
             x, y = (max((st["axes"].get(c, 0) for c in cs), key=abs) for cs in ((0, 16), (1, 17))); far = 11000 if self.held else 18000
             self.hold(None if max(abs(x), abs(y)) < far else ("right" if x > 0 else "left") if abs(x) >= abs(y) else "down" if y > 0 else "up")
+    def pull(self, what):
+        """A trigger that is held goes on through the letters, slowly enough to stop at the right one."""
+        self.pulled and GLib.source_remove(self.pulled); self.pulled = 0
+        def again(): self.pulled = GLib.timeout_add(170, again); self.act(what); return False
+        if what: self.act(what); self.pulled = GLib.timeout_add(450, again)
     def hold(self, way):
         """A held direction repeats, after a pause, like a key."""
         if way == self.held: return
@@ -1034,7 +1043,7 @@ class Pad:
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
