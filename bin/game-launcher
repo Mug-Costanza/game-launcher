@@ -1753,10 +1753,10 @@ class Launcher(Gtk.Application):
         if self.sort == "group": hits = sorted(hits, key=lambda g: g["group"])
         elif self.sort == "when" or self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)
         for n, g in enumerate(hits):
-            r = self.lines.get(g["id"]); key = (self.when(g), g["id"] in self.fav)
+            r = self.lines.get(g["id"]); told = f"{g['group']}  \u00b7  {ago(self.when(g))}" if self.when(g) else g["group"]; key = (told, g["id"] in self.fav)
             if r and r.g == g and r.key == key: r.g = r.thumb.g = g; r.rank = n; r.show(); continue
             r and r.destroy(); r = self.lines[g["id"]] = Gtk.ListBoxRow(no_show_all=True); r.g = g; r.key = key; r.rank = n; b = Gtk.Box(spacing=12); r.add(b); r.thumb = Thumb(g); b.pack_start(r.thumb, False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
-            for t, kind in ((g["name"], ""), (f"{g['group']}  \u00b7  {ago(self.when(g))}" if self.when(g) else g["group"], "note")): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); two.add(l)
+            for t, kind in ((g["name"], ""), (told, "note")): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); two.add(l)
             s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); b.show_all(); r.show(); self.rows.add(r)
         keep = {g["id"] for g in hits}; [r.hide() for i, r in self.lines.items() if i not in keep]; self.rows.invalidate_sort(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
     def star_row(self, r):
