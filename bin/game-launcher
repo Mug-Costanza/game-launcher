@@ -1839,7 +1839,7 @@ class Extras:
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 ("Show it again" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
+                 ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
     def like(self, g):
