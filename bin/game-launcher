@@ -848,7 +848,7 @@ class Covers(Gtk.Box):
         except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
     # --- the list
     def show_games(self, games, first=None, mode=None):
-        old = self.here(); self.mode = mode or self.mode; self.games = games; ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None
+        old = self.here(); self.mode = mode or self.mode; self.games = games; ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
         if old and old["id"] == first and i < len(ids): self.pos = i + max(-1, min(self.pos - self.base, 1))
         else: self.pos = float(i)
         if self.mode not in self.LINE: self.pos = float(i)
