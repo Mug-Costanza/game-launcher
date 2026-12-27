@@ -396,7 +396,7 @@ def trouble(g):
     s = g.get("system"); app = g.get("app")
     if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name']} isn't installed any more."
     if g["id"].startswith("own:") and any("PREFIX=" in c or "DATA_PATH=" in c for c in g["cmd"][:3]): os.makedirs(f"{DATA}/windows/{g['id'][4:]}", exist_ok=True)
-    if g["id"].startswith("own:") and g.get("file") and not os.path.exists(g["file"]): return f"{g['name']} isn't where it was. Press + and choose its file again."
+    if g["id"].startswith("own:") and g.get("file") and not os.path.exists(g["file"]): return f"{g['name']} isn't where it was. Press Add game and choose its file again."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
     if s in MORE and app == RETRO and not core(s): return f"RetroArch needs a core for {g['group']} first. Open RetroArch (under Emulators), then Online Updater > Core Downloader, and get \"{MORE[s][4][0]}\"."
     if s:
@@ -451,7 +451,7 @@ popover scrolledwindow, popover viewport { background: none; } colorbutton butto
 window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:hover { background: #3c3f45; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
-.mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
+.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
 """
 LOGOS = {}
@@ -1340,8 +1340,40 @@ class Pad:
         def again(): self.timer = GLib.timeout_add(75, again); self.again = True; self.act(self.held); self.again = False; return False
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
-GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or group)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play (or double-click)"), ("i", "the game's menu (or right-click)"), ("m", "favorite"), ("c", "choose the cover"), ("+", "add a game (or drop its file here)"), ("f", "open the ROMs folder"), ("r", "random game"), ("v", "views, themes, accent, sorting"), ("S", "sort by the next thing"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("Ctrl +  Ctrl -  Ctrl 0", "cover size in Grid"), ("Esc", "clear the search, or close")]
+# What a key can do: a name for it, what it says in the list, and its usual keys. The key handler, the help, the tooltips and the hints all read this.
+# A key is written as GTK names it, with Ctrl+ or Shift+ before it; "g t" is g and then t. Arrows, Enter, Esc, Home, End and Page Up and Down are fixed.
+SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up", "Up", ["k"]), ("right", "Right", ["l"]), ("on-left", "Left, as the arrow key", ["a"]), ("on-down", "Down, as the arrow key", ["s"]), ("on-up", "Up, as the arrow key", ["w"]), ("on-right", "Right, as the arrow key", ["d"]),
+        ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
+        ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
+    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
+    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}"]) for n, (k, name) in enumerate(VIEWS)), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]),
+        ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
+    ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
+DOES = {a: what for _, l in SHORTCUTS for a, what, _ in l}; USUAL = {a: k for _, l in SHORTCUTS for a, _, k in l}
+HOLD = {"left", "down", "up", "right", "on-left", "on-down", "on-up", "on-right", "half+", "half-", "page+", "page-", "letter+", "letter-", "system+", "system-", "match+", "match-", "view+", "view-", "size+", "size-"}      # these go on while the key is held
+SAME = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up", "KP_Down": "Down", "KP_Page_Up": "Page_Up", "KP_Page_Down": "Page_Down", "KP_Home": "Home", "KP_End": "End", "KP_Enter": "Return", "Prior": "Page_Up", "Next": "Page_Down", "KP_Add": "plus", "KP_Subtract": "minus", "KP_Multiply": "asterisk", "KP_Divide": "slash", "KP_Delete": "Delete", "KP_Insert": "Insert", **{f"KP_{n}": str(n) for n in range(10)}}
+FIXED = {"Left", "Right", "Up", "Down", "Home", "End", "Page_Up", "Page_Down", "Return", "Escape"}; BARE = ("Shift_", "Control_", "Alt_", "Super_", "Hyper_", "Meta_", "ISO_Level", "Caps_", "Num_")
+def sign(k): u = Gdk.keyval_to_unicode(Gdk.keyval_from_name(k)); return chr(u) if u > 32 and u != 127 else ""
+def chord(k, ctrl=False, shift=False):
+    """A pressed key as the table writes it. Shift is only named where the key itself doesn't show it: G, but Shift+Tab."""
+    k = SAME.get(k, k)
+    if k == "ISO_Left_Tab": k, shift = "Tab", True
+    c = sign(k); k = k.lower() if ctrl and c.isalpha() else k
+    return "Ctrl+" * ctrl + "Shift+" * bool(shift and (not c or ctrl and c.isalpha())) + k
+def shown(c):
+    """A key as people read it."""
+    two = c.split(" ")
+    if len(two) == 2: a, b = map(shown, two); return a + b if len(b) == 1 else a + " " + b
+    *mods, k = c.split("+"); t = sign(k) or {"space": "Space", "BackSpace": "Backspace", "Return": "Enter", "Escape": "Esc"}.get(k, k.replace("_", " ")); return "+".join([*mods, t]) if len(t) > 1 or t.isalnum() else " ".join([*mods, t])
+def unfit(c):
+    """Why this can't be a shortcut, or an empty text."""
+    first, _, c2 = c.rpartition(" "); *mods, k = c2.split("+"); v = Gdk.keyval_from_name(k)
+    if first not in ("", "g") or v in (0, 0xffffff) or k.startswith(BARE + ("dead_", "Multi_")) or chord(k, "Ctrl" in mods, "Shift" in mods) != c2: return "That key can't be used."
+    if "Ctrl" not in mods and k in FIXED: return f"{shown(k)} always does what it does now. Choose another key."
+    if "Ctrl" not in mods and k in tuple("123456789" + "0" * bool(first)): return "Numbers are for counting, as in 5 and then a step. Choose another key, or a number with Ctrl."
+    if first and mods: return "After g comes a single key, without Ctrl or Shift+."
+    return "g waits for a second key." if c == "g" else ""
+def anywhere(c): *mods, k = c.split("+"); return k == "Tab" or bool(re.fullmatch(r"F\d+", k)) or "Ctrl" in mods and not sign(k).isalpha() and k not in FIXED | {"BackSpace", "Delete", "Insert", "space", "slash", "backslash"}      # works while typing a search too: it doesn't write or edit anything
 PAD_GUIDE = [(("play",), "play"), (("back",), "back, or the buttons at the top"), (("options",), "the game's menu"), (("favorite",), "favorite"), (("random",), "random game"), (("l1", "r1"), "previous, next system"), (("l2", "r2"), "previous, next letter (hold)"), (("view",), "next view"), (("menu",), "press: views, themes, sorting"), (("theme",), "press: next theme")]
 
 # --- controllers' buttons, drawn here. What each is called follows from what the kernel says it is, so it is right for what Pad does with it.
@@ -1407,22 +1439,31 @@ def nearest(w, row):
 class Panel(Gtk.EventBox):
     """A small sheet over the window: a game's menu, its launch options, an accent color. Mouse, keyboard and controller all work in it."""
     def __init__(self, app):
-        super().__init__(no_show_all=True, above_child=False, visible_window=False); self.app = app; self.rows = []; self.on = self.entry = self.after = self.board = None; self.connect("draw", self.dim); self.connect("button-press-event", lambda *_: self.close() or True); self.connect("scroll-event", lambda *_: True); self.add_events(Gdk.EventMask.SCROLL_MASK)
+        super().__init__(no_show_all=True, above_child=False, visible_window=False); self.app = app; self.rows = []; self.on = self.entry = self.after = self.board = self.up = self.grab = self.list = None; self.connect("draw", self.dim); self.connect("button-press-event", lambda *_: self.close() or True); self.connect("scroll-event", lambda *_: True); self.add_events(Gdk.EventMask.SCROLL_MASK)
         self.card = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); self.card.connect("button-press-event", lambda *_: True); self.add(self.card)
     def dim(self, _w, c): c.set_source_rgba(0, 0, 0, .38); c.paint(); return False
-    def open(self, title, rows, note="", at=None, entry=None, ok=None, after=None, wide=0):
-        """rows: lists of things side by side. at: where the mouse is. ok: what Enter in the text box does. after: called when it closes, whatever closed it."""
-        self.shut(); self.rows, self.entry, self.ok, self.after = [list(r) for r in rows], entry, ok, after; box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6 if wide else 2); box.get_style_context().add_class("guide"); wide and box.set_size_request(wide, -1)
+    def open(self, title, rows, note="", at=None, entry=None, ok=None, after=None, wide=0, up=None, fixed=None, first=None, down=0):
+        """rows: lists of things side by side. at: where the mouse is. ok: what Enter in the text box does. after: called when it closes, whatever closed it.
+        up: where Esc goes, if not back to the games. fixed: how many rows stay while the others scroll. first: what is chosen at the start, and down: how far it is scrolled."""
+        self.shut(); self.rows, self.entry, self.ok, self.after, self.up = [list(r) for r in rows], entry, ok, after, up; box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6 if wide else 2); box.get_style_context().add_class("guide"); wide and box.set_size_request(wide, -1)
         l = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=60 if wide else 34, margin_bottom=6); l.get_style_context().add_class("title"); box.add(l); self.note = Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=64, margin_bottom=6, no_show_all=True); self.note.get_style_context().add_class("note"); box.add(self.note); self.note.set_visible(bool(note)); self.board = None
-        for r in rows:
+        whole = box
+        for n, r in enumerate(rows):
+            if n == fixed: self.list = q = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=max(120, min(620, self.app.win.get_allocated_height() - 250))); box.add(q); q.inside = box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_end=14); q.add(box)
+            if hasattr(r[0], "head"): l = Gtk.Label(label=r[0].head, xalign=0, margin_top=10); l.get_style_context().add_class("title"); box.add(l)
             row = Gtk.Box(spacing=6); box.add(row)
             for w in r:
-                if hasattr(w, "text"): l = Gtk.Label(label=w.text, xalign=0); l.set_size_request(76, -1); row.pack_start(l, False, False, 0)
-                row.pack_start(w, True, True, 0); w.set_can_focus(w is entry)
+                if hasattr(w, "text"): l = Gtk.Label(label=w.text, xalign=0); l.set_size_request(getattr(w, "room", 76), -1); row.pack_start(l, False, False, 0)
+                (row.pack_end if hasattr(w, "last") else row.pack_start)(w, not hasattr(w, "room"), not hasattr(w, "room"), 0); w.set_can_focus(w is entry)
+        if self.list:
+            box = whole; q = self.list; ready = [False]
+            def there(*_):
+                if not ready[0]: ready[0] = True; GLib.idle_add(lambda: self.list is q and (q.get_vadjustment().set_value(down), self.in_sight(self.on)) and False)
+            q.inside.connect("size-allocate", there)
         if entry: self.keyboard(box)
         self.foot = Gtk.Stack(margin_top=8, hhomogeneous=False); self.keys = Gtk.Label(label="Enter to save, Esc to go back" if entry else "Enter to choose, Esc to go back", xalign=0); self.pads = Hints([(("play",), "Choose"), (("back",), "Back")])
         for w in (self.keys, self.pads): w.get_style_context().add_class("note"); w.set_halign(Gtk.Align.START); self.foot.add(w)
-        box.add(self.foot); self.card.add(box); self.place(box, at); self.card.show_all(); self.show(); self.look(); entry and (entry.grab_focus(), entry.set_position(-1)); at or self.aim(entry or self.rows[0][0]); self.app.hint()
+        box.add(self.foot); self.card.add(box); self.place(box, at); self.card.show_all(); self.show(); self.look(); entry and (entry.grab_focus(), entry.set_position(-1)); at or self.aim(first or entry or self.rows[0][0]); self.app.hint()
     def place(self, box, at):
         """Beside the mouse, but wholly inside the window; else in the middle."""
         c = self.card; align = Gtk.Align.START if at else Gtk.Align.CENTER; c.set_halign(align); c.set_valign(align); box.show_all(); size = box.get_preferred_size()[1]; W_, H_ = self.app.win.get_size()
@@ -1432,12 +1473,15 @@ class Panel(Gtk.EventBox):
         pad = self.app.hand == "pad"; self.pads.set(self.pads.items, self.app.kind); self.foot.show_all(); self.foot.set_visible_child(self.pads if pad else self.keys)
         if self.board: self.board.set_visible(pad); not pad and self.on in sum(self.board.rows, []) and self.aim(self.entry)
     def shut(self):
-        after, self.after = self.after, None; self.on = self.entry = self.board = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
-    def close(self): self.shut(); self.app.normal(); self.app.hint()
+        after, self.after = self.after, None; self.on = self.entry = self.board = self.up = self.grab = self.list = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
+    def close(self): up = self.up; self.shut(); up() if up else (self.app.normal(), self.app.hint())
+    def tell(self, text): self.note.set_text(text); self.note.set_visible(bool(text))
+    def in_sight(self, w):
+        if self.list and w and w.is_ancestor(self.list) and w.get_mapped(): y = w.translate_coordinates(self.list.inside, 0, 0)[1]; self.list.get_vadjustment().clamp_page(0 if y < 60 else y - 40, y + w.get_allocated_height() + 40)
     def aim(self, w):
         for x, on in ((self.on, False), (w, True)):
             if x: q = x.get_style_context(); q.add_class("aim") if on else q.remove_class("aim")
-        self.on = w
+        self.on = w; self.in_sight(w)
     def steer(self, a):
         rows = [r for r in ([w for w in row if w.get_mapped() and w.get_sensitive()] for row in self.rows + (self.board.rows if self.board else [])) if r]; y = next((n for n, r in enumerate(rows) if self.on in r), None); step = {"left": -1, "right": 1, "up": -1, "down": 1}.get(a)
         if a == "back": self.close()
@@ -1449,15 +1493,16 @@ class Panel(Gtk.EventBox):
         elif step: self.aim(rows[y][max(0, min(rows[y].index(self.on) + step, len(rows[y]) - 1))])
         elif a == "play" and self.on is self.entry: self.aim(self.board.rows[1][0]) if self.board.get_mapped() else self.ok()
         elif a == "play" and isinstance(self.on, Gtk.Button): self.on.clicked()
-    def key(self, k, held, ctrl):
-        """True: done here. False: it is for the text box, which keeps the focus all the time."""
+    def key(self, k, held, c):
+        """c: the key as chord() writes it. True: done here. False: it is for the text box, which keeps the focus all the time."""
         if k == "Escape": held or self.close(); return True
+        if self.grab and c not in FIXED: held or self.grab(c); return True
         if self.entry:
             if k in ("Up", "Down") or k in ("Left", "Right", "Return") and self.on is not self.entry: k == "Return" and held or self.steer({"Return": "play"}.get(k, k.lower())); return True
             if k == "Return": held or self.ok(); return True
             if k in ("Tab", "ISO_Left_Tab"): self.steer("down" if k == "Tab" else "up"); return True
             self.entry.has_focus() or self.entry.grab_focus_without_selecting(); return False
-        a = {"h": "left", "a": "left", "l": "right", "d": "right", "k": "up", "w": "up", "ISO_Left_Tab": "up", "j": "down", "s": "down", "Tab": "down", "Return": "play", "o": "play", "space": "play", "i": "back", "Menu": "back", "q": "back"}.get(k, k.lower()); a in ("play", "back") and held or ctrl or self.steer(a); return True
+        a = self.app.toward(c) or {"Tab": "down", "Shift+Tab": "up"}.get(c) or "back" * (self.app.acts.get(c) in ("options", "letter-")); a in ("play", "back") and held or self.steer(a); return True
     def keyboard(self, box):
         """Letters to choose with a controller."""
         b = self.board = Gtk.Grid(row_spacing=3, column_spacing=3, column_homogeneous=True, margin_top=8, no_show_all=True); b.rows = []; big = [False]; box.add(b); e = self.entry
@@ -1480,12 +1525,12 @@ class Extras:
         except (OSError, ValueError): s = {}
         a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
-        p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.kept = None; self.rolled = 0.
+        p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
-    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(236, self.win.get_allocated_height() - 530))), self.hint()); return False      # the menu has to fit in the window
+    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(236, self.win.get_allocated_height() - 566))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
     # --- what is in the hand: a controller, or keyboard and mouse
     def use(self, hand):
@@ -1501,7 +1546,7 @@ class Extras:
         if self.hand != "pad" or not hasattr(self, "panel"): return
         one = lambda k, t: ((k,), t)
         if self.panel.get_visible() or self.menu.get_visible() or self.bar: items = [one("play", "Choose"), one("back", "Back")]
-        elif self.guide.get_visible(): items = [one("back", "Close")]
+        elif self.guide.get_visible(): items = [one("play", "Change the keys"), one("back", "Close")]
         else: items = [one("play", "Play"), one("back", "Back"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), one("random", "Random")]
         self.hints.set([i for i in items if self.kind != "deck" or i[0][0] not in NOT_ON_DECK], self.kind, max(200, self.win.get_allocated_width() * .62))
     def pad_guide(self, card=None):
@@ -1531,7 +1576,7 @@ class Extras:
         self.panel.open("Accent color", [*rows, [yes, no]], " ", after=after, wide=420); mix()
     # --- below the themes in the view menu: accent, cover size, sorting
     def extras(self, menu):
-        self.hues, self.sizes, self.orders = {}, {}, {}
+        self.hues, self.sizes, self.orders, self.binder = {}, {}, {}, {}
         def dot(k):
             def draw(w, c): c.arc(9, 9, 8, 0, 6.2832); c.set_source_rgb(*rgb(self.hot((THEMES.get(self.theme, ("", ""))[1] or PLAIN).split(), k))); c.fill_preserve(); c.set_source_rgba(.5, .5, .5, .8); c.set_line_width(1); c.stroke()
             a = Gtk.DrawingArea(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER); a.set_size_request(18, 18); a.connect("draw", draw); return a
@@ -1542,12 +1587,14 @@ class Extras:
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), f"{name} (Ctrl + and Ctrl -, or Ctrl and the wheel)", lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view (S for the next)", lambda k=k: self.arrange(k)) for k, n in ORDERS])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Keys", self.binder, [("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        for n, (name, v) in enumerate(SIZES): self.tip(self.sizes[v], lambda name=name: name + " (" + ", ".join([" and ".join(filter(None, (self.of("size+"), self.of("size-")))), "or Ctrl and the wheel"]).removeprefix(", or ") + ")")
+        for b in self.orders.values(): self.tip(b, lambda: "In every view" + (f" ({self.of('sort')} for the next)" if self.of("sort") else ""))
     def lit(self):
         """Mark what is chosen."""
         for store, now in ((self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
-    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 3] for n in range(0, len(v), 3)] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.orders))]
+    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 3] for n in range(0, len(v), 3)] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.orders, self.binder))]
     # --- how large covers are in Grid
     def cover_size(self, step=0, to=None):
         """step: 1 larger, -1 smaller, 0 as it was made. The chosen game stays where it is on the screen, or what is in the middle if that one is out of sight."""
@@ -1631,7 +1678,112 @@ class Extras:
         self.panel.open(f"Launch options: {g['name']}", [[e], [button("Save", keep), button("Clear", lambda: e.set_text("")), *([steam] if who else []), button("Cancel", self.panel.close)]], note, entry=e, ok=keep, wide=560)
         box = self.panel.card.get_child(); box.add(l); box.reorder_child(l, 3); l.show(); e.connect("changed", check); check()
 
-class Launcher(Gtk.Application, Extras):
+class Keys:
+    """Part of the launcher: which key does what, and the panel where that can be changed."""
+    def bind(self):
+        """Work out what every key does. Nothing is ever on two: the user's own come first, and a usual key that was taken is left out."""
+        self.keys, self.acts = {}, {}
+        for a in sorted(USUAL, key=lambda a: a not in self.binds): self.keys[a] = [c for c in dict.fromkeys(self.binds.get(a, USUAL[a])) if c not in self.acts]; self.acts.update((c, a) for c in self.keys[a])
+        self.binds = {a: self.keys[a] for a in USUAL if a in self.binds and self.keys[a] != USUAL[a]}
+    def recall_keys(self, d):
+        """From the state file. What isn't an action or can't be a key is left out; an empty list means that the user took the keys away."""
+        self.binds = {}; self.tips = []
+        for a, l in d.items() if isinstance(d, dict) else ():
+            good = [c for c in l if isinstance(c, str) and not unfit(c)][:5] if isinstance(l, list) else []
+            if a in USUAL and (good or l == []): self.binds[a] = good
+        self.bind()
+    def of(self, a): return shown(self.keys[a][0]) if self.keys[a] else ""
+    def paren(self, a): k = self.of(a); return f" ({k})" if k else ""
+    def tip(self, w, text): self.tips.append((w.set_tooltip_text, text)); w.set_tooltip_text(text())
+    def at_rest(self): k = self.of("help"); return f"{k} for keys" if k else "Shortcuts are in the view menu"
+    def rekey(self):
+        """Every text on the screen that names a key."""
+        for put, text in self.tips: put(text())
+        for (k, w), (keys, what) in zip(self.guide_cells, self.guide_lines()): k.set_text(keys or "no key"); w.set_text(what)
+    def guide_lines(self):
+        """The help's lines. A changed action shows all its keys, the others only the first."""
+        ks = lambda *l, gap="  ": gap.join(shown(c) for a in l for c in (self.keys[a][:3] if self.keys[a] != USUAL[a] else self.keys[a][:1])); one = lambda a, t: f" ({t.format(self.of(a))})" if len(self.of(a)) == 1 else ""; views = [k for k, _ in VIEWS]
+        return [(", ".join(t for t in (ks("left", "down", "up", "right", gap=" "), ks("on-up", "on-left", "on-down", "on-right", gap=" "), "arrows") if t), "move" + one("right", "5{0} moves 5")), (ks("first", "last"), "first, last" + one("last", "12{0}: number 12")), (ks("start", "end"), "start, end of the row"), (ks("letter-", "letter+"), "previous, next letter (or group)"), (ks("half+", "half-"), "half a page on, back"), (ks("page+", "page-"), "a page on, back"), (ks("search"), "search; Enter keeps it, Esc clears"), (ks("match+", "match-"), "next, previous match"), (ks("system+", "system-"), "next, previous system"),
+            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover"), "choose the cover"), (ks("add"), "add a game (or drop its file here)"), (ks("roms"), "open the ROMs folder"), (ks("random"), "random game"), (ks("menu"), "views, themes, accent, sorting"), (ks("sort"), "sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
+            (f"Ctrl+1 to {len(VIEWS)}", "a view directly") if all(self.keys[k] == USUAL[k] for k in views) else (next(filter(None, map(self.of, views)), ""), "a view directly (the others: Shortcuts)"), (ks("size+", "size-", "size"), "cover size in Grid"), ("Esc", "clear the search, or close")]
+    def toward(self, c):
+        """What a key means in menus, panels and the header: a direction, play, back, or nothing."""
+        c = self.plain(c); a = self.acts.get(c, ""); a = a[3:] if a.startswith("on-") else a
+        return a if a in ("left", "right", "up", "down", "play") else {"Return": "play", "space": "play", "Escape": "back", "Left": "left", "Right": "right", "Up": "up", "Down": "down"}.get(c, "")
+    def plain(self, c): return c if c in self.acts or "Tab" in c else c.replace("Shift+", "")      # Shift makes no difference where nothing is on it
+    def act(self, a, n=1, had=0, held=False):
+        """Do what a key is for, n times. had: the number typed before it, or 0. False if there is no such thing."""
+        if a not in USUAL: return False
+        if held and a not in HOLD: return True                               # holding a key down must not do these again and again
+        m = -n if a[-1] == "-" else n; names = list(dict(ORDERS))
+        if a == "up": self.rise(lambda: self.go(a, n), held)
+        elif a in ("left", "down", "right", "start", "end"): self.go(a, n)
+        elif a == "on-up": self.rise(lambda: self.go("up", n, True), held)
+        elif a in ("on-left", "on-right"):
+            if self.view == "grid": items = self.flat(); items and self.number((items.index(self.mark) if self.mark in items else 0) + (n if a == "on-right" else -n))
+            elif self.view != "list": self.go(a[3:], n, True)
+        elif a == "on-down": self.go("down", n, True)
+        elif a in ("first", "last"): self.number(had - 1) if had else self.number(0) if a == "first" else self.go("last")
+        elif a[:-1] in ("half", "page"): self.go(a[:-1], m)
+        elif a[:-1] == "letter": self.letter(m)                              # a bigger step than left and right
+        elif a[:-1] == "match": self.match(m)
+        elif a[:-1] == "system": self.cur = self.here_id(); self.section(1 if m > 0 else -1)
+        elif a == "view+" and had: self.look(VIEWS[min(had, len(VIEWS)) - 1][0])
+        elif a[:-1] == "view": self.turn(m)
+        elif a[:-1] == "theme": self.next_theme(m)
+        elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
+        elif a in dict(VIEWS): self.look(a)
+        elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        return True
+    # --- the panel
+    def assign(self, new):
+        """new: actions and their keys. Whatever had one of these keys loses it."""
+        got = {c for l in new.values() for c in l}; self.binds = {a: [c for c in l if c not in got] for a, l in self.binds.items()} | new; self.bind(); self.save(); self.rekey()
+    def choice(self, text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: do()); return [b]
+    def shortcuts(self, at=("left", 0), down=0):
+        """Every action with its keys. at: the action to begin at, and which of its keys."""
+        self.settle(); rows = []; first = None
+        def small(text, do, tip, last=False):
+            b = Gtk.Button(label=text, tooltip_text=tip); b.get_style_context().add_class("do"); b.room = 230; b.connect("clicked", lambda *_: do(self.panel.list.get_vadjustment().get_value()))
+            if last: b.last = True
+            return b
+        top = small("Reset all", lambda _d: self.reset_all(), "Every action gets its usual keys again"); done = small("Done", lambda _d: self.panel.close(), "Back to the games"); rows.append([top, done])
+        for title, l in SHORTCUTS:
+            for n, (a, what, _) in enumerate(l):
+                r = [small(shown(c), lambda d, a=a, i=i: self.rebind(a, i, d), "Change or remove this key") for i, c in enumerate(self.keys[a])]
+                if len(r) < 5: r.append(small("Add", lambda d, a=a: self.rebind(a, None, d), "One more key for this")); r[-1].get_style_context().remove_class("do")
+                if self.keys[a] != USUAL[a]: r.append(small("Reset", lambda d, a=a: self.reset(a, d), "Back to " + (" ".join(map(shown, USUAL[a])) or "no key"), True))
+                r[0].text = what
+                if not n: r[0].head = title
+                if a == at[0]: first = r[min(at[1], len(r) - 1)]
+                rows.append(r)
+        self.panel.open("Shortcuts", rows, "Choose a key to change or remove it, or Add for one more. Arrows, Page Up and Down, Home, End, Enter and Esc always work.", wide=560, fixed=1, first=first, down=down)
+    def rebind(self, a, i, down):
+        """Wait for the new key. i: which key it replaces, or None for one more."""
+        old = self.keys[a][i] if i is not None else None; wait = [False]; back = lambda: self.shortcuts((a, i or 0), down)
+        def got(c):
+            if wait[0]: wait[0] = False; c = "g " + c
+            elif c == "g": wait[0] = True; self.panel.tell(ask + "\ng\u2026 and now the second key, as in gt."); return
+            why = unfit(c) or c != old and c in self.keys[a] and f"{shown(c)} is on this already."; b = self.acts.get(c)
+            if why: self.panel.tell(ask + "\n" + why)
+            elif b in (None, a): self.assign({a: self.with_key(a, old, c)}); back()
+            else: self.taken(a, old, c, b, back, lambda: self.rebind(a, i, down))
+        ask = (f"Press the new key instead of {shown(old)}." if old else "Press the key to add.") + " Ctrl and Shift can go with it. This needs a keyboard."
+        self.panel.open(DOES[a], ([self.choice(f"Remove {shown(old)}", lambda: (self.assign({a: [c for c in self.keys[a] if c != old]}), back()))] if old else []) + [self.choice("Back", back)], ask, up=back, first=None); self.panel.aim(self.panel.rows[-1][0]); self.panel.grab = got
+    def with_key(self, a, old, new): return [new if c == old else c for c in self.keys[a]] if old else self.keys[a] + [new]
+    def taken(self, a, old, c, b, back, again):
+        """The key does something else already: the user decides."""
+        left = [shown(k) for k in self.keys[b] if k != c]; do = lambda new: (self.assign(new), back())
+        self.panel.open(f"{shown(c)} is taken", ([self.choice(f"Swap: {DOES[b]} gets {shown(old)}", lambda: do({a: self.with_key(a, old, c), b: self.with_key(b, c, old)}))] if old else []) + [self.choice("Use it here", lambda: do({a: self.with_key(a, old, c)})), self.choice("Press another key", again), self.choice("Leave it as it was", back)],
+            f"Now it is for: {DOES[b]}. If you use it here, " + (f"that one keeps {' and '.join(left)}." if left else "that one has no key anymore."), up=back)
+    def reset(self, a, down=0):
+        lost = {c: self.acts[c] for c in USUAL[a] if self.acts.get(c, a) != a}; back = lambda: self.shortcuts((a, 0), down); do = lambda: (self.assign({a: USUAL[a]}), back())
+        if not lost: do(); return
+        self.panel.open(DOES[a], [self.choice("Reset it, and take " + " and ".join(map(shown, lost)) + " back", do), self.choice("Leave it as it was", back)], "Now used elsewhere: " + ", ".join(f"{shown(c)} for {DOES[b]}" for c, b in lost.items()) + ".", up=back)
+    def reset_all(self): self.panel.open("Reset all shortcuts?", [self.choice("Keep mine", self.shortcuts), self.choice("Reset all", lambda: (self.assign(USUAL), self.shortcuts()))], "Every action gets its usual keys again.", up=self.shortcuts)
+
+class Launcher(Gtk.Application, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -1658,7 +1810,7 @@ class Launcher(Gtk.Application, Extras):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "hidden": sorted(self.hidden), "launch": self.launch}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -1670,28 +1822,30 @@ class Launcher(Gtk.Application, Extras):
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
-        self.search = Gtk.SearchEntry(placeholder_text="Press / to search your games"); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
+        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
-        b = Gtk.Button(label="Add game", can_focus=False, tooltip_text="Add any program or game file (+), or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
-        b = Gtk.Button(label="ROMs", can_focus=False, tooltip_text="Open the ROMs folder, or the chosen console's folder in it (f)"); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
-        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False, tooltip_text="Choose covers yourself (c, or right-click a game)"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}
-        self.dice = b = Gtk.Button(can_focus=False, tooltip_text="Random game (r)"); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
-        self.views = b = Gtk.MenuButton(can_focus=False, tooltip_text="Change the view (v)"); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
+        b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
+        b = Gtk.Button(label="ROMs", can_focus=False); self.tip(b, lambda: "Open the ROMs folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
+        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False); self.tip(b, lambda: "Choose covers yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}
+        self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
+        self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         for n, (k, name) in enumerate(VIEWS):
-            self.faces.add_named(view_icon(k), k); b = self.picks[k] = Gtk.Button(tooltip_text=f"Ctrl+{n + 1}"); v2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); v2.add(view_icon(k, 2.4)); v2.add(Gtk.Label(label=f"{n + 1}  {name}")); b.add(v2); b.connect("clicked", lambda _b, k=k: (self.menu.popdown(), self.look(k), self.normal())); grid.attach(b, n % 3, n // 3, 1, 1)
+            self.faces.add_named(view_icon(k), k); b = self.picks[k] = Gtk.Button(); self.tip(b, lambda k=k: self.of(k) or None); v2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); v2.add(view_icon(k, 2.4)); v2.add(Gtk.Label(label=f"{n + 1}  {name}")); b.add(v2); b.connect("clicked", lambda _b, k=k: (self.menu.popdown(), self.look(k), self.normal())); grid.attach(b, n % 3, n // 3, 1, 1)
         grid.show_all(); self.menu.connect("map", lambda *_: GLib.idle_add(lambda: self.picks[self.view].grab_focus() and False))
         self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); v.pack_start(self.tabs, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
         Cover.art = Covers.art = lambda _w, g: self.game_menu(g, True); self.scroll.connect("scroll-event", self.zoom)
-        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
+        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite"))
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
-        for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
+        self.guide_cells = []; lines = self.guide_lines()
+        for n, (k, what) in enumerate(lines): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c, wrap=True, max_width_chars=26 - 7 * c); l.get_style_context().add_class("key"); t = Gtk.Label(label=what, xalign=0); card.attach(l, c * 2, y, 1, 1); card.attach(t, c * 2 + 1, y, 1, 1); self.guide_cells.append((l, t))
+        b = Gtk.Button(label="Change the keys (Enter)", can_focus=False, halign=Gtk.Align.START, margin_top=8); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: (self.guide.hide(), self.shortcuts())); card.attach(b, 0, 12, 4, 1)
         self.pad_guide(card); card.show_all(); self.dress(top, grid, css)
-        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label="? for keys", margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); return self.around(v, low)
+        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
     def say(self, text, seconds=0):
         self.note.set_text(text); self.note.show(); self.said = text
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
@@ -1945,7 +2099,7 @@ class Launcher(Gtk.Application, Extras):
     def typing(self): return self.win.get_focus() is self.search or self.panel.get_visible() or self.menu.get_visible()      # the focus isn't for the games
     def see(self, f):
         if hasattr(f, "g"): self.mark = f; self.tint(); self.tell_game()
-        self.typed.set_text("Searching: Enter to keep, Esc to clear" if f is self.search else "? for keys") if hasattr(self, "typed") else None
+        self.typed.set_text("Searching: Enter to keep, Esc to clear" if f is self.search else self.at_rest()) if hasattr(self, "typed") else None
     def here(self):
         if self.view in MOVING: return self.shelf.here()
         items = self.flat(); return self.mark.g if self.mark in items else items[0].g if items else None
@@ -2000,7 +2154,7 @@ class Launcher(Gtk.Application, Extras):
         if games: self.number(self.landed(games, jump(self.marks(games), i, n)))
     def match(self, n):
         k = len(self.hits)
-        if not self.shown.strip(): self.say("Nothing searched yet: press / first", 2)
+        if not self.shown.strip(): self.say("Nothing searched yet" + (f": press {self.of('search')} first" if self.of("search") else ""), 2)
         elif k: i = self.shelf.target() if self.view in MOVING else self.flat().index(self.mark) if self.mark in self.flat() else 0; self.number((i + n) % k)
     def random(self):
         """Pick one of the games shown, with a short spin. It never starts anything."""
@@ -2032,7 +2186,7 @@ class Launcher(Gtk.Application, Extras):
     def aim(self, w):
         for x, on in ((self.bar, False), (w, True)):
             if x: c = x.get_style_context(); c.add_class("aim") if on else c.remove_class("aim")
-        self.bar = w; self.typed.set_text("? for keys" if not w else "Enter to choose, Esc to go back"); self.hint(); return True
+        self.bar = w; self.typed.set_text(self.at_rest() if not w else "Enter to choose, Esc to go back"); self.hint(); return True
     def rise(self, go, again=False):
         """Do a step up. If there was nothing above, and the key isn't just being held, go on into the header."""
         was = self.here_id(); go()
@@ -2071,11 +2225,12 @@ class Launcher(Gtk.Application, Extras):
             elif self.group != "All": self.group = "All"; self.show(); self.normal()
             else: self.settle(); self.aim(self.lit_tab())
             return
+        if a == "play" and self.guide.get_visible(): self.guide.hide(); self.shortcuts(); return
         self.guide.hide()
         if a == "theme+": self.next_theme(1); return
         if a == "options" and not self.menu.get_visible(): self.typing() and self.normal(); self.game_menu(); return
         if a == "menu": self.settle(); (self.menu.popdown(), self.normal()) if self.menu.get_visible() else self.menu.popup(); return
-        if self.menu.get_visible(): self.menu_key({"left": "h", "right": "l", "up": "k", "down": "j", "play": "Return"}.get(a)); return
+        if self.menu.get_visible(): self.menu_key({"play": "Return"}.get(a, a.capitalize())); return
         self.typing() and self.normal(); stopped = self.settle()
         if a == "play": stopped or self.play()
         elif a == "up": self.rise(lambda: self.go(a, 1, True), self.pad.again)
@@ -2146,79 +2301,54 @@ class Launcher(Gtk.Application, Extras):
         if 0 <= i < len(self.boxes): k = self.boxes[i].get_children(); k[0 if way == Gtk.DirectionType.DOWN else -1].grab_focus(); return True
         return False
     def menu_key(self, k):
-        k = {"w": "k", "a": "h", "s": "j", "d": "l", "q": "h", "e": "l"}.get(k, k); rows = self.menu_rows(); order = sum(rows, []); f = self.win.get_focus(); i = order.index(f) if f in order else list(dict(VIEWS)).index(self.view); step = {"h": -1, "Left": -1, "l": 1, "Right": 1}.get(k); down = {"k": -1, "Up": -1, "j": 1, "Down": 1}.get(k)
+        go = self.toward(k); act = self.acts.get(k); rows = self.menu_rows(); order = sum(rows, []); f = self.win.get_focus(); i = order.index(f) if f in order else list(dict(VIEWS)).index(self.view); step = {"left": -1, "right": 1}.get(go) or {"letter-": -1, "letter+": 1}.get(act); down = {"up": -1, "down": 1}.get(go)
         if step: order[min(i + step, len(order) - 1)].grab_focus() if i + step >= 0 else None
         elif down: y = next(n for n, row in enumerate(rows) if order[i] in row); 0 <= y + down < len(rows) and nearest(order[i], rows[y + down]).grab_focus()
-        elif k and k[-1:] in "123456789" and (len(k) == 1 or k.startswith("KP_")): order[int(k[-1]) - 1].clicked()
-        elif k in ("Return", "KP_Enter", "o", "space"): order[i].clicked()
-        elif k in ("Escape", "v"): self.menu.popdown(); self.normal()
+        elif k in tuple("123456789"): order[int(k) - 1].clicked()
+        elif go == "play": order[i].clicked()
+        elif go == "back" or act == "menu": self.menu.popdown(); self.normal()
         return True
     def key(self, w, e):
         """Vim's two modes: in the search box you type, everywhere else letters are commands."""
         k = Gdk.keyval_name(e.keyval) or ""; ctrl = bool(e.state & Gdk.ModifierType.CONTROL_MASK); shift = bool(e.state & Gdk.ModifierType.SHIFT_MASK); held = e.hardware_keycode in self.down and e.hardware_keycode > 0
-        if k.startswith(("Shift_", "Control_", "Alt_", "Super_", "Meta_", "ISO_Level", "Caps_", "Num_")) or e.state & (Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK): return False
+        if k.startswith(BARE): return False
+        if e.state & (Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK):
+            if self.panel.grab: self.panel.tell("Keys with Alt or Super belong to the desktop. Choose one without them.")
+            return bool(self.panel.grab)
         if self.pad.typed(k): return True
         self.mouse.hide(); self.use("pad" if k in ("Left", "Right", "Up", "Down") and self.pad.moved() else "keys")
-        self.down.add(e.hardware_keycode); digit = k[-1] if k in "0123456789" or re.fullmatch(r"KP_\d", k) else ""; k = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up", "KP_Down": "Down", "KP_Page_Up": "Page_Up", "KP_Page_Down": "Page_Down", "KP_Home": "Home", "KP_End": "End", "KP_Enter": "Return", "Prior": "Page_Up", "Next": "Page_Down"}.get(k, k)
-        if self.panel.get_visible(): return self.panel.key(k, held, ctrl)
-        if self.guide.get_visible(): held or self.guide.hide(); return True
-        if self.menu.get_visible(): return True if held and k in ("v", "Return", "o", "Escape") else self.menu_key(k)
-        if ctrl and digit not in ("", "0"): self.look(VIEWS[int(digit) - 1][0]); return True
-        if ctrl and (digit or k in ("plus", "equal", "KP_Add", "minus", "KP_Subtract")): self.cover_size(0 if digit else -1 if k in ("minus", "KP_Subtract") else 1); return True
-        if ctrl and k in ("Tab", "ISO_Left_Tab"): self.turn(-1 if k == "ISO_Left_Tab" or shift else 1); return True
-        if k in ("Tab", "ISO_Left_Tab"): self.cur = self.here_id(); self.section(-1 if k == "ISO_Left_Tab" or shift else 1); return True
-        if w.get_focus() is self.search: return self.typing_key(k, held)
+        self.down.add(e.hardware_keycode); c = self.plain(chord(k, ctrl, shift)); k = SAME.get(k, k); digit = c if c in tuple("0123456789") else ""; a = self.acts.get(c, "")
+        if self.panel.get_visible(): return self.panel.key(k, held, chord(k, ctrl, shift))
+        if self.guide.get_visible(): held or (self.guide.hide(), k == "Return" and self.shortcuts()); return True
+        if self.menu.get_visible(): return True if held and (a == "menu" or self.toward(c) in ("play", "back")) else self.menu_key(c)
+        if a and anywhere(c): return self.act(a, held=held)
+        if w.get_focus() is self.search: return held and a == "search" or self.typing_key(k, held) or "Tab" in c
         if self.bar:
-            a = {"h": "left", "a": "left", "l": "right", "d": "right", "k": "up", "w": "up", "j": "down", "s": "down", "Return": "play", "o": "play", "space": "play", "Escape": "back"}.get(k, k.lower())
-            if held and a in ("play", "back") or not ctrl and self.steer(a): return True
+            to = self.toward(c)
+            if held and to in ("play", "back") or self.steer(to): return True
             self.aim(None)
         g, self.g = self.g, False; n = self.count or 1; had = self.count
-        if digit and not ctrl and not g and (digit != "0" or self.count): self.count = min(9999, self.count * 10 + int(digit)); self.typed.set_text(str(self.count)); return True
-        self.count = 0; self.typed.set_text("? for keys"); once = k in ("Return", "o", "m", "r", "v", "question", "slash", "Escape", "i", "Menu", "S")
-        if once and held: return True                                        # holding a key down must not do these again and again
-        if k == "Escape":
+        if digit and not g and (digit != "0" or self.count): self.count = min(9999, self.count * 10 + int(digit)); self.typed.set_text(str(self.count)); return True
+        self.count = 0; self.typed.set_text(self.at_rest())
+        if held and c in ("Return", "Escape"): return True
+        if c == "Escape":
             if had or g or self.settle(): return True
             self.clear() if self.search.get_text() else w.close(); return True
-        if g:
-            if k == "g": self.number(had - 1 if had else 0)
-            elif k == "t": self.look(VIEWS[min(had, 9) - 1][0]) if had else self.turn(1)
-            elif k == "T": self.turn(-n)
-            return True
-        if k == "g" and not ctrl: self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
-        if k in ("Return", "o") and not ctrl: self.settle() or self.play(); return True
+        if g: a = self.acts.get("g " + chord(k, ctrl, shift), "")
+        elif c == "g": self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
+        elif c in ("Left", "Right", "Up", "Down"): a = "on-" + c.lower()
+        if held and a not in HOLD | {""}: return True
+        if a == "play" or c == "Return" and not g: self.settle() or self.play(); return True
         self.settle()
-        if ctrl: way = {"d": ("half", n), "u": ("half", -n), "f": ("page", n), "b": ("page", -n)}.get(k.lower()); (self.go(*way) if way else self.letter(n if k == "Right" else -n) if k in ("Left", "Right") else None); return True
-        move = {"h": "left", "l": "right", "k": "up", "j": "down", "0": "start", "dollar": "end"}.get(k)
-        wasd = {"w": "Up", "a": "Left", "s": "Down", "d": "Right"}.get(k)          # like the arrow keys
-        if wasd: k = wasd
-        if move == "up": self.rise(lambda: self.go(move, n), held)
-        elif move: self.go(move, n)
-        elif k in ("Left", "Right", "Up", "Down"):
-            if self.view == "grid" and k in ("Left", "Right"): items = self.flat(); items and self.number(items.index(self.mark) + (n if k == "Right" else -n))
-            elif k == "Up": self.rise(lambda: self.go("up", n, True), held)
-            elif self.view != "list" or k == "Down": self.go(k.lower(), n, True)
-        elif k in ("Page_Up", "Page_Down"): n = n if k == "Page_Down" else -n; self.shelf.step(5 * n) if self.view in Covers.LINE else self.go("page", n)
-        elif k == "Home": self.go("first")
-        elif k == "End" or k == "G" and not had: self.go("last")
-        elif k == "G": self.number(had - 1)
-        elif k in ("e", "q", "b"): self.letter(n if k == "e" else -n)      # q and e: a bigger step than a and d
-        elif k in ("n", "N"): self.match(n if k == "n" else -n)
-        elif k == "slash": self.search.grab_focus()
-        elif k == "m": self.favorite()
-        elif k == "c": held or self.artwork(self.here())
-        elif k in ("i", "Menu"): self.game_menu()
-        elif k == "S": names = list(dict(ORDERS)); self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        elif k in ("plus", "KP_Add"): held or self.add_game()
-        elif k == "f": held or self.open_roms()
-        elif k == "r": self.random()
-        elif k == "v": self.menu.popup()
-        elif k in ("t", "T"): held or self.next_theme(n if k == "t" else -n)
-        elif k == "question": self.guide.show()
+        if a: return self.act(a, n, had, held)
+        if g: return True
+        if c in ("Page_Up", "Page_Down"): n = n if c == "Page_Down" else -n; self.shelf.step(5 * n) if self.view in Covers.LINE else self.go("page", n)
+        elif c in ("Home", "End"): self.go("first" if c == "Home" else "last")
         return True
     def edge(self): items = self.flat(); return not items or self.mark is items[0] or self.view == "grid" and self.mark in self.boxes[0].get_children() and self.mark.get_allocation().y == items[0].get_allocation().y
     def typing_key(self, k, held):
         """In the search box: only Enter, Esc and the keys that leave it are ours."""
-        if held and k == "slash" or held and k in ("Return", "Escape"): return True
+        if held and k in ("Return", "Escape"): return True
         if k == "Escape": self.clear(); return True
         if k in ("Return", "Down", "Page_Up", "Page_Down"):
             if self.search.get_text() != self.shown: self.show()
