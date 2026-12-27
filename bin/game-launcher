@@ -188,10 +188,16 @@ popover, popover.background { background: #202226; border: 1px solid #3a3e46; bo
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 """
 LOGOS = {}
+ALSO = {a: n for n, names in {                                               # other names for the same system, so that it gets its logo whatever it is called
+    "nes": "nintendo-entertainment-system nintendo", "famicom": "family-computer", "super-nintendo": "snes super-nes super-nintendo-entertainment-system", "super-famicom": "sfc", "nintendo-64": "n64", "gamecube": "nintendo-gamecube gc ngc",
+    "wii": "nintendo-wii", "wii-u": "wiiu nintendo-wii-u", "nintendo-switch": "switch", "nintendo-switch-2": "switch-2", "game-boy": "gb gameboy", "game-boy-color": "gbc gameboy-color", "game-boy-advance": "gba gameboy-advance", "nintendo-ds": "nds ds",
+    "nintendo-dsi": "dsi", "nintendo-3ds": "3ds n3ds", "playstation": "ps1 psx playstation-1", "playstation-2": "ps2", "playstation-3": "ps3", "playstation-4": "ps4", "playstation-5": "ps5", "ps-vita": "vita playstation-vita", "xbox": "original-xbox", "xbox-360": "x360 xbox360",
+    "xbox-series": "xbox-series-x xbox-series-s xbox-series-x|s", "sega-genesis": "genesis mega-drive sega-mega-drive", "sega-master-system": "master-system", "sega-game-gear": "game-gear", "sega-saturn": "saturn", "sega-dreamcast": "dreamcast", "sega-cd": "mega-cd sega-mega-cd",
+    "sega-32x": "32x", "sg-1000": "sega-sg-1000", "atari-jaguar": "jaguar", "atari-lynx": "lynx", "neo-geo-pocket": "ngp", "neo-geo-pocket-color": "ngpc", "commodore-64": "c64", "arcade": "mame", "cd-i": "philips-cd-i", "magnavox-odyssey": "odyssey"}.items() for a in names.split()}
 def logo(group, h):
     """A system's logo from the logos folder (white, "Wii U" is wii-u.png), h high or at most five times as wide, read once; None where there is no picture."""
     if (group, h) not in LOGOS:
-        f = f"{DATA}/logos/{group.lower().replace(' ', '-')}.png"; p = None
+        n = group.lower().replace(" ", "-"); n = n if os.path.exists(f"{DATA}/logos/{n}.png") else ALSO.get(n, n); f = f"{DATA}/logos/{n}.png"; p = None
         try: _, a, b = GdkPixbuf.Pixbuf.get_file_info(f); k = min(h / b, 5 * h / a); p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, max(1, round(a * k)), max(1, round(b * k)), False)
         except (GLib.Error, TypeError, ZeroDivisionError): pass
         LOGOS[group, h] = p

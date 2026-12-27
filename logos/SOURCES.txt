@@ -1,7 +1,7 @@
 Console logos for All Games. White on transparent, made from Wikimedia Commons SVGs (fetched 2026-12-27):
 drawn 800 px wide, colors replaced by white, small (TM)/(R) marks left out, edges trimmed.
 Commons lists every one as "Public domain" (simple text/shape logos). They are still trademarks of
-Nintendo, Sony, Microsoft and Valve: used here only to label games.
+their owners: used here only to label games.
 Another picture works too: name it like the system, e.g. wii-u.png, white on transparent.
 
 gamecube.png       https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_Official_Logo.svg
@@ -12,3 +12,61 @@ nintendo-3ds.png   https://commons.wikimedia.org/wiki/File:Nintendo_3DS_logo.svg
 playstation-2.png  https://commons.wikimedia.org/wiki/File:PlayStation_2_wordmark.svg
 xbox-360.png       https://commons.wikimedia.org/wiki/File:Xbox_360_logo.svg
 steam.png          https://commons.wikimedia.org/wiki/File:Steam_2016_logo_black.svg
+
+The other consoles, added the same day for systems that may come later (up to 800 x 400). All "Public domain"
+on Commons, two of them CC0; arcade.png is the MAME project's logo:
+
+3do.png                   https://commons.wikimedia.org/wiki/File:3DO_Logo.svg
+amiga.png                 https://commons.wikimedia.org/wiki/File:Amiga-Logo-1985.svg
+amiga-cd32.png            https://commons.wikimedia.org/wiki/File:Amigacd32-logo.svg
+arcade.png                https://commons.wikimedia.org/wiki/File:MAMELogo.svg
+atari-2600.png            https://commons.wikimedia.org/wiki/File:Atari_2600_logo.svg
+atari-5200.png            https://commons.wikimedia.org/wiki/File:Atari_5200_logo.svg
+atari-7800.png            https://commons.wikimedia.org/wiki/File:Atari_7800_logo-10.svg
+atari-jaguar.png          https://commons.wikimedia.org/wiki/File:Atari_Jaguar_logo.svg
+atari-lynx.png            https://commons.wikimedia.org/wiki/File:Atari_Lynx_logo.svg
+atari-st.png              https://commons.wikimedia.org/wiki/File:Atari_ST_logo-01.svg
+cd-i.png                  https://commons.wikimedia.org/wiki/File:Philips_CD-i_logo.svg
+channel-f.png             https://commons.wikimedia.org/wiki/File:Channel_F_Logo.svg
+commodore-64.png          https://commons.wikimedia.org/wiki/File:Commodore_64_logo-00.svg
+famicom.png               https://commons.wikimedia.org/wiki/File:Family_Computer_logo.svg
+famicom-disk-system.png   https://commons.wikimedia.org/wiki/File:Family_Computer_Disk_System_logo.svg
+game-boy.png              https://commons.wikimedia.org/wiki/File:Nintendo_Game_Boy_Logo.svg
+game-boy-advance.png      https://commons.wikimedia.org/wiki/File:Game_Boy_Advance_logo.svg
+game-boy-color.png        https://commons.wikimedia.org/wiki/File:Game_Boy_Color_logo_horizontal.svg
+intellivision.png         https://commons.wikimedia.org/wiki/File:Intellivision-logo.svg
+magnavox-odyssey.png      https://commons.wikimedia.org/wiki/File:Magnavox_Odyssey_Logo.svg
+msx.png                   https://commons.wikimedia.org/wiki/File:MSX-Logo.svg
+n-gage.png                https://commons.wikimedia.org/wiki/File:N-Gage_console_logo.svg
+neo-geo.png               https://commons.wikimedia.org/wiki/File:Neogeo-logo.svg
+neo-geo-cd.png            https://commons.wikimedia.org/wiki/File:NEOGEO_CD_logo.svg
+neo-geo-pocket.png        https://commons.wikimedia.org/wiki/File:Neo_Geo_Pocket_logo.svg
+neo-geo-pocket-color.png  https://commons.wikimedia.org/wiki/File:Neo_Geo_Pocket_Color_logo.svg
+nes.png                   https://commons.wikimedia.org/wiki/File:NES_logo.svg
+nintendo-ds.png           https://commons.wikimedia.org/wiki/File:Nintendo_DS_Logo.svg
+nintendo-dsi.png          https://commons.wikimedia.org/wiki/File:Nintendo_DSi_logo.svg
+nintendo-switch.png       https://commons.wikimedia.org/wiki/File:Nintendo_Switch_Logo.svg
+nintendo-switch-2.png     https://commons.wikimedia.org/wiki/File:Nintendo_Switch_2_logo_transparent_black.svg
+ouya.png                  https://commons.wikimedia.org/wiki/File:Ouya_Logo.svg
+playstation.png           https://commons.wikimedia.org/wiki/File:PlayStation_wordmark_(1994-2009).svg
+playstation-3.png         https://commons.wikimedia.org/wiki/File:PlayStation_3_logo_(2009).svg
+playstation-4.png         https://commons.wikimedia.org/wiki/File:PlayStation_4_logo_and_wordmark.svg
+playstation-5.png         https://commons.wikimedia.org/wiki/File:PlayStation_5_logo_and_wordmark.svg
+ps-vita.png               https://commons.wikimedia.org/wiki/File:PlayStation_Vita_logo.svg
+sega-32x.png              https://commons.wikimedia.org/wiki/File:Sega_32X_logo.svg
+sega-cd.png               https://commons.wikimedia.org/wiki/File:Sega_CD_Logo_(USA).svg
+sega-dreamcast.png        https://commons.wikimedia.org/wiki/File:Dreamcast_logo.svg
+sega-game-gear.png        https://commons.wikimedia.org/wiki/File:Game_gear_eu_logo.svg
+sega-genesis.png          https://commons.wikimedia.org/wiki/File:Genesis_logo.svg
+sega-master-system.png    https://commons.wikimedia.org/wiki/File:Master_System_Logo.svg
+sega-saturn.png           https://commons.wikimedia.org/wiki/File:Sega_Saturn_Black_Logo.svg
+sg-1000.png               https://commons.wikimedia.org/wiki/File:SG-1000_Logo.svg
+steam-deck.png            https://commons.wikimedia.org/wiki/File:Steam_Deck_logo.svg
+super-famicom.png         https://commons.wikimedia.org/wiki/File:Nintendo_Super_Famicom_logo.svg
+super-nintendo.png        https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg
+vectrex.png               https://commons.wikimedia.org/wiki/File:Vectrex_logo_(rest_of_the_world).svg
+virtual-boy.png           https://commons.wikimedia.org/wiki/File:Virtualboy_logo.svg
+wonderswan.png            https://commons.wikimedia.org/wiki/File:WonderSwan_logo.svg
+xbox.png                  https://commons.wikimedia.org/wiki/File:Xbox_Logo_2001.svg
+xbox-one.png              https://commons.wikimedia.org/wiki/File:Xbox_One_logo_wordmark.svg
+xbox-series.png           https://commons.wikimedia.org/wiki/File:Xbox_Series_X_S_black.svg

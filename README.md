@@ -26,7 +26,7 @@ Steam in `~/.steam/steam`, ROMs in `~/Games/ROMs` and `/mnt/games/ROMs`. The dri
 |---|---|
 | `bin/game-launcher` | All Games |
 | `bin/game-artwork` | Game Artwork |
-| `logos/` | Console logos; where they come from is in `logos/SOURCES.txt` |
+| `logos/` | Logos for 62 systems, found by the system's name or a short form such as SNES or GBA; where they come from is in `logos/SOURCES.txt` |
 | `systemd/` | The timer that looks for missing covers |
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need.
