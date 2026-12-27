@@ -85,7 +85,7 @@ def capsule(appid):
     return art(appid)
 def nice(name):
     """A readable title: no file ending, no (USA) or [ARKE0101], "Legend of Zelda, The - X" the right way round."""
-    n = re.sub(r"\.(\w{2,4})$", "", name); n = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", n).strip() or name
+    n = re.sub(r"(\.(xiso|nkit))?\.(\w{2,4})$", "", name, flags=re.I); n = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", n).strip() or name
     n = re.sub(r"^(.*?), (The|A|An)\b(?= - |$)", r"\2 \1", n); return n.replace("THE LEGEND OF ZELDA", "The Legend of Zelda").replace(" - ", ": ", 1)
 def own_file(id): return f"{DATA}/covers/{re.sub(r'[^A-Za-z0-9.-]+', '_', id)}.png"      # pictures chosen in Game Artwork
 def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
@@ -503,6 +503,22 @@ def swatch(k):
         c.fill_preserve(); c.set_source_rgb(.5, .5, .5); c.set_line_width(1.2); c.stroke(); c.arc(12, 12, 4.5, 0, 6.2832); c.set_source_rgb(*p[7]); c.fill()
     a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(24, 24); a.connect("draw", draw); return a
 
+class Reader:
+    """Reads pictures in the background, so that scrolling never waits for one. The last one asked for goes first: that is the one on screen."""
+    def __init__(self): self.todo = []; self.some = threading.Condition(); self.on = False
+    def ask(self, read, done):
+        with self.some:
+            self.todo.append((read, done)); self.some.notify()
+            if not self.on: self.on = True; [threading.Thread(target=self.work, daemon=True).start() for _ in range(2)]
+    def work(self):
+        while True:
+            with self.some:
+                while not self.todo: self.some.wait()
+                read, done = self.todo.pop()
+            try: p = read()
+            except Exception as e: p = None; print("picture:", repr(e), file=sys.stderr)
+            GLib.idle_add(lambda done=done, p=p: done(p) and False)
+READER = Reader()
 class Cover(Gtk.DrawingArea):
     """One picture, read only when it is first seen and kept at the size shown."""
     def __init__(self, g, fav, star):
@@ -516,15 +532,22 @@ class Cover(Gtk.DrawingArea):
         if e.button == 3: once and self.art(self.g); return True
         return False
     def load(self):
+        if not self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): return self.got(self.named())      # the icon theme belongs to the window's own thread
+        READER.ask(self.read, self.got); return False
+    def named(self):
+        try: return Gtk.IconTheme.get_default().load_icon(self.g["icon"], 76, Gtk.IconLookupFlags.FORCE_SIZE)
+        except GLib.Error: return None
+    def got(self, p):
+        if not p and self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): p = self.named()      # its cover can't be read
+        self.pic = p; self.queue_draw(); return False
+    def read(self):
         for f, size in ((self.g["cover"], None), (self.g["icon"], 76)):
-            if not f or self.pic: continue
+            if not f or not f.startswith("/"): continue
             try:
-                if not f.startswith("/"): self.pic = Gtk.IconTheme.get_default().load_icon(f, size, Gtk.IconLookupFlags.FORCE_SIZE); continue
-                if size: self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True); continue
+                if size: return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True)
                 _, w, h = GdkPixbuf.Pixbuf.get_file_info(f); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # fill the tile, or show a wide box whole
-                self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, max(1, round(w * k)), max(1, round(h * k)), False)
+                return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, max(1, round(w * k)), max(1, round(h * k)), False)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
-        self.queue_draw(); return False
     def paint(self, _w, c):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
         r = 8; c.new_sub_path(); [c.arc(x, y, r, a * 1.5708, (a + 1) * 1.5708) for x, y, a in ((W - r, r, -1), (W - r, H - r, 0), (r, H - r, 1), (r, r, 2))]; c.close_path(); c.clip()
@@ -1000,9 +1023,9 @@ class Thumb(Gtk.DrawingArea):
     """The small cover in the list, read when first seen."""
     def __init__(self, g): super().__init__(); self.g = g; self.pic = None; self.asked = False; self.set_size_request(34, 48); self.connect("draw", self.paint)
     def load(self):
-        try: self.pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(self.g["cover"], 34, 48, True) if self.g["cover"] else text_tile(self.g, 32, 48)
-        except GLib.Error: self.pic = text_tile(self.g, 32, 48)
-        self.queue_draw(); return False
+        if not self.g["cover"]: return self.got(None)
+        READER.ask(lambda: GdkPixbuf.Pixbuf.new_from_file_at_scale(self.g["cover"], 34, 48, True), self.got); return False
+    def got(self, p): self.pic = p or text_tile(self.g, 32, 48); self.queue_draw(); return False
     def paint(self, _w, c):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
         if self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (34 - self.pic.get_width()) / 2, (48 - self.pic.get_height()) / 2); c.paint()
@@ -1475,7 +1498,7 @@ class Launcher(Gtk.Application):
         [c.destroy() for c in self.rows.get_children()]
         for k, b in self.sorts.items(): b.set_label({"name": "Name", "group": "System", "when": "Last played"}[k] + (" \u25be" if k == self.sort else ""))
         if self.sort == "group": hits = sorted(hits, key=lambda g: g["group"])
-        elif self.sort == "when": hits = sorted(hits, key=self.when, reverse=True)
+        elif self.sort == "when" or self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)
         for g in hits:
             r = Gtk.ListBoxRow(); r.g = g; b = Gtk.Box(spacing=14); r.add(b); b.pack_start(Thumb(g), False, False, 0); l = Gtk.Label(label=g["name"], xalign=0, ellipsize=Pango.EllipsizeMode.END); b.pack_start(l, True, True, 0)
             for l in (system_mark(g["group"], 18), Gtk.Label(label=ago(self.when(g)), xalign=0, width_chars=24)): l.set_size_request(112, -1); l.get_style_context().add_class("note"); b.pack_start(l, False, False, 0)
@@ -1487,14 +1510,15 @@ class Launcher(Gtk.Application):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def show(self):
         typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Recent"] if any(map(self.when, self.games)) else []), *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
         self.groups = groups
         if self.group not in groups: self.group = "All"
         [c.destroy() for c in self.tabs.get_children()]
         for n in groups:
             b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); self.tabs.add(b); b.get_parent().set_can_focus(False)
         self.tabs.show_all(); words = self.search.get_text().casefold().split(); plain = lambda t: re.sub(r"[^\w\s]", "", t.casefold())
-        hits = [g for g in self.games if (self.group == "All" or g["group"] == self.group or self.group == "Favorites" and g["id"] in self.fav) and all(plain(w) in plain(g["name"] + " " + g["group"]) for w in words)]
+        hits = [g for g in self.games if (self.group == "All" or g["group"] == self.group or self.group == "Favorites" and g["id"] in self.fav or self.group == "Recent" and self.when(g)) and all(plain(w) in plain(g["name"] + " " + g["group"]) for w in words)]
+        if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]
         if words: hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
         elif self.group != "All": parts = [("", hits)]
         else:
@@ -1603,7 +1627,7 @@ class Launcher(Gtk.Application):
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     def start(self, g):
         if self.starting: return
-        self.starting = True; self.say(f"Starting {g['name']}…")
+        self.starting = True; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]
         def work():
             why = trouble(g); p = None
             if not why:
@@ -1622,11 +1646,70 @@ class Launcher(Gtk.Application):
                 n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
                 try: spawn([os.path.abspath(sys.argv[0]), "--come-back", *(("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))), self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
+                p2 = THEMES[self.theme][1] if self.theme in THEMES else ""; m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
+                try: spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "colors": (p2 or PLAIN).split(), "at": [m.x, m.y, m.width, m.height]})])
+                except OSError as e: print("no card:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
         threading.Thread(target=work, daemon=True).start()
     def remember(self, g): self.played[g["id"]] = int(time.time()); self.save()
 
+def windows():
+    """{id: (class, width, height)} of the windows that are open."""
+    X = ctypes.CDLL("libX11.so.6"); P, U = ctypes.c_void_p, ctypes.c_ulong; X.XGetClassHint.argtypes = [P, U, P]; X.XFree.argtypes = [P]; g = ctypes.CDLL("libgdk-3.so.0"); g.gdk_x11_get_default_xdisplay.restype = P
+    found = {}; t = Gdk.Display.get_default(); d = g.gdk_x11_get_default_xdisplay()
+    for w in Gdk.Screen.get_default().get_window_stack() or []:
+        h = (P * 2)(); t.error_trap_push(); ok = X.XGetClassHint(d, w.get_xid(), h); at = w.get_geometry(); t.sync()
+        if t.error_trap_pop() or not ok: continue
+        found[w.get_xid()] = (ctypes.string_at(h[1]).decode("utf-8", "replace").casefold() if h[1] else "", at.width, at.height); [X.XFree(p) for p in h if p]
+    return found
+def size(f):
+    try: return os.path.getsize(f)
+    except OSError: return 0
+class Card:
+    """A small card that says what is happening until the game's window is there. It runs on its own, as All Games has closed by then. A click puts it away."""
+    LOGS = [STEAM + "/logs/console_log.txt", STEAM + "/logs/shader_log.txt"]
+    STEPS = {"DownloadingDepots": "Steam is downloading something for it", "ProcessingInstallScript": "Setting up; this is mostly the first time", "RunningInstallScript": "Setting up; this is mostly the first time", "SynchronizingCloud": "Syncing your saves",
+             "ProcessingShaderCache": "Steam is preparing the graphics (shaders)", "ShowLaunchOption": "Steam is asking you something", "ShowEula": "Steam is asking you something", "WaitingPrevProcess": "Waiting for it to close first", **dict.fromkeys(("CreatingProcess", "WaitingGameWindow", "Completed"), "Opening the game")}
+    LONG = ("DownloadingDepots", "ProcessingInstallScript", "RunningInstallScript", "ProcessingShaderCache", "ShowLaunchOption", "ShowEula", "WaitingPrevProcess")      # these can take many minutes
+    STORES = {"steam", "steamwebhelper", "heroic", "lutris", "game-launcher"}
+    def __init__(self, job):
+        self.job = job; self.known = set(job["open"]); self.kinds = {c for _, c in job["open"].items()} | self.STORES; self.at = list(job["logs"]); self.step = "" if job["steam"] else "Opening the game"; self.done = 0; self.began = self.news = time.monotonic(); self.win = None
+        self.look() and GLib.timeout_add(400, self.look); self.loop = GLib.MainLoop()
+    def read(self):
+        """New lines in Steam's logs about this game."""
+        for n, f in enumerate(self.LOGS):
+            if size(f) < self.at[n]: self.at[n] = 0                         # Steam began a new file
+            try:
+                with open(f, "rb") as o: o.seek(self.at[n]); new = o.read(1 << 20)
+            except OSError: continue
+            new = new[:new.rfind(b"\n") + 1]; self.at[n] += len(new)
+            for l in new.decode("utf-8", "replace").splitlines():
+                m = re.search(r"GameAction \[AppID (\d+), .*LaunchApp changed task to (\w+)", l) or re.search(r"Still replaying (\d+) \((\d+)%", l)
+                if m and m[1] in self.job["steam"]: self.news = time.monotonic(); self.step, self.done = (self.step, int(m[2])) if m[2].isdigit() else (m[2], 0)
+                m = re.search(r"Game process removed: AppID (\d+) ", l)
+                if m and m[1] in self.job["steam"]: self.step = "gone"
+    def look(self):
+        if self.job["steam"]: self.read()
+        now = time.monotonic(); there = any(str(x) not in self.known and c not in self.kinds and w >= 320 and h >= 200 for x, (c, w, h) in windows().items())
+        if there or self.step == "gone" or now - self.began > 3600 or self.step not in self.LONG and now - self.news > 45: GLib.idle_add(self.end); return False
+        if not self.win: self.build()
+        long = int(now - self.began); self.what.set_text(self.STEPS.get(self.step, self.step if not self.job["steam"] else "Steam is getting it ready") + (f": {self.done}%" if self.step == "ProcessingShaderCache" and self.done else "")); self.clock.set_text(f"{long // 60}:{long % 60:02}" if long >= 5 else "")
+        self.tip.set_visible(self.step == "ProcessingShaderCache" and long > 15); self.bar.set_fraction(self.done / 100) if self.step == "ProcessingShaderCache" and self.done else self.bar.pulse(); return True
+    def end(self): self.win and self.win.destroy(); self.loop.quit(); return False
+    def build(self):
+        c = self.job["colors"]; css = Gtk.CssProvider(); css.load_from_data(f"window {{ background: {c[1]}; border: 1px solid {c[3]}; }} * {{ color: {c[5]}; }} .title {{ color: {c[6]}; font-weight: bold; font-size: 13pt; }} .quiet {{ color: {c[4]}; font-size: 9pt; }} progress {{ background: {c[7]}; border: none; min-height: 4px; }} trough {{ background: {c[2]}; border: none; min-height: 4px; }}".encode())
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); w = self.win = Gtk.Window(title="Starting " + self.job["name"], decorated=False, resizable=False, accept_focus=False, focus_on_map=False, skip_taskbar_hint=True, skip_pager_hint=True, type_hint=Gdk.WindowTypeHint.NOTIFICATION)
+        w.set_keep_above(True); w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK); w.connect("button-press-event", lambda *_: self.end() or True); w.set_tooltip_text("Click to hide this"); row = Gtk.Box(spacing=16, margin=14); w.add(row)
+        try: row.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(self.job["cover"], 72, 108, True)), False, False, 0)
+        except (GLib.Error, TypeError): pass
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER); row.pack_start(v, True, True, 0); v.set_size_request(330, -1)
+        def line(kind, **k): l = Gtk.Label(xalign=0, **k); kind and l.get_style_context().add_class(kind); return l
+        l = line("title", label=self.job["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=32); v.add(l); low = Gtk.Box(spacing=8); self.what = line("", wrap=True, max_width_chars=38); self.clock = line("quiet"); low.pack_start(self.what, True, True, 0); low.pack_end(self.clock, False, False, 0); v.add(low)
+        self.bar = Gtk.ProgressBar(margin_top=4); self.bar.set_pulse_step(.12); v.add(self.bar); self.tip = line("quiet", label="Skip in Steam's window starts it right away, but it may stutter at first.", wrap=True, max_width_chars=44, no_show_all=True); v.add(self.tip)
+        x, y, W_, H_ = self.job["at"]; row.show_all(); w.realize(); a, b = w.get_preferred_size()[1].width, w.get_preferred_size()[1].height; w.move(x + (W_ - a) // 2, y + H_ - b - 90); w.show()
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
     if sys.argv[1:] == ["--folders"]:
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
