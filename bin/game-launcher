@@ -1852,40 +1852,46 @@ class Launcher(Gtk.Application):
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
-        self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time()
+        self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); job = self.job = {"card": None, "back": None, "sure": False}
         def work():
-            why = trouble(g); p = None
+            why = trouble(g); p = None; early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}."
             if not why:
                 try: p = spawn(g["cmd"], g.get("at") or HOME)
                 except OSError as e: why = f"{g['name']} couldn't start: {e.strerror}."
-            if p:
-                try:
-                    if p.wait(6): why = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}."
-                except subprocess.TimeoutExpired: pass
-            if p and not why: GLib.idle_add(self.remember, g)
-            GLib.idle_add(done, why, p)
+            try:
+                if p and p.wait(.3): why = early
+            except subprocess.TimeoutExpired: pass
+            GLib.idle_add(done, why, p)                                     # the card shows at once; what stops within its first six seconds still gets its message
+            try:
+                if p and not why and p.wait(5.7): GLib.idle_add(failed, early); return
+            except subprocess.TimeoutExpired: pass
+            if p and not why: GLib.idle_add(sure)
+        def sure(): self.remember(g); job["sure"] = True
+        def failed(why):
+            if self.job is not job: return
+            self.job = None; self.starting = False; [x.terminate() for x in (job["card"], job["back"]) if x]; self.say(why, 9)
         def done(why, p):
             if why or not self.win: self.starting = False
             if why: self.say(why, 9)
             elif self.win:
                 n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
                 kind, ident = ("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))
-                try: spawn([os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"]])
+                try: job["back"] = spawn([os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 p2 = THEMES[self.theme][1] if self.theme in THEMES else ""; m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
-                card = None
-                try: card = spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "colors": (p2 or PLAIN).split(), "at": [m.x, m.y, m.width, m.height]})])
+                try: job["card"] = spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "colors": (p2 or PLAIN).split(), "at": [m.x, m.y, m.width, m.height]})])
                 except OSError as e: print("no card:", e, file=sys.stderr)
-                self.stay(g, card, kind, ident, before)
+                self.stay(g, job, kind, ident, before)
         threading.Thread(target=work, daemon=True).start()
-    def stay(self, g, card, kind, ident, before):
+    def stay(self, g, job, kind, ident, before):
         """All Games stays until the card has seen the game's window, then gets out of the way and frees the memory."""
+        card = job["card"]
         def watch():
-            if not self.win: return False
+            if not self.win or self.job is not job: return False
             try: canceled = card and open(DATA + "/playing").read() == str(card.pid)
             except OSError: canceled = False
-            if canceled: self.starting = False; self.say(f"Canceled {g['name']}"); return False
-            if card and card.poll() is None: return True
+            if canceled: self.starting = False; self.job = None; self.say(f"Canceled {g['name']}"); return False
+            if card and card.poll() is None or not job["sure"]: return True
             game = opened(before)
             if not game and not running(kind, ident): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); return False
             if game and self.win.is_active(): run_quiet("wmctrl", "-ia", hex(game[-1]))      # or whatever was used before All Games would come to the front
