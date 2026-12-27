@@ -8,6 +8,8 @@ int WINAPI wWinMain(HINSTANCE a, HINSTANCE b, PWSTR args, int show) {
     *end = 0; if (end - here > 32000 || wcslen(args) > 500) return 1;
     swprintf(python, 32768, L"%ls\\runtime\\bin\\pythonw.exe", here);
     swprintf(line, 32768, L"\"%ls\" -I -X utf8 \"%ls\\app\\bin\\" PROGRAM L"\" %ls", python, here, args);
+    static const wchar_t *others[] = { L"XDG_DATA_DIRS", L"XDG_CONFIG_DIRS", L"GSETTINGS_SCHEMA_DIR", L"GDK_PIXBUF_MODULE_FILE", L"GDK_PIXBUF_MODULEDIR", L"GI_TYPELIB_PATH", L"GTK_PATH", L"GTK_MODULES", L"GTK_EXE_PREFIX", L"GTK_DATA_PREFIX" };
+    for (int i = 0; i < (int)(sizeof others / sizeof *others); i++) SetEnvironmentVariableW(others[i], NULL);      /* set for other GTK programs: they would lead to files that don't fit */
     if (!CreateProcessW(python, line, NULL, NULL, FALSE, 0, NULL, NULL, &s, &p)) {
         MessageBoxW(NULL, L"Some of its files are missing. Unpack the whole zip into one folder, or install it again.", L"All Games", MB_ICONERROR); return 1; }
     AllowSetForegroundWindow(p.dwProcessId); CloseHandle(p.hThread); CloseHandle(p.hProcess); return 0;
