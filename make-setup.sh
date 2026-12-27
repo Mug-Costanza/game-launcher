@@ -2,9 +2,10 @@
 # Makes dist/AllGames-Setup: one file with everything in it, to open with a double-click on another PC.
 set -euo pipefail
 cd "$(dirname "$0")"; mkdir -p dist; out=dist/AllGames-Setup
+version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' bin/game-launcher); [ -n "$version" ] || { echo "No VERSION in bin/game-launcher."; exit 1; }
 cat > "$out.new" <<'END'
 #!/bin/bash
-# All Games, setup. Open it with a double-click, or run it in a terminal. Options go to install.sh; "--unpack folder" only unpacks.
+# All Games @VERSION@, setup. Open it with a double-click, or run it in a terminal. Options go to install.sh; "--unpack folder" only unpacks.
 set -euo pipefail
 skip=$(awk '/^__FILES__$/ { print NR + 1; exit }' "$0")
 if [ "${1:-}" = --unpack ]; then mkdir -p "$2"; tail -n +"$skip" "$0" | tar xz -C "$2"; echo "Unpacked to $2"; exit; fi
@@ -13,5 +14,6 @@ tail -n +"$skip" "$0" | tar xz -C "$at"; "$at/install.sh" "$@"
 exit
 __FILES__
 END
+sed -i "s/@VERSION@/$version/" "$out.new"
 tar cz --owner=0 --group=0 --exclude=__pycache__ --exclude=ambience-player bin icons logos systemd install.sh uninstall.sh README.md >> "$out.new"
-chmod 755 "$out.new"; mv "$out.new" "$out"; (cd dist && sha256sum AllGames-Setup > AllGames-Setup.sha256); ls -lh "$out"
+chmod 755 "$out.new"; mv "$out.new" "$out"; (cd dist && sha256sum AllGames-Setup > AllGames-Setup.sha256); ls -lh "$out"; echo "Version $version. Its release needs the tag v$version and both files in dist/."

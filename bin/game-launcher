@@ -60,12 +60,13 @@ def come_back(kind, ident, place, game=""):
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
-import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, urllib.parse
+import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, tempfile, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
 W, H = 140, 210
+VERSION = "1.1.0"                                                           # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|steamvr|blender$|wallpaper engine)", re.I)
 flat = lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
 #         name, emulator, flatpak (None = Xenia's own script), file endings, extra folders
@@ -479,6 +480,7 @@ window.editor { background: #1e1f22; } .editor label, .editor entry, .editor che
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 .guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
+progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
 LOGOS = {}
 ALSO = {a: n for n, names in {                                               # other names for the same system, so that it gets its logo whatever it is called
@@ -1725,7 +1727,7 @@ class Extras:
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
-    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(236, self.win.get_allocated_height() - 566))), self.hint()); return False      # the menu has to fit in the window
+    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(236, self.win.get_allocated_height() - 598))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
     # --- what is in the hand: a controller, or keyboard and mouse
     def use(self, hand):
@@ -1978,7 +1980,218 @@ class Keys:
         self.panel.open(DOES[a], [self.choice("Reset it, and take " + " and ".join(map(shown, lost)) + " back", do), self.choice("Leave it as it was", back)], "Now used elsewhere: " + ", ".join(f"{shown(c)} for {DOES[b]}" for c, b in lost.items()) + ".", up=back)
     def reset_all(self): self.panel.open("Reset all shortcuts?", [self.choice("Keep mine", self.shortcuts), self.choice("Reset all", lambda: (self.assign(USUAL), self.shortcuts()))], "Every action gets its usual keys again.", up=self.shortcuts)
 
-class Launcher(Gtk.Application, Extras, Keys):
+# --- updates: releases of this repository on GitHub that have the setup file for Linux in them
+REPO = "Mug-Costanza/game-launcher"; RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=100"; FILES = f"https://github.com/{REPO}/releases/download"
+SETUP = "AllGames-Setup"; MOST = 64 << 20; INSTALLED = HOME + "/.local/bin/game-launcher"; NEWS = DATA + "/update.json"; DAY = 86400
+class Trouble(Exception):
+    """Why an update can't be had, in words for the user."""
+def number(v):
+    """A version as numbers, so that 1.10 comes after 1.9, or None if it isn't one."""
+    m = re.fullmatch(r"v?([0-9]{1,6}(?:\.[0-9]{1,6}){0,3})", v) if isinstance(v, str) else None; return (*map(int, m[1].split(".")), 0, 0, 0)[:4] if m else None
+def trusted(url): u = urllib.parse.urlsplit(url); h = u.hostname or ""; return u.scheme == "https" and (h in ("github.com", "api.github.com") or h.endswith(".githubusercontent.com"))
+def web(url):
+    """Open an address of GitHub. It sends downloads on to its own file servers; nowhere else is followed."""
+    import urllib.request                                                    # slow to load
+    class Hops(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            if not trusted(a[-1]): raise Trouble("The download led away from GitHub.")
+            return super().redirect_request(*a)
+    if not trusted(url): raise Trouble("That isn't an address of GitHub.")
+    return urllib.request.build_opener(Hops).open(urllib.request.Request(url, headers={"User-Agent": "game-launcher", "Accept": "*/*"}), timeout=15)
+def gh(*a, out=subprocess.DEVNULL):
+    """GitHub's own program, for a private repository: it keeps the login to itself."""
+    return subprocess.Popen(["gh", *a], stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, env={**os.environ, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1"}, start_new_session=True)
+def releases():
+    """The newest hundred, and whether they came through gh."""
+    import urllib.error; private = False
+    try:
+        with web(RELEASES) as r: text = r.read(16 << 20)
+    except urllib.error.HTTPError as e:
+        if e.code != 404: raise Trouble(f"GitHub answered with error {e.code}. Try again later.") from e
+        private = True; text = b""; p = gh("api", "--hostname", "github.com", RELEASES.split("github.com/", 1)[1], out=subprocess.PIPE) if shutil.which("gh") else None
+        try: text = p.communicate(timeout=40)[0] if p else b""
+        except subprocess.TimeoutExpired: p.kill(); p.wait()
+        if not p or p.returncode: raise Trouble("No releases can be seen from here. If the repository is private, that takes the gh program, signed in.") from e
+    try: l = json.loads(text)
+    except (ValueError, RecursionError): l = None
+    if not isinstance(l, list): raise Trouble("GitHub's answer couldn't be read. Try again later.")
+    return l, private
+def newest(l, only=None):
+    """The highest version with a setup file for Linux, or None. Drafts, pre-releases and releases for other systems don't count. only: this version and no other."""
+    found = []
+    for r in l:
+        n = number(r.get("tag_name")) if isinstance(r, dict) and r.get("draft") is False and r.get("prerelease") is False else None; a = r.get("assets") if n else None
+        a = {x["name"]: x for x in a if isinstance(x, dict) and isinstance(x.get("name"), str) and x.get("state", "uploaded") == "uploaded"} if isinstance(a, list) else {}
+        if SETUP in a and only in (None, n): found.append((n, {"version": r["tag_name"].removeprefix("v"), "tag": r["tag_name"], "notes": plain(r.get("body")), "assets": a}))
+    return max(found, key=lambda q: q[0])[1] if found else None
+def plain(t):
+    """Release notes in short, without the signs of Markdown and whatever can't be seen."""
+    t = re.sub(r"!?\[([^\]\n]*)\]\([^)\n]*\)", r"\1", t[:20000].replace("\r", "") if isinstance(t, str) else ""); t = re.sub(r"\*\*|__|`|^[ \t]*(#+|>)[ \t]*", "", t, flags=re.M); t = re.sub(r"^[ \t]*[-*+][ \t]+", "\u2022 ", t, flags=re.M)
+    l = [short_line(x) for x in ("".join(c for c in y if c.isprintable()).strip() for y in t.split("\n")) if x]; return "\n".join(l[:8] + ["\u2026"] * (len(l) > 8))
+def short_line(t): return t if len(t) <= 160 else t[:159].rstrip() + "\u2026"
+def fetch(version, to, tell, stop):
+    """Download the setup file of that release into the folder and compare its checksums. Returns the file, or None after a cancel."""
+    l, private = releases(); r = newest(l, number(version))
+    if not r: raise Trouble("That release isn't there anymore.")
+    def get(name, most):
+        n = r["assets"][name].get("size"); n = n if type(n) is int and n > 0 else 0; f = f"{to}/{name}"; got = 0
+        if n > most: raise Trouble(f"{name} is larger than it can be.")
+        def more(size):
+            if size > most: raise Trouble(f"{name} is larger than it can be.")
+            name == SETUP and n and tell(min(1, size / n)); return not stop.is_set()
+        if private:
+            p = gh("release", "download", r["tag"], "-R", "github.com/" + REPO, "-p", name, "-D", to)
+            try:
+                while p.poll() is None and more(size(f)): time.sleep(.1)
+            finally: p.poll() is None and p.kill(); p.wait()
+            if not stop.is_set() and p.returncode: raise Trouble("gh couldn't download it. Try again later.")
+            more(size(f))
+        else:
+            with web(f"{FILES}/{r['tag']}/{name}") as i, open(f, "wb") as o:
+                while more(got) and (b := i.read(1 << 16)): o.write(b); got += len(b)
+        if stop.is_set(): return None
+        if n and size(f) != n: raise Trouble("The download was cut off. Try again.")
+        return f
+    wanted = [m[1].lower()] if (m := re.fullmatch(r"sha256:([0-9a-fA-F]{64})", str(r["assets"][SETUP].get("digest")))) else []
+    for name in (SETUP + ".sha256", "SHA256SUMS.txt"):
+        if name not in r["assets"]: continue
+        f = get(name, 1 << 20)
+        if not f: return None
+        lines = re.findall(rf"^([0-9a-fA-F]{{64}})[ \t]+\*?(?:\./)?{re.escape(SETUP)}[ \t]*\r?$", open(f, encoding="utf-8", errors="replace").read(), re.M); wanted += [x.lower() for x in lines]
+        if not lines and name != "SHA256SUMS.txt": raise Trouble("Its checksum file is damaged.")
+    if not wanted: raise Trouble("The release has no checksum, so the file can't be verified.")
+    f = get(SETUP, MOST)
+    if not f: return None
+    h = hashlib.sha256()
+    with open(f, "rb") as i:
+        while b := i.read(1 << 20): h.update(b)
+    if {h.hexdigest()} != set(wanted): raise Trouble("The file doesn't match its checksum.")
+    return f
+def put_in(f, to, version):
+    """Run the setup file. If it fails, or what it installed isn't that version or doesn't run, everything from before is put back."""
+    share = HOME + "/.local/share"; units = HOME + "/.config/systemd/user"; was = {}; os.mkdir(to + "/was"); log = to + "/log"; p = None
+    for n, x in enumerate([HOME + "/.local/bin/" + b for b in ("game-launcher", "game-artwork")] + [f"{share}/{d}/{b}.{e}" for b in ("game-launcher", "game-artwork") for d, e in (("icons", "svg"), ("applications", "desktop"))] + glob.glob(DATA + "/logos/*") + glob.glob(DATA + "/before-update/*") + glob.glob(units + "/game-artwork.*")):
+        if os.path.isfile(x): was[x] = shutil.copy2(x, f"{to}/was/{n}")
+    timer = os.path.lexists(units + "/timers.target.wants/game-artwork.timer")      # who left it out, or switched it off, keeps it so
+    try:
+        with open(log, "wb") as o: p = subprocess.Popen(["/bin/bash", f, "--yes", "--no-folders", *([] if timer else ["--no-timer"])], stdin=subprocess.DEVNULL, stdout=o, stderr=o, cwd=HOME, start_new_session=True)      # without a terminal, so nothing can ask there
+        try: bad = p.wait(300)
+        except subprocess.TimeoutExpired: os.killpg(p.pid, 9); p.wait(); bad = 1
+        if bad: raise Trouble(short_line((open(log, encoding="utf-8", errors="replace").read().strip().splitlines() or ["The setup file stopped."])[-1]))
+        try: now = subprocess.run([INSTALLED, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.strip()
+        except (OSError, subprocess.SubprocessError): now = ""
+        if number(now) != number(version): raise Trouble("What it installed doesn't work.")
+    except BaseException:
+        for x, old in was.items():
+            try: os.replace(old, x)                                          # needs no space
+            except OSError: shutil.copy2(old, x + ".new"); os.replace(x + ".new", x)
+        raise
+def reason(e):
+    if isinstance(e, Trouble): return str(e)
+    if isinstance(e, OSError) and e.errno in (28, 122): return "There isn't enough space on the disk."
+    if isinstance(e, OSError) and e.filename and e.strerror: return f"{str(e.filename).replace(HOME, '~')}: {e.strerror}."
+    return "GitHub can't be reached, or the connection broke off. Try again later."
+class Updates:
+    """Part of the launcher: the quiet look for a newer version, its button at the top, and the panel that installs it."""
+    def recall(self):
+        super().recall(); self.newer = None; self.updating = ""; self.again = self.looking = False; self.asked = 0
+        try: self.updates = json.load(open(STATE)).get("updates") is not False
+        except (OSError, ValueError, AttributeError): self.updates = True
+    def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
+    def ours(self): return os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
+    def update_button(self, top):
+        def draw(w, c):
+            c.set_source_rgb(*LOOK.get("hot", (.56, .78, 1))); c.set_line_width(2); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND); c.translate(0, (w.get_allocated_height() - 16) / 2)
+            c.move_to(8, 1.5); c.line_to(8, 10); c.move_to(4.5, 6.8); c.line_to(8, 10.3); c.line_to(11.5, 6.8); c.move_to(1.5, 10.5); c.line_to(1.5, 14.5); c.line_to(14.5, 14.5); c.line_to(14.5, 10.5); c.stroke()
+        b = self.fresher = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(16, 16); a.connect("draw", draw); box = Gtk.Box(spacing=7); box.add(a); self.fresher.word = Gtk.Label(label="Update"); self.fresher.word.get_style_context().add_class("key"); box.add(self.fresher.word); box.show_all(); b.add(box); b.get_style_context().add_class("dice")
+        b.connect("clicked", lambda *_: self.update_panel()); top.pack_start(b, False, False, 0); self.win.connect("delete-event", lambda *_: self.updating == "busy" and self.gauge.sure)
+        self.updates and self.offer(self.remembered())
+    def remembered(self):
+        """What GitHub answered last time, and when that was."""
+        try: d = json.load(open(NEWS)); self.asked = d["at"] if type(d["at"]) in (int, float) else 0; return {"version": d["version"], "notes": plain(d["notes"])}
+        except (OSError, ValueError, KeyError, TypeError): return None
+    def offer(self, new):
+        """Show the button if that is newer than this one."""
+        n = number(new["version"]) if new else None; self.newer = new if n and n > number(VERSION) else None
+        if self.newer: self.fresher.set_tooltip_text(f"All Games {new['version']} is here. You have {VERSION}")
+        self.bar is self.fresher and not self.newer and self.aim(None); self.fresher.set_visible(bool(self.newer))
+    def watch_updates(self): self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
+    def check_updates(self, now=False):
+        """Ask GitHub, at most once a day, or now because the user wants it. Only then does it say anything besides showing the button."""
+        if self.looking or self.updating or not now and (not self.updates or 0 <= time.time() - self.asked < DAY): return
+        self.looking = True; now and self.say("Looking for a newer version…")
+        def work():
+            new = e = None
+            try: new = newest(releases()[0])
+            except Exception as x: e = x
+            self.soon(done, new, e)
+        def done(new, e):
+            self.looking = False
+            if not self.win or self.updating: return
+            if not e or isinstance(e, Trouble):                              # an answer; without one it asks again the next time
+                self.asked = time.time(); new = self.newer if e else new
+                try: os.makedirs(DATA, exist_ok=True); json.dump({"at": self.asked, "version": new["version"] if new else "", "notes": new["notes"] if new else ""}, open(NEWS + ".new", "w")); os.replace(NEWS + ".new", NEWS)
+                except OSError as x: print("updates:", x, file=sys.stderr)
+                (now or self.updates) and self.offer(new)
+            if not now: return
+            if e: self.say(reason(e), 7)
+            elif not self.newer: self.say(f"You have the newest version, {VERSION}", 4)
+            else: self.note.hide(); self.panel.get_visible() or self.win.get_focus() is self.search or self.starting or (self.menu.popdown(), self.update_panel())
+        threading.Thread(target=work, daemon=True).start()
+    def update_choice(self, text, do): b = Gtk.Button(label=text); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: do()); return b
+    def update_sheet(self, title, note, *choices, **more): self.panel.open(title, [[self.update_choice(*c) for c in choices]], note, wide=440, **more); self.panel.note.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); self.panel.note.set_max_width_chars(56)
+    def update_panel(self):
+        self.settle(); close = self.panel.close; v = self.newer and self.newer["version"]
+        if self.starting: self.say(f"{self.starting} is starting. Update after that.", 4)
+        elif self.updating == "done": self.update_sheet(f"All Games {v} is installed", "It opens again in the same place. Until then you still use the version from before.", ("Restart", self.restart), ("Later", close))
+        elif self.updating or not v: return
+        elif not self.ours(): self.update_sheet(f"All Games {v} is here", f"You have {VERSION}. This copy runs from its source folder, so nothing is replaced here: git pull in that folder does it.", ("Close", close))
+        else: self.update_sheet(f"All Games {v} is here", "\n\n".join(filter(None, (f"You have {VERSION}.", self.newer["notes"]))), ("Update", self.update), ("Later", close))
+    def update(self):
+        """Download, compare, install. Until the installing begins it can be canceled, and closing the panel does that."""
+        if self.updating or self.starting or not self.ours(): return
+        v = self.newer["version"]; stop = threading.Event(); self.updating = "busy"; to = [None]
+        def sheet(text, sure=False):
+            old = getattr(self, "gauge", None); self.gauge = Gtk.ProgressBar(margin_top=4, margin_bottom=8, pulse_step=.08); self.gauge.sure = sure
+            self.panel.after = None; self.update_sheet(f"Updating to {v}", text, ("Cancel", self.panel.close), **({"up": lambda: sheet(text, True)} if sure else {"after": halt})); self.panel.rows[0][0].set_sensitive(not sure); box = self.panel.card.get_child(); box.add(self.gauge); box.reorder_child(self.gauge, 2); self.gauge.show()
+        def halt(): stop.set(); self.updating = ""; self.win and self.say("The update was canceled", 3)
+        def tell(part): self.soon(lambda: not stop.is_set() and self.win and (self.gauge.set_fraction(part), self.panel.tell(f"Downloading… {part:.0%}")) and False)
+        def pulse(g): self.gauge is g and self.updating == "busy" and self.win and g.pulse(); return bool(self.win) and self.updating == "busy"
+        def clear(): to[0] and shutil.rmtree(to[0], ignore_errors=True)
+        def load():
+            try:
+                at = HOME + "/.cache"; os.makedirs(at, exist_ok=True)
+                for x in glob.glob(at + "/game-launcher-update-*"): time.time() - os.path.getmtime(x) > DAY and shutil.rmtree(x, ignore_errors=True)      # left by one that was cut short
+                to[0] = tempfile.mkdtemp(prefix="game-launcher-update-", dir=at); f = fetch(v, to[0], tell, stop)
+            except Exception as e: clear(); self.soon(failed, e); return
+            self.soon(ready, f)
+        def ready(f):
+            if stop.is_set() or not self.win or not f: clear(); return
+            sheet("Installing…", True); GLib.timeout_add(120, lambda: pulse(self.gauge)); threading.Thread(target=install, args=(f,)).start()
+        def install(f):
+            e = None
+            try: put_in(f, to[0], v)
+            except Exception as x: e = x
+            clear(); self.soon(failed if e else good, e)
+        def failed(e):
+            print("update:", repr(e), file=sys.stderr)
+            if stop.is_set() or not self.win: return
+            self.updating = ""; self.panel.after = None; self.update_sheet("The update didn't work", f"{reason(e)}\n\nAll Games stays as it was, version {VERSION}.", ("Try again", self.update), ("Close", self.panel.close))
+        def good(_e): self.updating = "done"; self.fresher.word.set_text("Restart"); self.fresher.set_tooltip_text(f"All Games {v} is installed. Restart to use it"); self.win and self.update_panel()
+        sheet("Asking GitHub…"); threading.Thread(target=load, daemon=True).start()
+    def restart(self):
+        """Close, and open the new version with the same game in the same place."""
+        if self.starting: self.panel.close(); self.say(f"{self.starting} is starting. Restart after that.", 4); return
+        os.environ["GAME_LAUNCHER_BACK"] = self.place(self.here() or {"id": self.cur}); self.again = True; self.win.close()
+    # --- in the view menu, above Settings
+    def extras(self, menu):
+        super().extras(menu); menu.insert_row(9); row = Gtk.Box(spacing=1, margin_top=2); menu.attach(row, 0, 9, 3, 1); l = Gtk.Label(label="Version " + VERSION, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); self.news = {}
+        def switch(): self.updates = not self.updates; self.save(); self.lit(); self.updating or self.offer(self.remembered() if self.updates else None); self.updates and self.ours() and self.check_updates()
+        for k, text, tip, do in (("on", "Look for updates", "Ask GitHub once a day for a newer version. Nothing is installed by itself", switch), ("now", "Check now", "Ask GitHub now", lambda: (self.menu.popdown(), self.check_updates(True)))): b = self.news[k] = Gtk.Button(label=text, tooltip_text=tip); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
+    def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
+    def menu_rows(self): r = super().menu_rows(); r.insert(-1, list(self.news.values())); return r
+
+class Launcher(Gtk.Application, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -2005,9 +2218,9 @@ class Launcher(Gtk.Application, Extras, Keys):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves()
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -2017,7 +2230,7 @@ class Launcher(Gtk.Application, Extras, Keys):
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
-        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
+        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.update_button(top)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="ROMs", can_focus=False); self.tip(b, lambda: "Open the ROMs folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
@@ -2615,6 +2828,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
+        if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
@@ -2766,4 +2980,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--folders"]:
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
-    else: Launcher().run([])
+    elif sys.argv[1:] == ["--version"]: print(VERSION)
+    else:
+        app = Launcher(); app.run([])
+        if app.again: os.execv(INSTALLED, [INSTALLED])                       # after an update
