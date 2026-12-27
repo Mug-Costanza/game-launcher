@@ -884,7 +884,7 @@ class Thumb(Gtk.DrawingArea):
 
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
-    BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "page-", 0x137: "page+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
+    BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
     def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = 0; self.watch = None; self.root = "/dev/input"
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
@@ -929,7 +929,7 @@ class Pad:
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play"), ("m", "favorite"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
@@ -1235,7 +1235,7 @@ class Launcher(Gtk.Application):
         if a == "play": stopped or self.play()
         elif a in ("left", "right", "up", "down"): self.go(a, 1, True)
         elif a in ("random", "favorite"): getattr(self, a)()
-        else: n = 1 if a[-1] == "+" else -1; {"page": lambda: self.go("page", n), "letter": lambda: self.letter(n), "view": lambda: self.turn(n)}[a[:-1]]()
+        else: n = 1 if a[-1] == "+" else -1; {"system": lambda: (setattr(self, "cur", self.here_id()), self.section(n)), "letter": lambda: self.letter(n), "view": lambda: self.turn(n)}[a[:-1]]()
     def clear(self): self.cur = self.here_id(); self.search.set_text(""); self.shown and self.show(); self.normal()
     def show_list(self, hits):
         [c.destroy() for c in self.rows.get_children()]
