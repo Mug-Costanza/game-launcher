@@ -61,7 +61,7 @@ def come_back(kind, ident, place, game=""):
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
-import cairo, collections, datetime, fcntl, hashlib, random, shlex, shutil, sqlite3, urllib.parse, urllib.request
+import cairo, collections, datetime, fcntl, hashlib, random, shlex, shutil, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
@@ -159,7 +159,7 @@ def lutris_games():
     app = "net.lutris.Lutris"; run = starter("lutris", app)
     for data, cache in ((HOME + "/.local/share/lutris", HOME + "/.cache/lutris"), (f"{HOME}/.var/app/{app}/data/lutris", f"{HOME}/.var/app/{app}/cache/lutris")) if run else ():
         if not os.path.exists(data + "/pga.db"): continue
-        db = sqlite3.connect(f"file:{urllib.parse.quote(data)}/pga.db?mode=ro", uri=True, timeout=2)
+        import sqlite3; db = sqlite3.connect(f"file:{urllib.parse.quote(data)}/pga.db?mode=ro", uri=True, timeout=2)
         try: rows = db.execute("SELECT id, name, slug, directory, lastplayed, playtime, service FROM games WHERE installed = 1 AND name <> ''").fetchall()
         finally: db.close()
         for i, name, slug, folder, last, hours, service in rows:
@@ -303,6 +303,7 @@ class Sync:
         try:
             text = next((t for t in (read(HOME + p) for p in ("/.local/state/syncthing/config.xml", "/.config/syncthing/config.xml")) if t), "")
             if not text: self.folders = {}; return old != (self.folders, self.why)      # not used here
+            import urllib.request                                                # only needed here, and slow to load
             gui = re.search(r"<gui\b.*?</gui>", text, re.S)[0]; self.key = re.search(r"<apikey>(.*?)</apikey>", gui)[1]; port = re.search(r"<address>.*?:(\d+)</address>", gui)[1]; self.at = "127.0.0.1:" + port
             self.open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open; me = self.ask("system/status")["myID"]; names = {d["deviceID"]: d["name"] or "the other device" for d in self.ask("config/devices")}; on = self.ask("system/connections")["connections"]
             for f in self.ask("config/folders"):
@@ -382,6 +383,19 @@ def own_games():
             elif how in ("windows", "program") and f: yield game(i, name, "PC", windows_command(k, [f, *more], o.get("with") or "auto") if how == "windows" else [f, *more], file=f, at=os.path.dirname(f))
         except (OSError, ValueError, KeyError, TypeError) as e: print("own game", k, repr(e), file=sys.stderr)
 
+SEEN = DATA + "/games.json"
+def seen():
+    """The games found last time, for a start where looking takes long: shown only until the real list is there. None if the file is missing or damaged."""
+    try: d = json.load(open(SEEN))
+    except (OSError, ValueError): return None
+    text = lambda g, *ks: all(isinstance(g.get(k), str) and g[k] for k in ks)
+    good = lambda g: isinstance(g, dict) and text(g, "id", "name", "group") and isinstance(g.get("cmd"), list) and g["cmd"] and all(isinstance(c, str) for c in g["cmd"]) and type(g.get("played")) is int and type(g.get("stamp")) is int and all(g.get(k) is None or isinstance(g[k], str) for k in ("cover", "icon")) and {"cover", "icon"} <= g.keys()
+    return d if isinstance(d, list) and d and all(map(good, d)) else None
+def keep_seen(games):
+    try:
+        text = json.dumps(games)
+        if text != read(SEEN): os.makedirs(DATA, exist_ok=True); open(SEEN + ".new", "w").write(text); os.replace(SEEN + ".new", SEEN)
+    except (OSError, TypeError, ValueError) as e: print("games.json:", repr(e), file=sys.stderr)
 def scan():
     out = []
     for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, own_games, rom_games, emulators):
@@ -1267,7 +1281,7 @@ GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, la
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
-        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False
+        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -1328,20 +1342,36 @@ class Launcher(Gtk.Application):
     def say(self, text, seconds=0):
         self.note.set_text(text); self.note.show(); self.said = text
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
+    def look_ahead(self):
+        """Looking for the games begins before the window is built, so that its first picture can have them."""
+        try: g = scan(); self.times(); [logo(n, 20) for n in {"All", "Recent", "Favorites", *(x["group"] for x in g)}]
+        except Exception as e: print("looking for games:", repr(e), file=sys.stderr); g = []
+        self.ahead.append(g)
     def refresh(self):
         if self.busy: return
-        self.busy = True; self.games or self.foot.set_text("Looking for your games…")
-        def work(): g = scan(); self.times(); GLib.idle_add(done, g)
+        self.busy = True; self.games or self.foot.set_text("Looking for your games…"); t, self.early = self.early, None
+        def work():
+            if t: t.join(); g = self.ahead.pop()
+            else: g = scan(); self.times()
+            GLib.idle_add(done, g)
         def done(g):
             self.busy = False
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
             if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal()
             if not self.ready: self.ready = True; GLib.timeout_add(2500, lambda: threading.Thread(target=prepare, args=(g,), daemon=True).start())      # once the first view is there
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
+            threading.Thread(target=keep_seen, args=(g,), daemon=True).start()
+            if self.unsure:                                                  # what was asked for while last time's list was showing
+                self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
+                if w: self.start(now) if now else self.say("That game isn't here any more.", 6)
         def artwork():
             try: out = subprocess.run([HOME + "/.local/bin/game-artwork", "--auto"], capture_output=True, text=True, timeout=180).stdout
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
+        if t: t.join(.2)                                                     # mostly there already: the window's first picture has the games
+        if t and not t.is_alive(): done(self.ahead.pop()); return
+        old = seen() if t else None
+        if old: self.unsure = True; self.games = old; self.show(); self.typing() or self.normal()
         threading.Thread(target=work, daemon=True).start()
     def open_roms(self):
         """Show the ROMs folder in the file manager; with a console's tab open, that console's folder. Folders that are missing are made first."""
@@ -1852,6 +1882,7 @@ class Launcher(Gtk.Application):
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
+        if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); job = self.job = {"card": None, "back": None, "sure": False}
         def work():
             why = trouble(g); p = None; early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}."
