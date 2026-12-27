@@ -5,19 +5,28 @@ and "--now" does so at once for everything (the Find artwork button in All Games
 Pictures come from the libretro box art collection (ROMs) and Steam's store (PC games); no account needed. With a free SteamGridDB key
 (the Key button) it also finds the rest. Automatic runs fill gaps and swap a small, blurry cover for a larger one of the same game; a picture you
 chose yourself and Steam's own library are left alone, and the old cover is kept in the "replaced" folder."""
-import fcntl, glob, importlib.machinery, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import glob, importlib.machinery, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 sys.dont_write_bytecode = True
 import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib
-HOME = os.path.expanduser("~")
-_l = importlib.machinery.SourceFileLoader("game_launcher", HOME + "/.local/bin/game-launcher"); L = importlib.util.module_from_spec(importlib.util.spec_from_loader("game_launcher", _l)); _l.exec_module(L)
-DATA = os.environ.get("ARTWORK_DATA", HOME + "/.local/share/game-artwork"); STATE = DATA + "/state.json"; KEY = HOME + "/.config/game-artwork/steamgriddb-key"
+HOME = os.path.expanduser("~"); LINUX = sys.platform not in ("win32", "darwin")
+_l = importlib.machinery.SourceFileLoader("game_launcher", HOME + "/.local/bin/game-launcher" if LINUX else os.path.join(os.path.dirname(os.path.abspath(__file__)), "game-launcher")); L = importlib.util.module_from_spec(importlib.util.spec_from_loader("game_launcher", _l)); _l.exec_module(L)
+DATA = os.environ.get("ARTWORK_DATA", HOME + "/.local/share/game-artwork" if LINUX else L.DATA + "/artwork"); STATE = DATA + "/state.json"; KEY = HOME + "/.config/game-artwork/steamgriddb-key" if LINUX else DATA + "/steamgriddb-key"
 SHARP = 500                                                                # a cover whose longer side has fewer pixels looks blurry in the big views
 RETRY = 7 * 86400                                                          # look again for a game that wasn't found after a week
 REPOS = {"gc": "Nintendo - GameCube", "wii": "Nintendo - Wii", "wiiu": "Nintendo - Wii U", "n64": "Nintendo - Nintendo 64", "n3ds": "Nintendo - Nintendo 3DS", "ps2": "Sony - PlayStation 2", "xbox360": "Microsoft - Xbox 360", **{k: m[2] for k, m in L.MORE.items() if m[2]}}
 PARTS = {"p": "cover", "": "wide picture", "_hero": "banner", "_logo": "logo"}      # Steam's four pictures for a game that was added by hand
 
+def hold(f, wait):
+    """Lock a file, so that only one of these looks for pictures at a time. OSError if another one does and we don't wait."""
+    if L.SYS != "win": import fcntl; fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB)); return
+    import msvcrt
+    while True:
+        try: msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); return
+        except OSError:
+            if not wait: raise
+            time.sleep(1)
 class Offline(Exception): pass
 def fetch(url, limit=12 << 20, **headers):
     """The bytes at an address, None if there is nothing there, Offline if the site can't be reached."""
@@ -162,7 +171,7 @@ def sharpen(e):
 def auto(say=lambda text: None, force=False, wait=False):
     """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached)."""
     os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
-    try: fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+    try: hold(lock, wait)
     except OSError: return [], [], None
     state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0
     for e in entries():
@@ -202,11 +211,11 @@ def window():
     def flow(cb): f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8, row_spacing=8, column_spacing=6); f.connect("child-activated", lambda _f, c: cb(c.v)); return f
     def add(f, box, v): c = Gtk.FlowBoxChild(); c.v = v; c.add(box); f.add(c)
     class App(Gtk.Application):
-        def __init__(self): super().__init__(application_id="local.lights.GameArtwork"); self.win = None; self.busy = False
+        def __init__(self): super().__init__(application_id="local.allgames.Artwork"); self.win = None; self.busy = False
         def do_activate(self):
             if self.win: self.win.present(); return
             css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
-            w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); w.set_icon_from_file(HOME + "/.local/share/icons/game-artwork.svg")
+            w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); w.set_icon_from_file(L.ICONS + "game-artwork.svg")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=12); self.status = Gtk.Label(xalign=0, wrap=True); top.pack_start(self.status, True, True, 0)
             for name, cb in (("Find missing now", self.run_auto), ("Key", self.ask_key)): b = Gtk.Button(label=name); b.connect("clicked", cb); top.pack_start(b, False, False, 0)
             v.pack_start(top, False, False, 0); s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); s.add(self.body); v.pack_start(s, True, True, 0); w.add(v); w.show_all(); self.show("Click a game to change its picture.")
@@ -273,7 +282,7 @@ def window():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--auto"]:
         added, left, broken = auto(); print("added:", added, "| still incomplete:", left, "| unreachable:", broken)
-        if added and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", HOME + "/.local/share/icons/game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
+        if added and LINUX and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", HOME + "/.local/share/icons/game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
     elif sys.argv[1:] == ["--now"]:                                        # the button in All Games: also what was looked for lately; the answer is the last line
         added, _, broken = auto(force=True, wait=True); print(json.dumps({"added": added, "without": [e["name"] for e in entries() if "p" in e["missing"]], "offline": bool(broken)}))
     else: window().run([])
