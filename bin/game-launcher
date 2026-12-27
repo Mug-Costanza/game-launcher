@@ -760,6 +760,7 @@ def spine(g, p, h=1.):
     if mark: used = mark.get_width(); c.set_source_rgba(*ink[:3], ink[3] * .75); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), t - 18 - used, (w - mark.get_height()) / 2)
     else: used = text(g["group"], 15, t - 18, 150, .6, True)
     text(g["name"], 26, 18, t - 50 - used, 1); s.flush(); return Gdk.pixbuf_get_from_surface(s, 0, 0, w, t)
+def kids(box): return [c for c in box.get_children() if c.get_visible()]      # of the grid and the list: what isn't wanted there is hidden, not thrown away
 def letters(games):
     """The letter each game is filed under, for jumping through the alphabet."""
     out = [re.sub(r"^(the|a|an) ", "", g["name"].casefold())[:1] for g in games]; return ["#" if not c.isalpha() else c for c in out]
@@ -1281,7 +1282,7 @@ GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, la
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
-        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -1333,7 +1334,7 @@ class Launcher(Gtk.Application):
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
@@ -1610,7 +1611,7 @@ class Launcher(Gtk.Application):
         if self.view in MOVING: return self.shelf.here()
         items = self.flat(); return self.mark.g if self.mark in items else items[0].g if items else None
     def here_id(self): g = self.here(); return g["id"] if g else self.cur
-    def flat(self): return self.rows.get_children() if self.view == "list" else [c for f in self.boxes for c in f.get_children()]
+    def flat(self): return kids(self.rows) if self.view == "list" else [c for f in self.boxes for c in kids(f)]
     def normal(self):
         """Out of the search box: letters are commands again."""
         if self.view in MOVING: self.shelf.holder.grab_focus(); return
@@ -1637,7 +1638,7 @@ class Launcher(Gtk.Application):
             lines = []; spot = None
             for f in self.boxes:
                 y = None
-                for c in f.get_children():
+                for c in kids(f):
                     al = c.get_allocation()
                     if al.y != y: lines.append([]); y = al.y
                     lines[-1].append(c)
@@ -1655,7 +1656,7 @@ class Launcher(Gtk.Application):
         else: items = self.flat(); games = [c.g for c in items]; i = items.index(self.mark) if self.mark in items else 0
         if self.view == "list" and self.sort == "when": self.go("down", 10 * n); return
         if self.view == "grid" and len(self.boxes) > 1 and games:                 # recently played and favorites are a step each, then it goes by letter
-            size = [len(f.get_children()) for f in self.boxes]; first = [sum(size[:j]) for j in range(len(size))]; big = max(range(len(size)), key=size.__getitem__)
+            size = [len(kids(f)) for f in self.boxes]; first = [sum(size[:j]) for j in range(len(size))]; big = max(range(len(size)), key=size.__getitem__)
             tag = [j if j < big else (j, c) for j, k in enumerate(size) for c in letters(games[first[j]:first[j] + k])]
             self.number(jump(tag, i, n)); return
         if games: self.number(jump([g["group"] for g in games] if self.view == "list" and self.sort == "group" else letters(games), i, n))
@@ -1742,17 +1743,19 @@ class Launcher(Gtk.Application):
         else: n = 1 if a[-1] == "+" else -1; {"system": lambda: (setattr(self, "cur", self.here_id()), self.section(n)), "letter": lambda: self.letter(n), "view": lambda: self.turn(n)}[a[:-1]]()
     def clear(self): self.cur = self.here_id(); self.search.set_text(""); self.shown and self.show(); self.normal()
     def show_list(self, hits):
-        [c.destroy() for c in self.rows.get_children()]
+        now = {g["id"] for g in self.games}; [self.lines.pop(i).destroy() for i in list(self.lines) if i not in now]      # rows stay and are only hidden, shown and put in order: building them all again for every letter typed is slow
         for k, b in self.sorts.items(): b.set_label({"name": "Name", "group": "System", "when": "Last played"}[k] + (" \u25be" if k == self.sort else ""))
         if self.sort == "group": hits = sorted(hits, key=lambda g: g["group"])
         elif self.sort == "when" or self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)
-        for g in hits:
-            r = Gtk.ListBoxRow(); r.g = g; b = Gtk.Box(spacing=12); r.add(b); b.pack_start(Thumb(g), False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
+        for n, g in enumerate(hits):
+            r = self.lines.get(g["id"]); key = (self.when(g), g["id"] in self.fav)
+            if r and r.g == g and r.key == key: r.g = r.thumb.g = g; r.rank = n; r.show(); continue
+            r and r.destroy(); r = self.lines[g["id"]] = Gtk.ListBoxRow(no_show_all=True); r.g = g; r.key = key; r.rank = n; b = Gtk.Box(spacing=12); r.add(b); r.thumb = Thumb(g); b.pack_start(r.thumb, False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
             for t, kind in ((g["name"], ""), (f"{g['group']}  \u00b7  {ago(self.when(g))}" if self.when(g) else g["group"], "note")): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); two.add(l)
-            s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); self.rows.add(r)
-        self.rows.show_all(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
+            s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); b.show_all(); r.show(); self.rows.add(r)
+        keep = {g["id"] for g in hits}; [r.hide() for i, r in self.lines.items() if i not in keep]; self.rows.invalidate_sort(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
     def star_row(self, r):
-        self.toggle_game(r.g); on = r.g["id"] in self.fav; self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
+        self.toggle_game(r.g); on = r.g["id"] in self.fav; r.key = (r.key[0], on); self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
     def toggle_game(self, g):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def show(self):
@@ -1760,10 +1763,13 @@ class Launcher(Gtk.Application):
         order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Recent"] if any(map(self.when, self.games)) else []), *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
         self.groups = groups
         if self.group not in groups: self.group = "All"
-        [c.destroy() for c in self.tabs.get_children()]
-        for n in groups:
-            b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); self.tabs.add(b); b.get_parent().set_can_focus(False)
-        self.tabs.show_all(); words = self.search.get_text().casefold().split(); plain = lambda t: re.sub(r"[^\w\s]", "", t.casefold())
+        if groups == self.tabbed: [getattr(c.get_child().get_style_context(), "add_class" if n == self.group else "remove_class")("on") for c, n in zip(self.tabs.get_children(), groups)]      # the same tabs: only another one is lit
+        else:
+            self.tabbed = groups; [c.destroy() for c in self.tabs.get_children()]
+            for n in groups:
+                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); self.tabs.add(b); b.get_parent().set_can_focus(False)
+            self.tabs.show_all()
+        words = self.search.get_text().casefold().split(); plain = lambda t: re.sub(r"[^\w\s]", "", t.casefold())
         hits = [g for g in self.games if (self.group == "All" or g["group"] == self.group or self.group == "Favorites" and g["id"] in self.fav or self.group == "Recent" and self.when(g)) and all(plain(w) in plain(g["name"] + " " + g["group"]) for w in words)]
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]
         if words: hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
@@ -1771,16 +1777,21 @@ class Launcher(Gtk.Application):
         else:
             recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
             parts = [("Recently played", recent), ("Favorites", fav), ("All games", [g for g in hits if g["group"] != "Emulators"]), ("Emulators", [g for g in hits if g["group"] == "Emulators"])]
-        [c.destroy() for c in self.body.get_children()]; self.boxes = []
-        for title, games in parts if self.view == "grid" else []:
-            if not games: continue
-            if title: l = Gtk.Label(label=title, xalign=0, margin_start=8, margin_top=8, margin_bottom=2); l.get_style_context().add_class("head"); self.body.pack_start(l, False, False, 0)
-            f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); f.set_focus_vadjustment(self.scroll.get_vadjustment())
-            f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.boxes.append(f); self.body.pack_start(f, False, False, 0)
-            for g in games:
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); box.add(Cover(g, self.fav, self.toggle)); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g['group']}"); l.get_style_context().add_class("name"); box.add(l)
-                c = Gtk.FlowBoxChild(); c.g = g; c.add(box); f.add(c)
-        self.body.show_all(); self.scroll.get_vadjustment().set_value(0)
+        if self.view != "grid" and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
+        self.boxes = []; now = {g["id"] for g in self.games}; wanted = {title or "All games": (bool(title), games) for title, games in parts}
+        for title in ("Recently played", "Favorites", "All games", "Emulators") if self.view == "grid" else ():      # cells stay too: with the pictures they have
+            if title not in self.parts:
+                l = Gtk.Label(label=title, xalign=0, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); l.get_style_context().add_class("head"); self.body.pack_start(l, False, False, 0)
+                f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_focus_vadjustment(self.scroll.get_vadjustment()); f.set_sort_func(lambda a, b: a.rank - b.rank)
+                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.body.pack_start(f, False, False, 0); self.parts[title] = l, f, {}
+            (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
+            for n, g in enumerate(games):
+                c = cells.get(g["id"])
+                if c and c.g == g: c.g = c.cover.g = g; c.cover.over = False; c.rank = n; c.show(); continue
+                c and c.destroy(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); c = cells[g["id"]] = Gtk.FlowBoxChild(no_show_all=True); c.cover = Cover(g, self.fav, self.toggle); box.add(c.cover); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g['group']}"); l.get_style_context().add_class("name"); box.add(l)
+                c.g = g; c.rank = n; c.add(box); box.show_all(); c.show(); f.add(c)
+            keep = {g["id"] for g in games}; [cells[i].hide() if i in now else cells.pop(i).destroy() for i in list(cells) if i not in keep]; f.invalidate_sort()
+        self.scroll.get_vadjustment().set_value(0)
         for k, b in self.picks.items(): c = b.get_style_context(); c.add_class("on") if k in (self.view, self.theme) else c.remove_class("on")
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
@@ -1788,10 +1799,11 @@ class Launcher(Gtk.Application):
         last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else None
         if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games(flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
         if self.view == "list": self.show_list(flat_hits)
-        elif self.rows.get_children(): [c.destroy() for c in self.rows.get_children()]
+        elif self.lines: [r.destroy() for r in self.lines.values()]; self.lines = {}
         if self.view not in MOVING:
             items = self.flat(); self.mark = next((c for c in items if c.g["id"] == want and (self.cur or words)), items[0] if items else None)
             if not typing: self.normal()
+            (self.lscroll if self.view == "list" else self.scroll).get_vadjustment().set_value(0)      # from the top, as far as needed: the places from before don't count
         self.cur = None
         n = sum(g["group"] != "Emulators" for g in self.games)
         text = f"{n} games" if not words and self.group == "All" else f"{len(hits)} shown"
@@ -1801,7 +1813,7 @@ class Launcher(Gtk.Application):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
         i = self.boxes.index(f) + {Gtk.DirectionType.DOWN: 1, Gtk.DirectionType.UP: -1}.get(way, 99)
         if i == -1: return True
-        if 0 <= i < len(self.boxes): k = self.boxes[i].get_children(); k[0 if way == Gtk.DirectionType.DOWN else -1].grab_focus(); return True
+        if 0 <= i < len(self.boxes): k = kids(self.boxes[i]); k[0 if way == Gtk.DirectionType.DOWN else -1].grab_focus(); return True
         return False
     def menu_key(self, k):
         k = {"w": "k", "a": "h", "s": "j", "d": "l", "q": "h", "e": "l"}.get(k, k); order = [self.picks[v] for v in (*dict(VIEWS), *THEMES)] + [self.make]; f = self.win.get_focus(); i = order.index(f) if f in order else list(dict(VIEWS)).index(self.view); step = {"h": -1, "Left": -1, "l": 1, "Right": 1, "k": -3, "Up": -3, "j": 3, "Down": 3}.get(k)
@@ -1868,7 +1880,7 @@ class Launcher(Gtk.Application):
         elif k in ("t", "T"): held or self.next_theme(n if k == "t" else -n)
         elif k == "question": self.guide.show()
         return True
-    def edge(self): items = self.flat(); return not items or self.mark is items[0] or self.view == "grid" and self.mark in self.boxes[0].get_children() and self.mark.get_allocation().y == items[0].get_allocation().y
+    def edge(self): items = self.flat(); return not items or self.mark is items[0] or self.view == "grid" and self.mark in kids(self.boxes[0]) and self.mark.get_allocation().y == items[0].get_allocation().y
     def typing_key(self, k, held):
         """In the search box: only Enter, Esc and the keys that leave it are ours."""
         if held and k == "slash" or held and k in ("Return", "Escape"): return True
