@@ -1613,7 +1613,7 @@ class Launcher(Gtk.Application):
             self.starting = False
             if why: self.say(why, 9)
             elif self.win:
-                n = re.search(r"rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
+                n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
                 try: spawn([os.path.abspath(sys.argv[0]), "--come-back", *(("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))), self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
