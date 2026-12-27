@@ -745,13 +745,16 @@ class GL:
 def main_color(p):
     """The strongest color of a picture: the best filled of 125 color boxes, lively colors counting more."""
     p = p.scale_simple(20, 30, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); boxes = {}
-    for y in range(30):
-        for x in range(20):
-            r, g, b = d[y * row + x * n:y * row + x * n + 3]; v = max(r, g, b) - min(r, g, b) + 14; q = boxes.setdefault((r // 52, g // 52, b // 52), [0, 0, 0, 0]); q[0] += v; q[1] += r * v; q[2] += g * v; q[3] += b * v
+    for y in range(0, 30 * row, row):
+        l = d[y:y + 20 * n]
+        for r, g, b in zip(l[0::n], l[1::n], l[2::n]):
+            v = (r if r > g else g) if (r if r > g else g) > b else b; v += 14 - ((r if r < g else g) if (r if r < g else g) < b else b); k = r // 52 * 25 + g // 52 * 5 + b // 52
+            if k in boxes: q = boxes[k]; q[0] += v; q[1] += r * v; q[2] += g * v; q[3] += b * v
+            else: boxes[k] = [v, r * v, g * v, b * v]
     s, r, g, b = max(boxes.values()); return r / s / 255, g / s / 255, b / s / 255
-def spine(g, p, h=1.):
-    """The narrow side of a box: the cover's color with the title and the system."""
-    w, t = 96, round(600 * h); s = cairo.ImageSurface(cairo.FORMAT_RGB24, w, t); c = cairo.Context(s); col = main_color(p) if p else (.26, .28, .34); dark = .3 * col[0] + .59 * col[1] + .11 * col[2] > .56
+def spine(g, p, h=1., col=None):
+    """The narrow side of a box: the cover's color (worked out before, or here) with the title and the system."""
+    w, t = 96, round(600 * h); s = cairo.ImageSurface(cairo.FORMAT_RGB24, w, t); c = cairo.Context(s); col = col or (main_color(p) if p else (.26, .28, .34)); dark = .3 * col[0] + .59 * col[1] + .11 * col[2] > .56
     c.set_source_rgb(*col); c.paint(); l = cairo.LinearGradient(0, 0, w, 0); [l.add_color_stop_rgba(*a) for a in ((0, 0, 0, 0, .45), (.1, 1, 1, 1, .16), (.3, 1, 1, 1, .02), (.8, 0, 0, 0, .05), (1, 0, 0, 0, .5))]; c.set_source(l); c.paint()
     ink = (0, 0, 0, .85) if dark else (1, 1, 1, .95); c.rotate(math.pi / 2); c.translate(0, -w)                       # read from the top down, as on real boxes
     def text(words, size, x, room, alpha, right=False):
@@ -788,7 +791,7 @@ class Covers(Gtk.Box):
         self.star = Gtk.Button(label="\u2606", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Favorite (m)"); self.star.get_style_context().add_class("star"); self.star.connect("clicked", lambda *_: self.here() and (star(self.here()), self.caption())); row.pack_start(self.star, False, False, 0); self.cap.pack_start(row, False, False, 0)
         self.facts = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_bottom=8); self.facts.set_size_request(-1, 20); self.mark = Gtk.Image(xalign=0, no_show_all=True); self.mark.get_style_context().add_class("logo"); self.facts.pack_start(self.mark, False, False, 0)
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0)
-        self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.wish(), self.go()))
+        self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
     def use_gl(self):
         a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
@@ -809,7 +812,8 @@ class Covers(Gtk.Box):
         if side != self.side:                                                # the wheel has its text beside the big cover, the others below
             self.side = side; self.margins = None; self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, False, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
             self.title.set_ellipsize(Pango.EllipsizeMode.NONE if side else Pango.EllipsizeMode.END); self.title.set_line_wrap(side); self.title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); [(l.get_style_context().add_class if side else l.get_style_context().remove_class)("big") for l in (self.title, self.under)]; self.under.set_xalign(0 if side else .5); self.facts.set_halign(Gtk.Align.START if side else Gtk.Align.CENTER); self.facts.set_orientation(Gtk.Orientation.VERTICAL if side else Gtk.Orientation.HORIZONTAL)
-        self.wish(); self.caption(); self.go()
+        self.measure(); self.wish(); self.caption(); self.go()
+    def measure(self): self.area and self.area.get_allocated_width() > 1 and self.frame()      # how many fit is known before the first pictures are asked for
     def here(self): i = self.target(); return self.games[i] if self.games else None
     def target(self): return max(0, min(round(self.aim), len(self.games) - 1))
     def caption(self):
@@ -923,7 +927,7 @@ class Covers(Gtk.Box):
         return dict(i=i, k=k, x=x, z=z, y=y, turn=turn, scale=scale, light=light, roll=roll, alpha=alpha, kind=kind, glow=glow, mirror=mirror, order=order, s=s, rad=rad, a=a, seen=LOOK.get("seen", 1.) if not k else min(1., (self.last - born) / .12) if born and self.last else 1. if born else 0.)
     def shadow(self, q, order, much=.6): w, h = q["s"][0] + .22, q["s"][1] + .22; return self.item(None, "", q["x"], q["z"] - .001, q["y"] - .13 * q["scale"], q["turn"], q["scale"], 0., q["roll"], much * q["alpha"], 3, order=order, s=(w, h, 1, 1))
     def reach(self, n):
-        if n != self.span: self.span = n; GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False)
+        if n != self.span: self.span = n; GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)
     def frame(self):
         """Everything to draw, farthest first, and how it maps to the window: scale, eye height and where the floor is."""
         w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); out.sort(key=lambda q: q["order"]); vy = 2 * px / h; floor = cy - eye * vy
@@ -970,7 +974,7 @@ class Covers(Gtk.Box):
         return out, px, 1.56, .06, True
     def at_shelf(self, w, h):
         px = h / 2.36; U = w / 2 / px; one = self.SW + self.GAP; N = len(self.games); cols = max(3, int((2 * U - .35 - .95) / one)); out = []
-        if cols != self.cols: self.cols = cols; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False)
+        if cols != self.cols: self.cols = cols; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing: that may go on for a while
         T = min(N, cols) * one + .72; eye = .52; c0 = self.cam
         for r in range(max(0, math.ceil(c0 - 1.7)), max(0, math.floor(c0 + 1.7)) + 1):
             if r * cols >= N: break
@@ -1033,14 +1037,15 @@ class Covers(Gtk.Box):
         a = self.cam_aim(); lo, hi = (min(a, self.cam), max(a, self.cam)) if self.spin else (a, a)
         if m == "wall": n = self.span // 2 + (14 if far else 1) + more; return key("s:", by((int(lo) - n) * 3, (int(hi) + n + 1) * 3))
         if m == "channels": n = (8 if far else 0) + more // 5; return key("s:", by((int(lo) - n) * 12, (int(hi) + n + 1) * 12, t // 12 * 12 + 5.5))
-        n = 2 + more // 5; return key("", by(t - 1 - more // 2, t + 2 + more // 2)) + key("b:", by((int(lo) - n) * self.cols, (int(hi) + n + 1) * self.cols))
+        n = 2 + more // 5; a, b = (int(lo) - n, int(hi) + n + 1) if far else (math.ceil(lo - 1.7), math.floor(hi + 1.7) + 1)      # far: also the shelves above and below those on screen
+        return key("", by(t - 1 - more // 2, t + 2 + more // 2)) + key("b:", by(a * self.cols, b * self.cols))
     def wish(self):
         """Load what is near and let go of what is far."""
         if not self.get_mapped(): return
         keep = {k for k, _ in self.need(5)}
         with self.lock:
             self.want = [(k, g) for k, g in dict((k, (k, g)) for k, g in self.need()).values() if k not in self.born and k not in self.pics]; [self.pics.pop(k) for k in list(self.pics) if k not in keep]
-            self.first = {k for k, _ in self.need(0, False)} - self.born.keys()      # these are waited for: the rest comes after them, one at a time
+            self.first = {k for k, _ in self.need(0, False)} - self.born.keys(); self.want.sort(key=lambda x: x[0] not in self.first)      # these are waited for: the rest comes after them, one at a time
             while self.loading < min(3, len(self.want)): self.loading += 1; threading.Thread(target=self.load, daemon=True).start()
         old = [k for k in self.born if k not in keep]
         if old and self.gl and self.area.get_realized(): self.area.make_current(); [self.gl.forget(self.tex.pop(k)) for k in old if k in self.tex]
@@ -1065,11 +1070,12 @@ class Covers(Gtk.Box):
                         self.kept[name] = p, size
                         while len(self.kept) > 48: self.kept.pop(next(iter(self.kept)))
                 except (GLib.Error, TypeError, OSError): pass
-            GLib.idle_add(self.loaded, g, k, p, size, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing, which may never pause
-    def loaded(self, g, k, p, size):
+            col = main_color(p) if p and k[:2] == "b:" else None             # here, not in the window's own thread
+            GLib.idle_add(self.loaded, g, k, p, size, col, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing, which may never pause
+    def loaded(self, g, k, p, size, col=None):
         if self.get_mapped() and k not in self.born and k not in self.pics:
             s = fit(*size) if p and size[0] else (2 / 3, 1, 1, 1)
-            if k[:2] == "b:": self.pics[k] = spine(g, p, s[1]); self.shape[k] = (self.SW, s[1], 1, 1)
+            if k[:2] == "b:": self.pics[k] = spine(g, p, s[1], col); self.shape[k] = (self.SW, s[1], 1, 1)
             else: self.pics[k] = p or text_tile(g); self.shape[k] = s
             self.go()
         return False
@@ -1127,7 +1133,7 @@ def hero(g):
 class Page(Gtk.Box):
     """The right side of the list, as in Steam's library: a wide picture, the cover, the name, and what is known about the chosen game."""
     def __init__(self, app):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.before = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
         self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); self.pack_start(self.area, True, True, 0)
         self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = Gtk.Box(spacing=12); self.low.add(low); self.buttons = {}; self.sheet = None
         for k, name, do in (("play", "\u25b6  Play", lambda: app.play()), ("star", "", lambda: app.favorite()), ("cover", "Cover", lambda: app.artwork(self.g))):
@@ -1162,7 +1168,8 @@ class Page(Gtk.Box):
             if mine != self.want: return
             wide, big = p or (None, None); big = big or text_tile(g); wide = wide or big.scale_simple(24, 14, GdkPixbuf.InterpType.BILINEAR)      # no wide picture: the cover's colors, softly
             self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
-        GLib.timeout_add(90, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by
+        now = time.monotonic(); fast = now - self.before < .3; self.before = now
+        GLib.timeout_add(90 if fast else 1, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by; a single step needn't wait
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
