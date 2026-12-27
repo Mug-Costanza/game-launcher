@@ -13,17 +13,44 @@ One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other s
 - **Covers**: the Covers button opens Game Artwork, where you can pick another picture for any game or use your own. `c`, or a right-click on a game, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there.
 - **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
-- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. LT and RT jump by letter. On a Steam Deck that Steam connects to this PC, the launcher reads L1, R1, L2 and R2 from the Deck itself, because Steam turns them into keys and clicks outside games. It can't enter the search box.
+- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. Up from the topmost games, or B, goes to the buttons and systems at the top. LT and RT jump by letter. On a Steam Deck that Steam connects to this PC, the launcher reads L1, R1, L2 and R2 from the Deck itself, because Steam turns them into keys and clicks outside games. It can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
 
 ## Install
 
+For Linux Mint, or another Debian or Ubuntu system, with Cinnamon or a similar desktop on X11.
+
+**With the setup file**
+
+1. Get `AllGames-Setup`. While this repository is private and has no downloads, make it yourself with `./make-setup.sh`; it lands in `dist/` and can be copied to another PC.
+2. Right-click it, Properties, Permissions, and allow it to run as a program. A download loses that permission; a copy on a USB stick may too.
+3. Double-click it and choose Run. If something is missing, it asks before installing that, and your password is needed only then.
+
+**From the source**
+
 ```sh
+gh repo clone Mug-Costanza/game-launcher
+cd game-launcher
 ./install.sh
 ```
 
-It needs `python3-gi`, `python3-gi-cairo` and `gir1.2-gtk-3.0`, and says so if they are missing. `--no-timer` leaves out the regular look for missing covers. Running it again updates the programs; the version before goes to `~/.local/share/game-launcher/before-update`.
+Then open **All Games** from the menu. Both ways put everything in your own home folder and make a folder for each console in your ROMs folder.
+
+| | |
+|---|---|
+| Needs | `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`; the installer offers to install them |
+| Options | `--yes` doesn't ask, `--no-timer` leaves out the regular look for missing covers |
+| Update | `git pull`, then `./install.sh` again, or open a newer setup file. The version before goes to `~/.local/share/game-launcher/before-update`. Close All Games and open it again |
+| Remove | `./uninstall.sh`; with `--all` also your favorites, play times and themes. Games and ROMs always stay. Without the source: `./AllGames-Setup --unpack allgames`, then `allgames/uninstall.sh` |
+
+For Windows and macOS there is a separate version on the `mac-windows` branch.
+
+**If it doesn't work**
+
+- Nothing happens on a double-click: run `./AllGames-Setup` in a terminal to see why.
+- A game doesn't start: the reason is in `~/.cache/game-launcher.log`.
+- An emulator is missing: choose one of its games, and the launcher says what to install.
 
 ## Where it looks for games
 
@@ -39,5 +66,7 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 | `bin/game-artwork` | Game Artwork |
 | `logos/` | Logos for 62 systems, found by the system's name or a short form such as SNES or GBA; where they come from is in `logos/SOURCES.txt` |
 | `systemd/` | The timer that looks for missing covers |
+| `install.sh`, `uninstall.sh` | Put it in place and take it away |
+| `make-setup.sh` | Makes the one-file setup |
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need.
