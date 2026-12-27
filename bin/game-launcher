@@ -511,8 +511,9 @@ class Cover(Gtk.DrawingArea):
         self.connect("draw", self.paint); self.connect("button-press-event", self.press); self.connect("enter-notify-event", self.hover, True); self.connect("leave-notify-event", self.hover, False)
     def hover(self, _w, _e, on): self.over = on; self.queue_draw()
     def press(self, _w, e):
-        if e.button == 1 and e.x > W - 34 and e.y < 34: self.star(self); return True
-        if e.button == 3: self.art(self.g); return True
+        once = e.type == Gdk.EventType.BUTTON_PRESS
+        if e.button == 1 and e.x > W - 34 and e.y < 34: once and self.star(self); return True
+        if e.button == 3: once and self.art(self.g); return True
         return False
     def load(self):
         for f, size in ((self.g["cover"], None), (self.g["icon"], 76)):
@@ -671,7 +672,7 @@ class Covers(Gtk.Box):
     One-line views (flow, carousel, wheel, stack) are drawn from "pos", which follows "aim". The others (wall, shelf, channels) stand still and are seen from "cam", while the chosen cover rises ("pop")."""
     LINE = ("flow", "carousel", "wheel", "stack"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = 1.5, 1., .13
     def __init__(self, play, star, is_fav, info):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.part = (0, 0); self.side_click = -9
+        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.part = (0, 0); self.side_click = -9
         self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
@@ -901,12 +902,17 @@ class Covers(Gtk.Box):
     def click(self, _w, e):
         self.holder.grab_focus()
         if e.type == Gdk.EventType.BUTTON_PRESS and e.button == 3 and not self.spin and self.at(e.x, e.y) is not None: self.art(self.games[self.at(e.x, e.y)])
-        if e.type != Gdk.EventType.BUTTON_PRESS or e.button != 1: return True
+        if e.button != 1: return True
+        if e.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and self.clicked and any(g is self.clicked for g in self.games): self.play(self.clicked)      # what the first click hit, not what slid under the mouse since
+        if e.type != Gdk.EventType.BUTTON_PRESS: return True
+        now = e.time / 1000
+        if self.clicked and 0 <= now - self.side_click < Gtk.Settings.get_default().get_property("gtk-double-click-time") / 1000: return True      # its second half
+        self.clicked = None
         if self.spin: self.head(self.target()); return True
-        i = self.at(e.x, e.y); now = e.time / 1000
-        if i is None or 0 <= now - self.side_click < .4: return True            # the second half of a double click must not hit what slid under it
-        if i == self.target() and abs(self.pos - i) < .35: self.play(self.games[i])
-        else: self.side_click = now; self.goto(i)
+        i = self.at(e.x, e.y)
+        if i is None: return True
+        self.clicked = self.games[i]; self.side_click = now
+        if i != self.target() or abs(self.pos - i) >= .35: self.goto(i)
         return True
     # --- pictures: "s:" small ones, "b:" the backs of boxes, the rest full size
     def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
@@ -1057,7 +1063,7 @@ class Pad:
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)"), ("f", "open the ROMs folder"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play (or double-click)"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)"), ("f", "open the ROMs folder"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
@@ -1112,7 +1118,7 @@ class Launcher(Gtk.Application):
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head = Gtk.Box(spacing=4, margin_start=58, margin_end=20); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(lists, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
@@ -1498,7 +1504,7 @@ class Launcher(Gtk.Application):
         for title, games in parts if self.view == "grid" else []:
             if not games: continue
             if title: l = Gtk.Label(label=title, xalign=0, margin_start=8, margin_top=8, margin_bottom=2); l.get_style_context().add_class("head"); self.body.pack_start(l, False, False, 0)
-            f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE); f.set_focus_vadjustment(self.scroll.get_vadjustment())
+            f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); f.set_focus_vadjustment(self.scroll.get_vadjustment())
             f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.boxes.append(f); self.body.pack_start(f, False, False, 0)
             for g in games:
                 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); box.add(Cover(g, self.fav, self.toggle)); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g['group']}"); l.get_style_context().add_class("name"); box.add(l)

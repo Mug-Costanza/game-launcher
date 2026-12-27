@@ -11,7 +11,7 @@ One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other s
 - **Covers**: the Covers button opens Game Artwork, where you can pick another picture for any game or use your own. `c`, or a right-click on a game, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there.
 - **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
-- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse and an Xbox controller work too. On the controller, LB and RB switch between systems. It can't enter the search box.
+- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. It can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
 
