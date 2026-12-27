@@ -1636,9 +1636,9 @@ class Launcher(Gtk.Application):
         if self.view in MOVING: games = self.shelf.games; i = self.shelf.target()
         else: items = self.flat(); games = [c.g for c in items]; i = items.index(self.mark) if self.mark in items else 0
         if self.view == "list" and self.sort == "when": self.go("down", 10 * n); return
-        if self.view == "grid" and len(self.boxes) > 1 and games:                 # recently played and favorites are a step each, then it goes by letter
-            size = [len(f.get_children()) for f in self.boxes]; first = [sum(size[:j]) for j in range(len(size))]; big = max(range(len(size)), key=size.__getitem__)
-            tag = [j if j < big else (j, c) for j, k in enumerate(size) for c in letters(games[first[j]:first[j] + k])]
+        if self.view == "grid" and len(self.boxes) > 1 and games:                 # a small section is one step, a large one goes by letter
+            size = [len(f.get_children()) for f in self.boxes]; first = [sum(size[:j]) for j in range(len(size))]
+            tag = [j if k <= 20 else (j, c) for j, k in enumerate(size) for c in letters(games[first[j]:first[j] + k])]
             self.number(jump(tag, i, n)); return
         if games: self.number(jump([g["group"] for g in games] if self.view == "list" and self.sort == "group" else letters(games), i, n))
     def match(self, n):
@@ -1752,7 +1752,7 @@ class Launcher(Gtk.Application):
         elif self.group != "All": parts = [("", hits)]
         else:
             recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
-            parts = [("Recently played", recent), ("Favorites", fav), ("All games", [g for g in hits if g["group"] != "Emulators"]), ("Emulators", [g for g in hits if g["group"] == "Emulators"])]
+            parts = [("Recently played", recent), ("Favorites", fav), *((o, [g for g in hits if g["group"] == o]) for o in order), ("Others", [g for g in hits if g["group"] not in order])]
         [c.destroy() for c in self.body.get_children()]; self.boxes = []
         for title, games in parts if self.view == "grid" else []:
             if not games: continue
