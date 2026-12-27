@@ -645,7 +645,7 @@ def view_icon(kind, size=1):
             box(0, 2, 8, 12)
             for y, x, t in ((0, 15, .35), (4, 13, .15), (8, 12, 0), (12, 13, -.15), (16, 15, -.35)): c.save(); c.translate(x + 2.5, y); c.rotate(-t); box(-2.5, -1.4, 5, 2.8); c.restore()
         elif kind == "shelf": [box(x, 1.5, 1.8, 11) for x in (0, 2.4, 4.8, 15.4, 17.8)]; box(7.4, .5, 7.2, 12); box(0, 13.6, 20, 1.4)
-        elif kind == "channels": [box(x * 5.2, .8 + y * 5.1, 4.4, 4) for x in range(4) for y in range(3)]
+        elif kind == "channels": [box(x * 3.5, .8 + y * 7.6, 2.7, 6.4) for x in range(6) for y in range(2)]
         elif kind == "stack":
             for n, a in ((2, .35), (1, .6), (0, 1)): c.set_source_rgba(*LOOK.get("hole", (.09, .1, .11)), 1); box(3.2 + n * 3.4, 1.6 - n * .8, 9.6, 14); c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), a); box(4 + n * 3.4, 2 - n * .8, 8, 13)
         elif kind == "dice":
@@ -684,9 +684,7 @@ class GL:
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
       if (more.y > 2.5) { a = smoothstep(0., .22, -box((uv - .5) * s, s, .12)) * look.w; o = vec4(0., 0., 0., a); return; }
-      if (more.y > .5) { float t = s.x / s.y, A = more.w; vec2 crop = A < t ? vec2(1., A / t) : vec2(t / A, 1.); vec2 in_ = vec2(min(s.y * .9 * A, s.x * .94), 0.); in_.y = in_.x / A; vec2 at = m * s / in_;
-        vec3 b = textureLod(pic, .5 + m * crop * size.zw * .9, 5.).rgb; float e = box(m * s, in_, .03); c = mix(b * .55 + .02, vec3(0.), .5 * smoothstep(.10, 0., e)); c = mix(c, texture(pic, .5 + clamp(at, -.5, .5) * size.zw).rgb, clamp(.5 - e / max(fwidth(e), 1e-5), 0., 1.)); }
-      else c = texture(pic, .5 + m * size.zw).rgb;
+      c = texture(pic, .5 + m * size.zw).rgb;
       c = mix(back * wait, c, look.y) * look.x; c = mix(c, hot, more.z * clamp(.5 + (d + .026 * s.y) / f, 0., 1.)); if (mirror > .5) c = mix(back, c, .34 * pow(max(0., 1. - uv.y * size.y * 1.9), 1.6));
       a *= look.w; if (a < .004) discard; o = vec4(c * a, a); }"""
     BACKV = "out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }"
@@ -726,7 +724,7 @@ class GL:
         self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *LOOK.get("hot", (.36, .72, 1))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.ActiveTexture(0x84C0)
         if deep: self.DepthMask(1); self.ClearDepth(1.); self.Clear(0x100); self.Enable(0x0B71); self.DepthFunc(0x0203)
         for q in items:
-            k = q["k"]; t = tex.get(k); w, h, cu, cv = q["s"]; self.BindTexture(0x0DE1, tex[""] if t is None else t); self.Uniform4f(at["place"], q["x"], q["z"], q["turn"], q["scale"]); self.Uniform4f(at["size"], w, h, cu, cv); self.Uniform4f(at["look"], q["light"], q["seen"], q["y"], q["alpha"]); self.Uniform4f(at["more"], q["roll"], q["kind"], q["glow"], q["a"] or 1.); self.Uniform1f(at["rad"], q["rad"])
+            k = q["k"]; t = tex.get(k); w, h, cu, cv = q["s"]; self.BindTexture(0x0DE1, tex[""] if t is None else t); self.Uniform4f(at["place"], q["x"], q["z"], q["turn"], q["scale"]); self.Uniform4f(at["size"], w, h, cu, cv); self.Uniform4f(at["look"], q["light"], q["seen"], q["y"], q["alpha"]); self.Uniform4f(at["more"], q["roll"], q["kind"], q["glow"], 1.); self.Uniform1f(at["rad"], q["rad"])
             for m in ((1, 0) if q["mirror"] else (0,)): self.Uniform1f(at["mirror"], m); self.DrawArrays(5, 0, 4)
         self.BindVertexArray(0); self.UseProgram(0); self.BindTexture(0x0DE1, 0); self.Disable(0x0BE2); self.Disable(0x0B71)
 
@@ -762,7 +760,7 @@ def jump(marks, i, n):
 class Covers(Gtk.Box):
     """The views with moving covers. Drawn with OpenGL, or simpler with cairo where that isn't possible; nothing runs while everything stands still.
     One-line views (flow, carousel, wheel, stack) are drawn from "pos", which follows "aim". The others (wall, shelf, channels) stand still and are seen from "cam", while the chosen cover rises ("pop")."""
-    LINE = ("flow", "carousel", "wheel", "stack"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = 1.5, 1., .13
+    LINE = ("flow", "carousel", "wheel", "stack"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.part = (0, 0); self.side_click = -9
         self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
@@ -814,7 +812,7 @@ class Covers(Gtk.Box):
         if not N: return
         if way in ("half", "page"):
             if m == "shelf": way, n = "down", n * (2 if way == "page" else 1)
-            else: way, n = "right", n * {"channels": (2, 4), "wall": (max(1, self.span // 2), max(2, self.span - 1))}.get(m, (5, 10))[way == "page"]
+            else: way, n = "right", n * {"channels": (3, 6), "wall": (max(1, self.span // 2), max(2, self.span - 1))}.get(m, (5, 10))[way == "page"]
         if way in ("left", "up"): way, n = {"left": "right", "up": "down"}[way], -n
         if way == "first": j = 0
         elif way == "last": j = N - 1
@@ -825,17 +823,17 @@ class Covers(Gtk.Box):
             else: c2 = 0 if way == "start" else last if way == "end" else max(0, min(c + n, last)); j = c2 * 3 + r; j = j if j < N else N - 1 if way == "right" and c2 > c else (c2 - 1) * 3 + r
             j = i if j < 0 else j
         elif m == "channels":
-            p, q = divmod(i, 12); r, c = divmod(q, 4); C = p * 4 + c; last = (N - 1) // 12
-            if way == "down": r = max(0, min(r + n, 2)); r = next((x for x in range(r, -1, -1) if p * 12 + x * 4 + c < N), 0); j = p * 12 + r * 4 + c
+            p, q = divmod(i, 12); r, c = divmod(q, 6); C = p * 6 + c; last = (N - 1) // 12
+            if way == "down": r = max(0, min(r + n, 1)); r = next((x for x in range(r, -1, -1) if p * 12 + x * 6 + c < N), 0); j = p * 12 + r * 6 + c
             else:
-                C2 = {"start": p * 4, "end": p * 4 + 3}.get(way, max(0, min(C + n, last * 4 + 3))); at = lambda C: C // 4 * 12 + r * 4 + C % 4; j = at(C2)
-                if j >= N: ok = [x for x in range(C2, max(C, C2 // 4 * 4) - 1, -1) if at(x) < N]; j = at(ok[0]) if ok else N - 1 if C2 // 4 > p else i
+                C2 = {"start": p * 6, "end": p * 6 + 5}.get(way, max(0, min(C + n, last * 6 + 5))); at = lambda C: C // 6 * 12 + r * 6 + C % 6; j = at(C2)
+                if j >= N: ok = [x for x in range(C2, max(C, C2 // 6 * 6) - 1, -1) if at(x) < N]; j = at(ok[0]) if ok else N - 1 if C2 // 6 > p else i
         else:
             r = i // self.cols; row = (r * self.cols, min(N, (r + 1) * self.cols) - 1)
             if way == "down": to = max(0, min(r + n, (N - 1) // self.cols)); j = min(N - 1, to * self.cols + i % self.cols)
             else: j = {"start": row[0], "end": row[1]}.get(way, i + n if wrap else max(row[0], min(i + n, row[1])))
         self.goto(max(0, min(j, N - 1)))
-    def top(self): i = self.target(); return self.mode in self.LINE and (self.mode != "wheel" or i == 0) or self.mode == "wall" and i % 3 == 0 or self.mode == "channels" and i % 12 < 4 or self.mode == "shelf" and i < self.cols
+    def top(self): i = self.target(); return self.mode in self.LINE and (self.mode != "wheel" or i == 0) or self.mode == "wall" and i % 3 == 0 or self.mode == "channels" and i % 12 < 6 or self.mode == "shelf" and i < self.cols
     def goto(self, i): self.base = i; self.head(i)
     def step(self, n):
         if self.games: self.goto(max(0, min(self.target() + n, len(self.games) - 1)))
@@ -860,7 +858,7 @@ class Covers(Gtk.Box):
         now = time.monotonic(); d += self.part[0] if now - self.part[1] < 1 and not (self.rest and self.mode in self.LINE) else 0
         if self.mode not in self.LINE:
             n = int(d + math.copysign(1e-6, d)); self.part = (d - n, now)
-            if n: self.nav("right", n * (4 if self.mode == "channels" else 1), True)
+            if n: self.nav("right", n * (6 if self.mode == "channels" else 1), True)
             return
         self.head(self.aim + d); self.rest and GLib.source_remove(self.rest)
         def settle():
@@ -905,9 +903,9 @@ class Covers(Gtk.Box):
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
         return float(i // 12)
     # --- what to draw
-    def item(self, i, k, x, z=0., y=None, turn=0., scale=1., light=1., roll=0., alpha=1., kind=0, glow=0., mirror=False, order=0., s=None, rad=.022, a=0.):
+    def item(self, i, k, x, z=0., y=None, turn=0., scale=1., light=1., roll=0., alpha=1., kind=0, glow=0., mirror=False, order=0., s=None, rad=.022):
         born = self.born.get(k); s = s or self.shape.get(k, (2 / 3, 1, 1, 1)); y = (0. if mirror else .5 - s[1] * scale / 2) if y is None else y
-        return dict(i=i, k=k, x=x, z=z, y=y, turn=turn, scale=scale, light=light, roll=roll, alpha=alpha, kind=kind, glow=glow, mirror=mirror, order=order, s=s, rad=rad, a=a, seen=LOOK.get("seen", 1.) if not k else min(1., (self.last - born) / .12) if born and self.last else 1. if born else 0.)
+        return dict(i=i, k=k, x=x, z=z, y=y, turn=turn, scale=scale, light=light, roll=roll, alpha=alpha, kind=kind, glow=glow, mirror=mirror, order=order, s=s, rad=rad, seen=LOOK.get("seen", 1.) if not k else min(1., (self.last - born) / .12) if born and self.last else 1. if born else 0.)
     def shadow(self, q, order, much=.6): w, h = q["s"][0] + .22, q["s"][1] + .22; return self.item(None, "", q["x"], q["z"] - .001, q["y"] - .13 * q["scale"], q["turn"], q["scale"], 0., q["roll"], much * q["alpha"], 3, order=order, s=(w, h, 1, 1))
     def reach(self, n):
         if n != self.span: self.span = n; GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False)
@@ -993,13 +991,12 @@ class Covers(Gtk.Box):
                 x += one + (full + .06) * e
         return out, px, eye, 0., False
     def at_channels(self, w, h):
-        tw, th, gap = self.TW, self.TH, self.TG; pw, ph = 4 * tw + 3 * gap, 3 * th + 2 * gap; px = min(h / (ph + .24), w / (pw + .70)); out = []; c0 = self.cam; N = len(self.games); full = pw + .5
+        """Pages of six by two. Every cover in its own shape, as big as its place allows."""
+        tw, th, gap = self.TW, self.TH, self.TG; pw, ph = 6 * tw + 5 * gap, 2 * th + gap; px = min(h / (ph + .20), w / (pw + .50)); out = []; c0 = self.cam; N = len(self.games); full = max(pw + .5, w / px)
         for p in range(max(0, math.floor(c0 - 1)), min((max(N, 1) - 1) // 12, math.ceil(c0 + 1)) + 1):
-            for q in range(12):
-                i = p * 12 + q; r, c = divmod(q, 4); x = (p - c0) * full + (c - 1.5) * (tw + gap); y = (2 - r) * (th + gap); lit = 1 - .6 * min(1., abs(p - c0))
-                if i >= N: out.append(self.item(None, "", x, 0., y, s=(tw, th, 1, 1), light=.62 * lit, rad=.12, order=-5)); continue
-                k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); a = s[0] / s[1]; up = self.pop.get(i, 0.); sc = 1 + .055 * up
-                out.append(self.item(i, k, x, 0., y - th * (sc - 1) / 2, scale=sc, s=(tw, th, s[2], s[3]), light=lit * (.86 + .14 * up), kind=1, glow=up, rad=.12, order=up, a=a))
+            for q in range(min(12, N - p * 12)):
+                i = p * 12 + q; r, c = divmod(q, 6); x = (p - c0) * full + (c - 2.5) * (tw + gap); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); up = self.pop.get(i, 0.); sc = min(th / s[1], tw / s[0]) * (1 + .055 * up)
+                out.append(self.item(i, k, x, 0., (1 - r) * (th + gap) + (th - s[1] * sc) / 2, scale=sc, light=(1 - .6 * min(1., abs(p - c0))) * (.86 + .14 * up), glow=up, rad=.03, order=up))
         return out, px, ph / 2, 0., False
     def quad(self, q, view, size):
         """The four corners of a cover on screen: top left, top right, bottom right, bottom left."""
@@ -1105,13 +1102,12 @@ class Covers(Gtk.Box):
             if max(a[0] for a in P) < 0 or min(a[0] for a in P) > size[0] or abs(P[1][0] - P[0][0]) < 1: continue
             for m in ((1, 0) if q["mirror"] else (0,)):
                 Q = [P[3], P[2], (P[2][0], 2 * P[2][1] - P[1][1]), (P[3][0], 2 * P[3][1] - P[0][1])] if m else P; c.save(); c.move_to(*Q[0]); [c.line_to(*a) for a in Q[1:]]; c.close_path(); c.clip_preserve(); shade = .16 if m else q["light"] * q["alpha"]
-                if q["alpha"] > .9: c.set_source_rgb(*((v * min(1.5, q["light"]) * LOOK.get("wait", 1.7) for v in GL.BACK) if not p or q["kind"] == 1 else GL.BACK)); c.fill()
+                if q["alpha"] > .9: c.set_source_rgb(*((v * min(1.5, q["light"]) * LOOK.get("wait", 1.7) for v in GL.BACK) if not p else GL.BACK)); c.fill()
                 c.new_path()
                 if p:
                     if abs(q["roll"]) > 1e-3: (x0, y0), (x1, y1), (x3, y3) = P[0], P[1], P[3]
                     else: x0, x1 = P[0][0], P[1][0]; x3 = x0; y0 = y1 = min(P[0][1], P[1][1]); y3 = max(P[2][1], P[3][1])
                     if m: y0, y3 = 2 * y3 - y0, y3; y1 = y0
-                    if q["kind"] == 1: W_ = min(x1 - x0, (y3 - y0) * .9 * q["a"]); H_ = W_ / q["a"]; x0, x1, y0, y3 = (x0 + x1 - W_) / 2, (x0 + x1 + W_) / 2, (y0 + y3 - H_) / 2, (y0 + y3 + H_) / 2; x3, y1 = x0, y0
                     pw, ph = p.get_width() * cu, p.get_height() * cv; c.transform(cairo.Matrix((x1 - x0) / pw, (y1 - y0) / pw, (x3 - x0) / ph, (y3 - y0) / ph, x0, y0)); c.rectangle(0, 0, pw, ph); c.clip(); Gdk.cairo_set_source_pixbuf(c, p, -p.get_width() * (1 - cu) / 2, -p.get_height() * (1 - cv) / 2); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.paint_with_alpha(min(1, shade))
                 c.restore()
             if q["glow"] > .05: c.move_to(*P[0]); [c.line_to(*a) for a in P[1:]]; c.close_path(); c.set_source_rgba(*LOOK.get("hot", (.36, .72, 1)), q["glow"]); c.set_line_width(3); c.stroke()
