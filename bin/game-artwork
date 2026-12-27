@@ -155,22 +155,18 @@ def padded(cover, head):
     if y + high > h: return False
     a, b = (p.scale_simple(30, 14, GdkPixbuf.InterpType.BILINEAR) for p in (cover.new_subpixbuf(0, y, w, high), head)); n = [(p.get_pixels(), p.get_rowstride(), p.get_n_channels()) for p in (a, b)]
     return sum(abs(n[0][0][Y * n[0][1] + X * n[0][2] + c] - n[1][0][Y * n[1][1] + X * n[1][2] + c]) for Y in range(14) for X in range(30) for c in range(3)) / 1260 < 9
-def unpad(cover, head, wide):
-    """The wide picture at the top, fading into the game's own art, instead of blur."""
-    W, H = 600, 900; k = 1.05 * max(W / wide.get_width(), H / wide.get_height()); big = wide.scale_simple(round(wide.get_width() * k), round(wide.get_height() * k), GdkPixbuf.InterpType.BILINEAR)
-    out = big.new_subpixbuf((big.get_width() - W) // 2, (big.get_height() - H) // 2, W, H).copy(); high = round(W * head.get_height() / head.get_width()); top = head.scale_simple(W, high, GdkPixbuf.InterpType.BILINEAR); soft = 60
-    top.copy_area(0, 0, W, high - soft, out, 0, 0)
-    for n in range(soft): y = high - soft + n; top.composite(out, 0, y, W, 1, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, round(255 * (1 - n / soft)))
-    return out
+def unpad(cover, head):
+    """Only the wide picture, in its own shape."""
+    w = cover.get_width(); return cover.new_subpixbuf(0, round(cover.get_height() * .1467) + 1, w, round(w * head.get_height() / head.get_width()) - 2).copy()
 def tidy(say):
-    """Replace covers that are mostly blur. Only the launcher's copy changes."""
+    """Cut the blur off such covers. Only the launcher's copy changes."""
     done = []
     for e in entries():
-        own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg"); wide = L.hero(e)
-        if not e["id"].startswith("steam:") or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not wide or not os.path.exists(head): continue
+        own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg")
+        if not e["id"].startswith("steam:") or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not os.path.exists(head): continue
         try:
             c, h = (GdkPixbuf.Pixbuf.new_from_file(x) for x in (e["cover"], head))
-            if padded(c, h): say(f"Making a better cover for {e['name']}\u2026"); save(unpad(c, h, GdkPixbuf.Pixbuf.new_from_file(wide)), own); done.append(e["name"])
+            if padded(c, h): say(f"Cutting the blur off {e['name']}\u2026"); save(unpad(c, h), own); done.append(e["name"])
         except (GLib.Error, OSError) as x: print(e["name"], repr(x), file=sys.stderr)
     return done
 def widen(say, force, state, key_time):
