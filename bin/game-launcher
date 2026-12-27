@@ -1033,10 +1033,10 @@ class Thumb(Gtk.DrawingArea):
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
-    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.pulled = 0; self.watch = None; self.root = "/dev/input"
+    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.pulled = 0; self.pulling = None; self.watch = None; self.root = "/dev/input"; self.decks = {}; self.raw = "/dev/hidraw*"; self.last = ("", 0)
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
-        elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]
+        elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]; [self.leave(p) for p in list(self.decks)]
     def drop(self, path):
         fd, src, _ = self.open.pop(path); GLib.source_remove(src); os.close(fd); self.hold(None); self.pull(None)
     def is_pad(self, path):
@@ -1052,7 +1052,40 @@ class Pad:
             try: fcntl.ioctl(fd, 0x84006a34, b); fcntl.ioctl(fd, 0x80406a32, a); maps = struct.unpack("512H", b), a
             except OSError: maps = (0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13a, 0x13b), (0, 1, 2, 3, 4, 5, 16, 17)
             self.open[path] = (fd, GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.read, path), dict(maps=maps, axes={}))
+        for path in glob.glob(self.raw) if self.watch and (self.root == "/dev/input" or self.raw != "/dev/hidraw*") else []:
+            if path in self.decks or not self.is_deck(path): continue
+            try: fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError: continue
+            self.decks[path] = d = dict(fd=fd, was=None, full=(0, 0)); d["src"] = GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, lambda _fd, _c, path=path: self.listen(path))
         return False
+    # Outside a game, Steam turns a Steam Deck's (or its own controller's) buttons into keys and clicks: L1 is Ctrl, R1 Alt, L2 a right click and R2 a left click. So those four are read from the Deck itself, and the clicks they make are left out.
+    def is_deck(self, path):
+        try: return ":000028DE:00001205" in open(f"/sys/class/hidraw/{os.path.basename(path)}/device/uevent").read()
+        except OSError: return False
+    def leave(self, path): d = self.decks.pop(path); GLib.source_remove(d["src"]); os.close(d["fd"]); self.pull(None)
+    def listen(self, path):
+        d = self.decks.get(path)
+        while d:
+            try: b = os.read(d["fd"], 64)
+            except BlockingIOError: return True
+            except OSError: b = b""
+            if not b: self.decks.pop(path); os.close(d["fd"]); self.pull(None); return False      # unplugged
+            if len(b) < 48 or b[:3] != b"\x01\x00\x09": continue                       # something other than the state of its controls
+            new = dict(l1=b[8] >> 3 & 1, r1=b[8] >> 2 & 1, l2=int.from_bytes(b[44:46], "little") > 8000, r2=int.from_bytes(b[46:48], "little") > 8000); was = d["was"] or new; d["was"] = new
+            d["full"] = tuple(time.monotonic() if int.from_bytes(b[i:i + 2], "little") > 300 or b[8] >> k & 1 else t for i, k, t in ((44, 1, d["full"][0]), (46, 0, d["full"][1])))
+            for k, what in (("l1", "system-"), ("r1", "system+")):
+                if new[k] and not was[k]: self.once(what)
+            for k, what in (("l2", "letter-"), ("r2", "letter+")):
+                if new[k] and not was[k]: self.pull(what)
+                elif was[k] and not new[k]: self.pull(None)
+        return False
+    def clicked(self, button):
+        """Is this click a trigger of the Deck? Steam read the trigger before it made the click, so the news of it is already waiting here."""
+        [self.listen(p) or GLib.source_remove(d["src"]) for p, d in list(self.decks.items())]
+        return button in (1, 3) and any(time.monotonic() - d["full"][button == 1] < .25 for d in self.decks.values())
+    def once(self, what):
+        """A button that comes twice, from the Deck and from Steam's own controller, counts once."""
+        now = time.monotonic(); again = self.last[0] == what and now - self.last[1] < .12; again or self.act(what); self.last = (what, time.monotonic())      # from when it was done: that can take a moment
     def read(self, fd, cond, path):
         try: data = os.read(fd, 8 * 64)
         except BlockingIOError: return True
@@ -1062,7 +1095,7 @@ class Pad:
         return path in self.open
     def event(self, st, kind, n, v):
         buttons, axes = st["maps"]
-        if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and self.act(a)
+        if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and (self.once if a.startswith("system") else self.act)(a)
         elif kind & 0x7f == 2 and n < len(axes):
             code = axes[n]; old = st["axes"].get(code, 0); st["axes"][code] = v; first = kind & 0x80
             left, right = (10, 9) if 9 in axes and 10 in axes else (2, 5)       # over Bluetooth, Xbox controllers have their triggers there, and the right stick on 2 and 5
@@ -1075,7 +1108,8 @@ class Pad:
             self.hold(None if max(abs(x), abs(y)) < far else ("right" if x > 0 else "left") if abs(x) >= abs(y) else "down" if y > 0 else "up")
     def pull(self, what):
         """A trigger that is held goes on through the letters, slowly enough to stop at the right one."""
-        self.pulled and GLib.source_remove(self.pulled); self.pulled = 0
+        if what and what == self.pulling: return
+        self.pulling = what; self.pulled and GLib.source_remove(self.pulled); self.pulled = 0
         def again(): self.pulled = GLib.timeout_add(170, again); self.act(what); return False
         if what: self.act(what); self.pulled = GLib.timeout_add(450, again)
     def hold(self, way):
@@ -1120,7 +1154,8 @@ class Launcher(Gtk.Application):
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
-        w = self.win; w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w = self.win; t = self.triggers = Gtk.GestureMultiPress(widget=w, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE); t.connect("pressed", lambda t, *_: self.pad.clicked(t.get_current_button()) and t.set_state(Gtk.EventSequenceState.CLAIMED))      # before anything in the window sees the click
+        w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
