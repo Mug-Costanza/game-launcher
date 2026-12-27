@@ -84,7 +84,10 @@ def nice(name):
     n = re.sub(r"^(.*?), (The|A|An)\b(?= - |$)", r"\2 \1", n); return n.replace("THE LEGEND OF ZELDA", "The Legend of Zelda").replace(" - ", ": ", 1)
 def own_file(id): return f"{DATA}/covers/{re.sub(r'[^A-Za-z0-9.-]+', '_', id)}.png"      # pictures chosen in Game Artwork
 def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
-    mine = own_file(id); cover = mine if os.path.exists(mine) else cover; return dict(id=id, name=name, group=group, cmd=cmd, cover=cover, icon=icon, played=played, **more)
+    mine = own_file(id); cover = mine if os.path.exists(mine) else cover
+    try: more["stamp"] = os.stat(cover).st_mtime_ns if cover else 0           # another picture in the same place is a change too
+    except OSError: more["stamp"] = 0
+    return dict(id=id, name=name, group=group, cmd=cmd, cover=cover, icon=icon, played=played, **more)
 
 def steam_games():
     seen = set()
@@ -395,6 +398,7 @@ class Cover(Gtk.DrawingArea):
     def hover(self, _w, _e, on): self.over = on; self.queue_draw()
     def press(self, _w, e):
         if e.button == 1 and e.x > W - 34 and e.y < 34: self.star(self); return True
+        if e.button == 3: self.art(self.g); return True
         return False
     def load(self):
         for f, size in ((self.g["cover"], None), (self.g["icon"], 76)):
@@ -782,6 +786,7 @@ class Covers(Gtk.Box):
         return None
     def click(self, _w, e):
         self.holder.grab_focus()
+        if e.type == Gdk.EventType.BUTTON_PRESS and e.button == 3 and not self.spin and self.at(e.x, e.y) is not None: self.art(self.games[self.at(e.x, e.y)])
         if e.type != Gdk.EventType.BUTTON_PRESS or e.button != 1: return True
         if self.spin: self.head(self.target()); return True
         i = self.at(e.x, e.y); now = e.time / 1000
@@ -790,7 +795,7 @@ class Covers(Gtk.Box):
         else: self.side_click = now; self.goto(i)
         return True
     # --- pictures: "s:" small ones, "b:" the backs of boxes, the rest full size
-    def name(self, g): return g["cover"] or "tile:" + g["id"]
+    def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
     def need(self, more=0):
         """The pictures for what is near, most wanted first."""
         N, t, m = len(self.games), self.target(), self.mode; by = lambda a, b, o=t: sorted(range(max(0, a), min(N, b)), key=lambda i: abs(i - o)); key = lambda way, ids: [(way + self.name(self.games[i]), self.games[i]) for i in ids]
@@ -929,11 +934,11 @@ class Pad:
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
-        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press)
+        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press)
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -963,14 +968,14 @@ class Launcher(Gtk.Application):
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
-        w = self.win; w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); w.connect("notify::is-active", lambda *_: self.pad.on(w.is_active())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w = self.win; w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(placeholder_text="Press / to search your games"); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
-        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
+        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False, tooltip_text="Choose covers yourself (c, or right-click a game)"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
         self.dice = b = Gtk.Button(can_focus=False, tooltip_text="Random game (r)"); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False, tooltip_text="Change the view (v)"); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         for n, (k, name) in enumerate(VIEWS):
@@ -978,10 +983,11 @@ class Launcher(Gtk.Application):
         grid.show_all(); self.menu.connect("map", lambda *_: GLib.idle_add(lambda: self.picks[self.view].grab_focus() and False))
         self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); v.pack_start(self.tabs, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
+        Cover.art = Covers.art = lambda _w, g: self.artwork(g)
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head = Gtk.Box(spacing=4, margin_start=58, margin_end=20); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(lists, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 11); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
@@ -1004,6 +1010,13 @@ class Launcher(Gtk.Application):
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
         threading.Thread(target=work, daemon=True).start()
+    def artwork(self, g=None):
+        """Open the Game Artwork window, at once for the game given. What is chosen there shows here when this window is in front again."""
+        try: p = subprocess.Popen([HOME + "/.local/bin/game-artwork", *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        except OSError as e: self.say(f"Game Artwork couldn't open: {e.strerror}.", 5); return
+        self.arting = True; self.say(f"Opening the covers for {g['name']}…" if g and g["group"] != "Emulators" else "Opening Game Artwork…", 3)
+        def work(): p.wait(); GLib.idle_add(lambda: self.win and self.refresh() and False)
+        threading.Thread(target=work, daemon=True).start()
     def find_art(self):
         """The button: look for every missing or blurry cover now, also those that were looked for lately, and say what came of it."""
         self.finder.set_sensitive(False); self.say("Looking for artwork…")
@@ -1018,7 +1031,7 @@ class Launcher(Gtk.Application):
             if r is None: self.say("Looking for artwork didn't work. Try again later.", 7); return
             t = [f"New artwork for {some(r['added'])}."] if r["added"] else []
             if r["offline"]: t.append("Not every site could be reached, so try again later.")
-            elif r["without"]: t.append(f"Nothing found for {some(r['without'])}. You can pick a picture yourself in Game Artwork.")
+            elif r["without"]: t.append(f"Nothing found for {some(r['without'])}. You can pick a picture yourself with Covers.")
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
         threading.Thread(target=work, daemon=True).start()
@@ -1347,6 +1360,7 @@ class Launcher(Gtk.Application):
         elif k in ("n", "N"): self.match(n if k == "n" else -n)
         elif k == "slash": self.search.grab_focus()
         elif k == "m": self.favorite()
+        elif k == "c": held or self.artwork(self.here())
         elif k == "r": self.random()
         elif k == "v": self.menu.popup()
         elif k in ("t", "T"): held or self.next_theme(n if k == "t" else -n)
