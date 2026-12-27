@@ -3,7 +3,7 @@
 One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other stores, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11).
 
 - **Eleven views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium. `v`, Ctrl+1 to 9, or `gi` and `gs` for the last two. Cover Flow, Carousel, Wheel, Wall, Infinite Wall and Stadium go around: after the last game comes the first again. `z`, the Tilt button, or the right stick pushed sideways shows the Infinite Wall from the side; that is remembered.
-- **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, play time and saves.
+- **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, system, play time and saves. Every row has its system's logo, and so do the headings in Grid.
 - **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
 - **Accent color**: below the themes in the view menu: eight colors, the theme's own, or any other with Custom. It replaces only the highlight color, stays when you change the theme, and is made lighter or darker where it would be hard to read.
 - **Cover size**: five sizes for Grid, in the view menu, or with Ctrl + and Ctrl -, Ctrl 0 for the usual one, or Ctrl and the mouse wheel.

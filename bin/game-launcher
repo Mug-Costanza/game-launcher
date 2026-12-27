@@ -1414,10 +1414,10 @@ class Page(Gtk.Box):
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
-        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK)
-        if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4]); self.sheet = key, sheet
+        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"))
+        if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
         c.set_source_surface(self.sheet[1]); c.paint()
-    def compose(self, c, W_, H_):
+    def compose(self, c, W_, H_, scale=1):
         p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
         back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
         for at, a in ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
@@ -1425,8 +1425,10 @@ class Page(Gtk.Box):
         if not q: return
         x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
-        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
-        c.move_to(left, max(8, mid - t.get_pixel_size()[1] - 22)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t)
+        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1); size = 26 if W_ > 1000 else 20; mark = logo(self.g["group"], size * scale)
+        c.move_to(left, max(8, mid - t.get_pixel_size()[1] - size - 34)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t); c.set_source_rgb(*LOOK.get("logo", (.87, .88, .9)))      # and the system below it: its logo, or its name
+        if mark: c.translate(left, mid - 22 - size / 2 - mark.get_height() / scale / 2); c.scale(1 / scale, 1 / scale); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), 0, 0)
+        else: t.set_font_description(Pango.FontDescription("Sans Bold " + str(size // 2 + 1))); t.set_height(-1); t.set_text(self.g["group"], -1); c.move_to(left, mid - 22 - size); PangoCairo.show_layout(c, t)
 
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
@@ -2308,7 +2310,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         def again(w):                                                        # logos already on show get the theme's color
             if hasattr(w, "shown"): show_logo(w, *w.shown)
             elif isinstance(w, Gtk.Container): [again(x) for x in w.get_children()]
-        [again(w) for w in (self.tabs, self.rows, c.facts)]; c.again(); self.win.queue_draw(); self.tint(); self.lit(); keep and self.save()
+        [again(w) for w in (self.tabs, self.rows, c.facts, *(q[0] for q in self.parts.values()))]; c.again(); self.win.queue_draw(); self.tint(); self.lit(); keep and self.save()
     def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.say("Theme: " + THEMES[self.theme][0], 1.5)
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
@@ -2489,7 +2491,9 @@ class Launcher(Gtk.Application, Extras, Keys):
             r = self.lines.get(g["id"]); key = (self.detail(g), g["id"] in self.fav)
             if r and r.g == g and r.key == key: r.g = r.thumb.g = g; r.rank = n; r.show(); continue
             r and r.destroy(); r = self.lines[g["id"]] = Gtk.ListBoxRow(no_show_all=True); r.g = g; r.key = key; r.rank = n; b = Gtk.Box(spacing=12); r.add(b); r.thumb = Thumb(g); b.pack_start(r.thumb, False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
-            for t, kind in ((g["name"], ""), (self.detail(g), "note")): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); two.add(l)
+            line = Gtk.Box(spacing=8); i = Gtk.Image(); i.get_style_context().add_class("logo"); note = self.detail(g); marked = show_logo(i, g["group"], 13); marked and line.add(i); note = note.removeprefix(g["group"]).removeprefix("  \u00b7  ").removeprefix(" \u00b7 ") if marked else note      # the system's logo in place of its name
+            for t, kind, to in ((g["name"], "", two), (note, "note", line)): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); to.add(l)
+            two.add(line)
             s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); b.show_all(); r.show(); self.rows.add(r)
         keep = {g["id"] for g in hits}; [r.hide() for i, r in self.lines.items() if i not in keep]; self.rows.invalidate_sort(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
     def star_row(self, r):
@@ -2521,7 +2525,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         for title in names if self.view == "grid" else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
-                l = Gtk.Label(label=title, xalign=0, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); l.get_style_context().add_class("head"); self.body.pack_start(l, False, False, 0)
+                l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_visible(show_logo(i, title, 18)); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=True); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
                 f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_focus_vadjustment(self.scroll.get_vadjustment()); f.set_sort_func(lambda a, b: a.rank - b.rank)
                 f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
