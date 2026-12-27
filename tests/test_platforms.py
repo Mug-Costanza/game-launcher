@@ -129,9 +129,10 @@ class Platforms(unittest.TestCase):
                 if n: return 1167
                 b.raw = struct.pack("<IHBBhhhh", 1, now["b"], now["lt"], 0, now["x"], now["y"], 0, 0); return 0
         pad.lib = Lib(); now["b"] = 0x1000; pad.poll(); self.assertEqual(seen, [])                      # held since before
-        now["b"] = 0; pad.poll(); now["b"] = 0x1000; pad.poll(); pad.poll(); self.assertEqual(seen, ["play"]); now.update(b=0, lt=200); pad.poll(); pad.poll(); self.assertEqual(seen, ["play", "letter-"])
-        now.update(lt=0, b=0x100); pad.poll(); now["b"] = 0x200; pad.poll(); self.assertEqual(seen[2:], ["system-", "system+"]); del seen[2:]; now["b"] = 0
+        now["b"] = 0; pad.poll(); now["b"] = 0x1000; pad.poll(); pad.poll(); self.assertEqual(seen, ["play"]); now.update(b=0, lt=200); pad.poll(); pad.poll(); self.assertEqual(seen, ["play", "letter-"]); self.assertTrue(pad.pulled)
+        now.update(lt=0, b=0x100); pad.poll(); self.assertFalse(pad.pulled); now["b"] = 0x200; pad.poll(); self.assertEqual(seen[2:], ["system-", "system+"]); del seen[2:]; now["b"] = 0
         now.update(lt=0, y=30000); pad.poll(); pad.poll(); self.assertEqual(seen[2:], ["up"]); now["y"] = 0; pad.poll(); self.assertIsNone(pad.held); now["b"] = 8; pad.poll(); self.assertEqual(seen[-1], "right"); now["b"] = 0; pad.poll()
+        now["lt"] = 200; pad.poll(); self.assertTrue(pad.pulled); pad.lib = type("Gone", (), {"XInputGetState": lambda *_: 1167})(); pad.poll(); self.assertFalse(pad.pulled)      # unplugged with the trigger held
     def test_time_and_sync(self):
         """Time played is added up, and Syncthing is found where each system keeps it and asked only on this computer."""
         for p, conf, docs in (("linux", "/.local/state/syncthing", None), ("darwin", "/Library/Application Support/Syncthing", self.home + "/Library/Application Support/Dolphin/GC"), ("win32", "/L/Syncthing", "C:\\Users\\me\\Documents\\Dolphin Emulator\\GC")):

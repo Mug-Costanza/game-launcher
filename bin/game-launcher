@@ -669,7 +669,7 @@ def own_games():
                 s = o["system"]; title, emulator, app = SYSTEMS[s][:3]; n = os.path.basename(f); c = f"{COVERS}/{s}/{n}.png"
                 yield game(i, name, title, rom_command(s, [f]), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
             elif how in ("windows", "program") and f: yield game(i, name, "PC", windows_command(k, [f, *more], o.get("with") or "auto") if how == "windows" else [f, *more], file=f, at=os.path.dirname(f))
-        except (OSError, ValueError, KeyError, TypeError) as e: print("own game", k, repr(e), file=sys.stderr)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e: print("own game", k, repr(e), file=sys.stderr)
 
 def scan():
     out = []; FOUND.clear()
@@ -1179,7 +1179,7 @@ class Covers(Gtk.Box):
         px = h / 3.95; U = w / 2 / px; cell = .72; out = []; R = 13.; low = (3 - min(3, max(1, len(self.games)))) * .53; self.reach(max(3, int(2 * U * .90 / cell))); n = self.span // 2 + 3; c0 = self.cam
         for i in range(max(0, (int(c0) - n) * 3), min(len(self.games), (int(c0) + n + 2) * 3)):
             c, r = divmod(i, 3); f = (c - c0) * cell / R; p = self.pop.get(i, 0.); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); fitted = min(1, .667 / s[0]); sc = fitted + (1.12 - fitted) * p
-            q = self.item(i, k, R * math.sin(f), R * (1 - math.cos(f)) + .20 * p, (2 - r) * 1.06 - low + (1 - s[1] * sc) / 2 - (.0 if r < 2 else (1 - s[1] * fitted) / 2 * (1 - p)), turn=-f * (1 - .4 * p), scale=sc, light=.70 + .30 * p, glow=p, mirror=r == 2 and p < .02 and not low, order=p * 10 - abs(c - c0) * .01, rad=.03)
+            q = self.item(i, k, R * math.sin(f), R * (1 - math.cos(f)) + .20 * p, (2 - r) * 1.06 - low + ((1 - s[1] * sc) / 2 if r < 2 else 0.), turn=-f * (1 - .4 * p), scale=sc, light=.70 + .30 * p, glow=p, mirror=r == 2, order=p * 10 - abs(c - c0) * .01, rad=.03)
             if p > .02: out.append(self.shadow(q, q["order"] - .001, .8 * p))
             out.append(q)
         return out, px, 1.56, .06, True
@@ -1325,12 +1325,12 @@ class Thumb(Gtk.DrawingArea):
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
-    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = 0; self.watch = None; self.root = "/dev/input"
+    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.pulled = 0; self.watch = None; self.root = "/dev/input"
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
         elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]
     def drop(self, path):
-        fd, src, _ = self.open.pop(path); GLib.source_remove(src); os.close(fd); self.hold(None)
+        fd, src, _ = self.open.pop(path); GLib.source_remove(src); os.close(fd); self.hold(None); self.pull(None)
     def is_pad(self, path):
         """Mice and keyboards can show up as joysticks too: a controller has an A button."""
         try: bits = int("".join(w.zfill(16) for w in open(f"/sys/class/input/{os.path.basename(path)}/device/capabilities/key").read().split()), 16); return bool(bits >> 0x130 & 1)
@@ -1349,7 +1349,7 @@ class Pad:
         try: data = os.read(fd, 8 * 64)
         except BlockingIOError: return True
         except OSError: data = b""
-        if not data: self.open.pop(path, None); os.close(fd); self.hold(None); return False      # unplugged
+        if not data: self.open.pop(path, None); os.close(fd); self.hold(None); self.pull(None); return False      # unplugged
         for _, v, kind, n in struct.iter_unpack("<IhBB", data[:len(data) // 8 * 8]): self.event(self.open[path][2], kind, n, v)
         return path in self.open
     def event(self, st, kind, n, v):
@@ -1357,10 +1357,19 @@ class Pad:
         if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and self.act(a)
         elif kind & 0x7f == 2 and n < len(axes):
             code = axes[n]; old = st["axes"].get(code, 0); st["axes"][code] = v; first = kind & 0x80
-            if code in (2, 5): not first and v > 8000 >= old and self.act("letter-" if code == 2 else "letter+"); return
+            left, right = (10, 9) if 9 in axes and 10 in axes else (2, 5)       # over Bluetooth, Xbox controllers have their triggers there, and the right stick on 2 and 5
+            if code in (left, right):
+                if not first and v > 8000 >= old: self.pull("letter-" if code == left else "letter+")
+                elif v <= 8000 < old: self.pull(None)
+                return
             if code not in (0, 1, 16, 17) or first: return
             x, y = (max((st["axes"].get(c, 0) for c in cs), key=abs) for cs in ((0, 16), (1, 17))); far = 11000 if self.held else 18000
             self.hold(None if max(abs(x), abs(y)) < far else ("right" if x > 0 else "left") if abs(x) >= abs(y) else "down" if y > 0 else "up")
+    def pull(self, what):
+        """A trigger that is held goes on through the letters, slowly enough to stop at the right one."""
+        self.pulled and GLib.source_remove(self.pulled); self.pulled = 0
+        def again(): self.pulled = GLib.timeout_add(170, again); self.act(what); return False
+        if what: self.act(what); self.pulled = GLib.timeout_add(450, again)
     def hold(self, way):
         """A held direction repeats, after a pause, like a key."""
         if way == self.held: return
@@ -1378,17 +1387,17 @@ class XPad(Pad):
             except (OSError, AttributeError): pass
     def on(self, front):
         if front and self.lib and not self.clock: self.rest = 0; self.down = {n: None for n in self.down}; self.clock = GLib.timeout_add(16, self.poll)
-        elif not front and self.clock: GLib.source_remove(self.clock); self.clock = 0; self.hold(None)
+        elif not front and self.clock: GLib.source_remove(self.clock); self.clock = 0; self.hold(None); self.pull(None)
     def poll(self):
         full = time.monotonic() >= self.rest                                 # asking for a controller that isn't there is slow: every two seconds
         if full: self.rest = time.monotonic() + 2
         ways = []
         for n in range(4) if full else list(self.down):
             b = ctypes.create_string_buffer(16)
-            if self.lib.XInputGetState(n, b): self.down.pop(n, None); continue
+            if self.lib.XInputGetState(n, b): (o := self.down.pop(n, None)) and any(o[1:]) and self.pull(None); continue
             _, keys, lt, rt, x, y, _, _ = struct.unpack("<IHBBhhhh", b.raw); now = (keys, lt > 100, rt > 100); old = self.down.get(n) or now; self.down[n] = now      # what is held as the window comes up doesn't count
             for mask, what in self.MASKS.items(): keys & mask and not old[0] & mask and self.act(what)
-            for i, what in ((1, "letter-"), (2, "letter+")): now[i] and not old[i] and self.act(what)
+            for i, what in ((1, "letter-"), (2, "letter+")): now[i] != old[i] and self.pull(what if now[i] else None)
             x = 32767 * (bool(keys & 8) - bool(keys & 4)) or x; y = 32767 * (bool(keys & 1) - bool(keys & 2)) or y; far = 11000 if self.held else 18000
             if max(abs(x), abs(y)) >= far: ways.append(("right" if x > 0 else "left") if abs(x) >= abs(y) else "up" if y > 0 else "down")
         self.hold(ways[0] if ways else None); return True
@@ -1397,8 +1406,8 @@ class NoPad(Pad):
     def on(self, front): pass
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)" if DROPS else "add a game"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
-if SYS == "mac": GUIDE = GUIDE[:-3]
+    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)" if DROPS else "add a game"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
+if SYS == "mac": GUIDE = GUIDE[:next(i for i, x in enumerate(GUIDE) if x[0] == "Controller")]
 def day_clock():
     """Mac and Windows: whether the system shows the time as 24 hours."""
     if SYS == "win": return registry(r"Control Panel\International", "iTime") == "1"
