@@ -1128,8 +1128,8 @@ class Page(Gtk.Box):
         for w in (over, self.low): w.show_all()
         self.show()
     def spots(self, W_, H_):
-        """Where things go: the cover's room (left, top, width, height), the text's left side and the top of the buttons, which are in the middle."""
-        high = max(60, min(H_ - 56, 760, W_ * .34 * 1.5)); wide = high / 1.5; left = max(56 + wide, W_ / 2 - 250); return left - wide - 28, (H_ - high) / 2, wide, high, left, H_ / 2      # 250: Play in the middle of the window, not of the page
+        """Where things go: the cover's room (left, top, width, height), the text's left side and the top of the buttons, halfway down."""
+        high = max(60, min(H_ - 56, 760, W_ * .34 * 1.5)); wide = high / 1.5; return max(28, min(W_ - wide - 28, 700)), (H_ - high) / 2, wide, high, 28, H_ / 2      # the buttons right beside the list: a short way for the mouse
     def lay(self, over, w, box):
         need = w.get_preferred_size()[1]; W_, H_ = over.get_allocated_width(), over.get_allocated_height(); *_, x, y = self.spots(W_, H_); box.x, box.y, box.width, box.height = int(min(x, max(0, W_ - need.width - 12))), int(y), need.width, need.height; return True
     def show_game(self, g):
@@ -1174,7 +1174,7 @@ class Page(Gtk.Box):
         if not q: return
         x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
-        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, W_ - left - 32) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
+        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
         c.move_to(left, max(8, mid - t.get_pixel_size()[1] - 22)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t)
 
 class Pad:
