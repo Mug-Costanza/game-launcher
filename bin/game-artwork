@@ -1,0 +1,276 @@
+#!/usr/bin/python3 -I
+"""Game Artwork: finds missing covers for All Games (game-launcher) and for Steam, and lets you swap any picture.
+"game-artwork" opens the window; "game-artwork --auto" fills in what is missing without a window (game-artwork.timer and All Games run that).
+Pictures come from the libretro box art collection (ROMs) and Steam's store (PC games); no account needed. With a free SteamGridDB key
+(the Key button) it also finds the rest. Automatic runs fill gaps and swap a small, blurry cover for a larger one of the same game; a picture you
+chose yourself and Steam's own library are left alone, and the old cover is kept in the "replaced" folder."""
+import fcntl, glob, importlib.machinery, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+sys.dont_write_bytecode = True
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, GLib
+HOME = os.path.expanduser("~")
+_l = importlib.machinery.SourceFileLoader("game_launcher", HOME + "/.local/bin/game-launcher"); L = importlib.util.module_from_spec(importlib.util.spec_from_loader("game_launcher", _l)); _l.exec_module(L)
+DATA = os.environ.get("ARTWORK_DATA", HOME + "/.local/share/game-artwork"); STATE = DATA + "/state.json"; KEY = HOME + "/.config/game-artwork/steamgriddb-key"
+SHARP = 500                                                                # a cover whose longer side has fewer pixels looks blurry in the big views
+RETRY = 7 * 86400                                                          # look again for a game that wasn't found after a week
+REPOS = {"gc": "Nintendo - GameCube", "wii": "Nintendo - Wii", "wiiu": "Nintendo - Wii U", "n64": "Nintendo - Nintendo 64", "n3ds": "Nintendo - Nintendo 3DS", "ps2": "Sony - PlayStation 2", "xbox360": "Microsoft - Xbox 360"}
+PARTS = {"p": "cover", "": "wide picture", "_hero": "banner", "_logo": "logo"}      # Steam's four pictures for a game that was added by hand
+
+class Offline(Exception): pass
+def fetch(url, limit=12 << 20, **headers):
+    """The bytes at an address, None if there is nothing there, Offline if the site can't be reached."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-artwork/1.0", **headers}), timeout=20) as r: return r.read(limit)
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404, 410): return None
+        raise Offline(f"{urllib.parse.urlsplit(url).netloc} answered {e.code}")
+    except (OSError, ValueError) as e: raise Offline(str(e))
+def write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True); f, t = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(f, "wb") as o: o.write(data)
+    os.chmod(t, 0o644); os.replace(t, path)
+def load_state():
+    try: return json.load(open(STATE))
+    except (OSError, ValueError): return {}
+def picture(data):
+    try: l = GdkPixbuf.PixbufLoader(); l.write(data); l.close(); return l.get_pixbuf()
+    except GLib.Error: return None
+def key(title):
+    """Titles compared without case, accents, punctuation, "the" or trademark signs. Numbers must match."""
+    t = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().casefold().replace("&", " and "); return " ".join(w for w in re.findall(r"[a-z0-9]+", t.replace("'", "")) if w != "the")
+
+# --- what there is, and what is missing
+def grid_dir(): return next(iter(glob.glob(L.STEAM + "/userdata/*/config")), None)
+def shortcuts():
+    for f in glob.glob(L.STEAM + "/userdata/*/config/shortcuts.vdf"):
+        try: b = open(f, "rb").read()
+        except OSError: continue
+        for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0", b, re.S | re.I): yield struct.unpack("<I", m[1])[0], re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), os.path.dirname(f) + "/grid"
+def entries():
+    """Every game once: {id, name, system, cover, grid (folder and number in Steam) and missing (parts)}."""
+    out = {}
+    for g in L.scan():
+        if g["group"] == "Emulators": continue
+        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], grid=None, missing=set() if g["cover"] else {"p"})
+        if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
+    byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
+    for i, name, d in shortcuts():
+        k = byart.get(i, f"shortcut:{i}"); e = out.setdefault(k, dict(id=k, name=name, group="Added to Steam", system=None, file=None, cover=L.art(i), grid=None, missing=set()))
+        e["grid"] = (d, i); e["missing"] = {p for p in PARTS if not glob.glob(f"{glob.escape(d)}/{i}{p}.*")}
+    return sorted(out.values(), key=lambda e: (not e["missing"], e["name"].casefold()))
+
+# --- where pictures come from; each gives [{source, title, p, "", _hero, _logo}] with addresses
+def libretro(e):
+    if e["system"] not in REPOS: return []
+    repo = REPOS[e["system"]]; f = f"{DATA}/index-{e['system']}.json"
+    if not os.path.exists(f) or time.time() - os.path.getmtime(f) > 30 * 86400:
+        api = "https://api.github.com/repos/libretro-thumbnails/" + repo.replace(" ", "_") + "/git/trees/"; root = json.loads(fetch(api + "master") or "{}")
+        sha = next((t["sha"] for t in root.get("tree", []) if t["path"] == "Named_Boxarts"), None); names = [t["path"][:-4] for t in json.loads(fetch(api + sha, 40 << 20) or "{}").get("tree", []) if t["path"].endswith(".png")] if sha else []
+        if names: write(f, json.dumps(names).encode())
+    try: names = json.load(open(f))
+    except (OSError, ValueError): return []
+    want = key(e["name"]); mine = re.sub(r"[&*/:`<>?\\|\"]", "_", re.sub(r"\.(\w{2,4})$", "", e["file"] or ""))
+    rank = lambda n: (n != mine, bool(re.search(r"\((Beta|Demo|Proto|Sample|Kiosk)", n)), next((k for k, r in enumerate(("USA", "World", "Europe", "Japan")) if r in n), 9), len(n))
+    return [{"source": "Box art", "title": n, "p": "https://thumbnails.libretro.com/" + urllib.parse.quote(f"{repo}/Named_Boxarts/{n}.png")} for n in sorted((n for n in names if n == mine or key(L.nice(n + ".iso")) == want), key=rank)[:6]]
+def steam_store(e):
+    cdn = lambda i, t: {"source": "Steam", "title": t, "p": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_600x900_2x.jpg", "": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/header.jpg",
+                        "_hero": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_hero.jpg", "_logo": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/logo.png"}
+    if e["id"].startswith("steam:"):                                         # newer games keep their covers at an address only Steam's shop service knows
+        i = e["id"][6:]; ask = {"ids": [{"appid": int(i)}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}; out = [cdn(i, e["name"])]
+        x = (json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or [{}])[0].get("assets") or {}
+        c = x.get("library_capsule_2x") or x.get("library_capsule"); at = x.get("asset_url_format", "")
+        if c and "${FILENAME}" in at: out.insert(0, {"source": "Steam", "title": e["name"], "p": "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", c)})
+        return out
+    r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": e["name"], "l": "english", "cc": "US"})) or "{}")
+    return [cdn(int(x["id"]), x["name"]) for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) == key(e["name"])][:2]
+def steamgriddb(e):
+    try: k = open(KEY).read().strip()
+    except OSError: return []
+    if not k: return []
+    ask = lambda path: json.loads(fetch("https://www.steamgriddb.com/api/v2/" + path, Authorization="Bearer " + k) or "{}").get("data") or []
+    hit = next((x for x in ask("search/autocomplete/" + urllib.parse.quote(e["name"], safe="")) if key(x["name"]) == key(e["name"])), None)
+    if not hit: return []
+    first = lambda path: next((x["url"] for x in ask(path)), None); i = hit["id"]; rest = {"": first(f"grids/game/{i}?dimensions=460x215,920x430"), "_hero": first(f"heroes/game/{i}"), "_logo": first(f"logos/game/{i}")}
+    return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
+def find(e):
+    """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
+    out, broken = [], None
+    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb)):
+        try: out += source(e)
+        except Offline as x: broken = x
+        except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
+    if broken and not out: raise broken
+    return out
+
+def get_picture(url):
+    """The picture's bytes. The box art server sometimes lacks a new one that the project's GitHub copy has; there a file can also just name another."""
+    d = fetch(url); top = "https://thumbnails.libretro.com/"
+    if d or not url.startswith(top): return d
+    repo, _, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + "/master/Named_Boxarts/"
+    for _ in range(2):
+        d = fetch(raw + name)
+        if not d or len(d) > 300: return d
+        name = urllib.parse.quote(os.path.basename(d.decode("utf-8", "replace").strip()))
+    return None
+
+# --- putting pictures in place
+def spread(pic, w, h):
+    """A wide picture made from a cover: the cover in the middle, itself blurred behind."""
+    k = max(w / pic.get_width(), h / pic.get_height()); tiny = pic.scale_simple(max(1, int(pic.get_width() * k / 60)), max(1, int(pic.get_height() * k / 60)), GdkPixbuf.InterpType.BILINEAR)
+    big = tiny.scale_simple(max(w, int(pic.get_width() * k)), max(h, int(pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR); out = big.new_subpixbuf((big.get_width() - w) // 2, (big.get_height() - h) // 2, w, h).copy(); out.saturate_and_pixelate(out, .7, False)
+    s = h * .86 / pic.get_height(); a, b = int(pic.get_width() * s), int(pic.get_height() * s); pic.composite(out, (w - a) // 2, (h - b) // 2, a, b, (w - a) / 2, (h - b) / 2, s, s, GdkPixbuf.InterpType.BILINEAR, 255); return out
+def save(pic, path, fit=None):
+    if fit and (pic.get_width() > fit[0] or pic.get_height() > fit[1]): k = min(fit[0] / pic.get_width(), fit[1] / pic.get_height()); pic = pic.scale_simple(max(1, round(pic.get_width() * k)), max(1, round(pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+    write(path, pic.save_to_bufferv("png", [], [])[1])
+def keep_old(path):
+    if os.path.exists(path): os.makedirs(DATA + "/replaced", exist_ok=True); shutil.copy2(path, f"{DATA}/replaced/{int(time.time())}-{os.path.basename(path)}")
+def put(e, match, replace=False):
+    """Fill the missing parts from one match (or swap the cover). True if anything was added."""
+    parts = ({"p"} | e["missing"]) if replace else set(e["missing"]); done = set(); got = {}
+    def get(p):
+        if p not in got: d = match.get("data") if p == "p" and match.get("data") else match.get(p) and get_picture(match[p]); got[p] = picture(d) if d else None
+        return got[p]
+    cover = get("p")
+    if "p" in parts and cover and cover.get_width() >= 100:
+        if replace or not e["system"] and not e["grid"]: old = L.own_file(e["id"]); keep_old(old); save(cover, old, (600, 900)); done.add("p")
+        elif e["system"]: save(cover, f"{L.COVERS}/{e['system']}/{e['file']}.png", (600, 900)); done.add("p")
+        if e["grid"]:
+            d, i = e["grid"]
+            for f in glob.glob(f"{glob.escape(d)}/{i}p.*"): keep_old(f); os.remove(f)
+            save(cover, f"{d}/{i}p.png", (600, 900)); done.add("p")
+    if e["grid"]:
+        d, i = e["grid"]
+        for p, size in (("", (920, 430)), ("_hero", (1920, 620)), ("_logo", None)):
+            if p not in e["missing"]: continue
+            pic = get(p)
+            if not pic and size and (cover or e["cover"]): pic = spread(cover or GdkPixbuf.Pixbuf.new_from_file(e["cover"]), *size)
+            if pic: save(pic, f"{d}/{i}{p}.png"); done.add(p)
+    return bool(done)
+def size(path):
+    i = path and GdkPixbuf.Pixbuf.get_file_info(path); return i[1:] if i and i[0] else (0, 0)
+def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"]) and 0 < max(size(e["cover"])) < SHARP
+def sharpen(e):
+    """Swap a small cover for a clearly larger one of the same game. Only the launcher's copy changes."""
+    w, h = size(e["cover"])
+    for m in find(e)[:3]:
+        d = m.get("p") and get_picture(m["p"]); pic = d and picture(d)
+        if pic and max(pic.get_width(), pic.get_height()) >= 1.3 * max(w, h):
+            to = f"{L.COVERS}/{e['system']}/{e['file']}.png" if e["system"] else L.own_file(e["id"]); keep_old(to); save(pic, to, (600, 900)); return True
+    return False
+def auto(say=lambda text: None, force=False):
+    """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached)."""
+    os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError: return [], [], None
+    state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0
+    for e in entries():
+        if not e["missing"]: continue
+        if not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time: left.append(e["name"]); continue
+        say(f"Looking for {e['name']}\u2026")
+        try: ok = any(put(e, m) for m in find(e)[:3])                       # stops at the first one that works
+        except Offline as x: broken = x; left.append(e["name"]); continue
+        except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
+        if ok: added.append(e["name"]); tried.pop(e["id"], None)
+        else: left.append(e["name"])
+        if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
+    soft = state.setdefault("small", {})
+    for e in entries():
+        if broken: break
+        if not small(e) or not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time: continue
+        say(f"Looking for a sharper {e['name']}\u2026")
+        try: ok = sharpen(e)
+        except Offline as x: broken = x; break
+        except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
+        if ok: added.append(e["name"]); soft.pop(e["id"], None)
+        else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
+    write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
+
+CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; } button:hover { background: #33373e; }
+.name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; }"""
+def window():
+    gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk, Pango
+    W, H = 120, 180
+    def scaled(p): k = min(W / p.get_width(), H / p.get_height()); return p.scale_simple(max(1, int(p.get_width() * k)), max(1, int(p.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+    def tile(name, note=""):
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4); i = Gtk.Image(); i.set_size_request(W, H); b.add(i)
+        for t, c in ((name, "name"), (note, "note")):
+            if t: l = Gtk.Label(label=t, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=t); l.get_style_context().add_class(c); b.add(l)
+        return b, i
+    def flow(cb): f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8, row_spacing=8, column_spacing=6); f.connect("child-activated", lambda _f, c: cb(c.v)); return f
+    def add(f, box, v): c = Gtk.FlowBoxChild(); c.v = v; c.add(box); f.add(c)
+    class App(Gtk.Application):
+        def __init__(self): super().__init__(application_id="local.lights.GameArtwork"); self.win = None; self.busy = False
+        def do_activate(self):
+            if self.win: self.win.present(); return
+            css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+            w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); w.set_icon_from_file(HOME + "/.local/share/icons/game-artwork.svg")
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=12); self.status = Gtk.Label(xalign=0, wrap=True); top.pack_start(self.status, True, True, 0)
+            for name, cb in (("Find missing now", self.run_auto), ("Key", self.ask_key)): b = Gtk.Button(label=name); b.connect("clicked", cb); top.pack_start(b, False, False, 0)
+            v.pack_start(top, False, False, 0); s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); s.add(self.body); v.pack_start(s, True, True, 0); w.add(v); w.show_all(); self.show("Click a game to change its picture.")
+        def show(self, text):
+            self.status.set_text(text)
+            def work(): e = entries(); GLib.idle_add(self.fill, e)
+            threading.Thread(target=work, daemon=True).start()
+        def fill(self, items):
+            [c.destroy() for c in self.body.get_children()]; todo = []
+            for title, part in (("Something missing", [e for e in items if e["missing"]]), ("Complete", [e for e in items if not e["missing"]])):
+                if not part: continue
+                l = Gtk.Label(label=f"{title} ({len(part)})", xalign=0, margin_start=14, margin_top=6); l.get_style_context().add_class("head"); self.body.add(l); f = flow(self.choose); self.body.add(f)
+                for e in part: b, i = tile(e["name"], "no " + ", ".join(PARTS[p] for p in PARTS if p in e["missing"]) if e["missing"] else e["group"]); add(f, b, e); e["cover"] and todo.append((i, e["cover"]))
+            self.body.show_all()
+            def some():                                                      # a few at a time, so the window opens at once
+                for i, c in todo[:6]:
+                    try: i.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(c, W, H, True))
+                    except GLib.Error: pass
+                del todo[:6]; return bool(todo)
+            GLib.idle_add(some)
+        def run_auto(self, *_):
+            if self.busy: return
+            self.busy = True
+            def work():
+                got = auto(lambda t: GLib.idle_add(self.status.set_text, t), True); GLib.idle_add(done, *got)
+            def done(added, left, broken):
+                self.busy = False; self.show((f"Added pictures for {', '.join(added)}. " if added else "Nothing new found. ") + (f"Still incomplete: {', '.join(left)}. " if left else "") + ("Some sites couldn't be reached." if broken else "" if os.path.exists(KEY) or not left else "A free SteamGridDB key (the Key button) finds more."))
+            threading.Thread(target=work, daemon=True).start()
+        def choose(self, e):
+            d = Gtk.Dialog(title=e["name"], transient_for=self.win, modal=True); d.set_default_size(620, 460); box = d.get_content_area(); note = Gtk.Label(label="Looking for pictures\u2026", margin=12, wrap=True); box.add(note); s = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER); box.add(s); self.dialog = d
+            def use(m):
+                try: ok = put(e, m, True)
+                except (Offline, OSError, GLib.Error) as x: ok = False; print(repr(x), file=sys.stderr)
+                if ok: d.destroy(); self.show(f"New picture for {e['name']}." + (" Steam shows it after a restart." if e["grid"] else ""))
+                else: note.set_text("That picture couldn't be used. Try another one.")
+            f = flow(use); s.add(f)
+            def own(*_):
+                c = Gtk.FileChooserNative(title="Choose a picture", transient_for=d, action=Gtk.FileChooserAction.OPEN); t = Gtk.FileFilter(); t.add_pixbuf_formats(); c.set_filter(t)
+                if c.run() == Gtk.ResponseType.ACCEPT: use({"data": open(c.get_filename(), "rb").read()})
+            b = Gtk.Button(label="Use my own picture\u2026", halign=Gtk.Align.CENTER, margin=10); b.connect("clicked", own); box.add(b); d.show_all()
+            def work():
+                n = 0
+                try:
+                    for m in find(e)[:12]:
+                        m["data"] = get_picture(m["p"]); p = m["data"] and picture(m["data"])
+                        if p: n += 1; GLib.idle_add(place, m, scaled(p))
+                    text = "Click the one you want." if n else "No picture found for this title. You can use your own."
+                except Offline: text = "The artwork sites can't be reached right now."
+                GLib.idle_add(lambda: self.dialog is d and d.get_visible() and note.set_text(text) and False)
+            def place(m, p):
+                if d.get_visible(): b, i = tile(m["title"], m["source"]); i.set_from_pixbuf(p); add(f, b, m); f.show_all()
+            threading.Thread(target=work, daemon=True).start()
+        def ask_key(self, *_):
+            d = Gtk.Dialog(title="SteamGridDB key", transient_for=self.win, modal=True); box = d.get_content_area(); box.set_spacing(8); box.set_property("margin", 14)
+            l = Gtk.Label(wrap=True, max_width_chars=52, xalign=0); l.set_markup('SteamGridDB has artwork for almost everything. Sign in at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com</a>, copy your free API key and paste it here. It stays on this PC. Leave it empty to stop using it.'); box.add(l)
+            t = Gtk.Entry(visibility=False, activates_default=True); box.add(t); d.add_button("Cancel", 0); d.add_button("Save", 1); d.set_default_response(1); d.show_all()
+            if d.run() == 1:
+                k = t.get_text().strip()
+                if k: write(KEY, k.encode()); os.chmod(KEY, 0o600)
+                elif os.path.exists(KEY): os.remove(KEY)
+                self.status.set_text("Key saved. Press \u201cFind missing now\u201d." if k else "Key removed.")
+            d.destroy()
+    return App()
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--auto"]:
+        added, left, broken = auto(); print("added:", added, "| still incomplete:", left, "| unreachable:", broken)
+        if added and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", HOME + "/.local/share/icons/game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
+    else: window().run([])

@@ -1,0 +1,6 @@
+[Unit]
+Description=Find missing covers for All Games and Steam
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/game-artwork --auto
+Nice=10

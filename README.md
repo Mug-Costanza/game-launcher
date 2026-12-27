@@ -1,0 +1,32 @@
+# All Games
+
+One window with every game on a Linux PC: Steam, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11).
+
+- **Nine views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack. `v` or Ctrl+1 to 9.
+- **Fifteen themes**: Default, Black, Light, Amber, Deep Blue, Terminal, Synthwave, Crimson, Forest, Violet, Frost, Copper, Paper, Pocket, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
+- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse and an Xbox controller work too. The controller can't enter the search box.
+- It closes while you play and comes back, in the same place, when the game closes.
+- **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture.
+
+## Install
+
+```sh
+./install.sh
+```
+
+It needs `python3-gi`, `python3-gi-cairo` and `gir1.2-gtk-3.0`, and says so if they are missing. `--no-timer` leaves out the regular look for missing covers. Running it again updates the programs; the version before goes to `~/.local/share/game-launcher/before-update`.
+
+## Where it looks for games
+
+Steam in `~/.steam/steam`, ROMs in `~/Games/ROMs` and `/mnt/games/ROMs`. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
+
+## Files
+
+| | |
+|---|---|
+| `bin/game-launcher` | All Games |
+| `bin/game-artwork` | Game Artwork |
+| `logos/` | Console logos; where they come from is in `logos/SOURCES.txt` |
+| `systemd/` | The timer that looks for missing covers |
+
+A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need.
