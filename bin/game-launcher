@@ -812,20 +812,20 @@ def kids(box): return [c for c in box.get_children() if c.get_visible()]      # 
 def letters(games):
     """The letter each game is filed under, for jumping through the alphabet."""
     out = [re.sub(r"^(the|a|an) ", "", g["name"].casefold())[:1] for g in games]; return ["#" if not c.isalpha() else c for c in out]
-def jump(marks, i, n):
-    """From place i, n groups of equal marks on (or back, first to the start of its own group)."""
+def jump(marks, i, n, ring=False):
+    """From place i, n groups of equal marks on (or back, first to the start of its own group). ring: past the last group comes the first."""
     for _ in range(min(abs(n), len(marks))):
-        if n > 0: j = next((j for j in range(i + 1, len(marks)) if marks[j] != marks[i]), None); i = i if j is None else j
+        if n > 0: j = next((j for j in range(i + 1, len(marks)) if marks[j] != marks[i]), None); i = j if j is not None else 0 if ring else i
         else:
-            s = lambda i: next((j + 1 for j in range(i - 1, -1, -1) if marks[j] != marks[i]), 0); i = s(i) if s(i) < i else s(i - 1) if i else 0
+            s = lambda i: next((j + 1 for j in range(i - 1, -1, -1) if marks[j] != marks[i]), 0); i = s(i) if s(i) < i else s(i - 1) if i else s(len(marks) - 1) if ring else 0
     return i
 
 class Covers(Gtk.Box):
     """The views with moving covers. Drawn with OpenGL, or simpler with cairo where that isn't possible; nothing runs while everything stands still.
     One-line views (flow, carousel, wheel, stack) are drawn from "pos", which follows "aim". The others (wall, shelf, channels) stand still and are seen from "cam", while the chosen cover rises ("pop")."""
-    LINE = ("flow", "carousel", "wheel", "stack"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
+    LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.part = (0, 0); self.side_click = -9
+        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
         self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
@@ -869,23 +869,53 @@ class Covers(Gtk.Box):
         on = bool(g and self.is_fav(g)); self.star.set_visible(bool(g) and not self.spin); self.star.set_label("\u2605" if on else "\u2606")
         c = self.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
         self.arrows[0].set_visible(self.mode == "channels" and t >= 12); self.arrows[1].set_visible(self.mode == "channels" and t // 12 < (n - 1) // 12)
+    # --- the views that go round: past the last game comes the first. There, places count on over the ends (N is the first game again, -1 the last one),
+    #     and after every step everything is moved back by whole laps, which looks the same.
+    def ring(self):
+        """How many places one lap has: games, or columns of the wall. 0 where there are ends, also with too few games: then none could be beside itself."""
+        N = len(self.games); n = (N + 2) // 3 if self.mode == "wall" else N
+        return n if self.mode in self.LOOPS and n > (self.span if self.mode == "wall" else 2) else 0
+    def spot(self, i): N = len(self.games); return i // N * ((N + 2) // 3) + i % N // 3 if self.mode == "wall" else i      # its column in the wall, also laps away
+    def seat(self, c, r): N = len(self.games); C = (N + 2) // 3; return c // C * N + min(c % C * 3 + r, N - 1)      # the other way: the last column may be short
+    def close(self, i):
+        """Where game i is nearest: here, or laps on or back."""
+        n = self.ring(); return i + len(self.games) * math.floor((self.spot(round(self.aim)) - self.spot(i)) / n + .5) if n else i
+    def past(self, x, n, last):
+        """n places on from x. Where nothing goes round, a step past the end still chooses the other end, but a longer one stops there."""
+        lap = self.ring()
+        if lap: return x + int(math.fmod(n, lap))
+        return (0 if n > 0 else last) if self.mode in self.LOOPS and n and x == (last if n > 0 else 0) else max(0, min(x + n, last))
+    def unwind(self):
+        n = self.ring(); N = len(self.games); laps = round(self.aim) // N if n else 0
+        if laps: self.aim -= laps * N; self.base -= laps * N; self.pos -= laps * N; self.cam -= laps * n if self.mode == "wall" else 0
+    def lap(self):
+        """One-line views: between which places every game is seen just once, as far as possible to both sides. (An even number has one more on the right.)"""
+        n = self.ring(); a = self.pos - n / 2 + (.5 if n % 2 == 0 else 0); return a, a + n
+    def near(self, before, after):
+        a, b = math.floor(self.pos) - before, math.floor(self.pos) + after; lo, hi = self.lap() if self.ring() else (-1, len(self.games)); return range(max(a, math.floor(lo) + 1), min(b, math.ceil(hi) - 1) + 1)
+    def fade(self, i):
+        """With few games the farthest one changes sides in sight: it fades out here and in there."""
+        if not self.ring(): return 1.
+        a, b = self.lap(); return max(0., min(1., 2 * (i - a), 2 * (b - i)))
     # --- moving
     def nav(self, way, n=1, wrap=False):
         """Move n places: left, right, up, down, half, page (negative n goes back), first, last, start and end (of the row). wrap: arrows go on to the next row."""
-        N, i, m = len(self.games), self.target(), self.mode
+        N, i, m = len(self.games), self.target(), self.mode; lane = None
         if not N: return
         if way in ("half", "page"):
             if m == "shelf": way, n = "down", n * (2 if way == "page" else 1)
-            else: way, n = "right", n * {"channels": (3, 6), "wall": (max(1, self.span // 2), max(2, self.span - 1))}.get(m, (5, 10))[way == "page"]
+            else: way, n = "right", n * {"channels": (3, 6), "wall": (max(1, self.span // 2), max(2, self.span - 1))}.get(m, (5, 10))[way == "page"]; lap = self.ring(); n = max(1 - lap, min(n, lap - 1)) if lap else n
+        if way == "up" and m in ("flow", "carousel"): n = min(n, i)             # up leads out of these into the header: only left and right go round there
         if way in ("left", "up"): way, n = {"left": "right", "up": "down"}[way], -n
         if way == "first": j = 0
         elif way == "last": j = N - 1
-        elif m in self.LINE: j = {"start": 0, "end": N - 1}.get(way, i + n)
+        elif m in self.LINE: j = {"start": 0, "end": N - 1}.get(way); j = self.past(i, n, N - 1) if j is None else j
         elif m == "wall":
             c, r = divmod(i, 3); last = (N - 1) // 3
             if way == "down": j = min(c * 3 + max(0, min(r + n, 2)), N - 1)
-            else: c2 = 0 if way == "start" else last if way == "end" else max(0, min(c + n, last)); j = c2 * 3 + r; j = j if j < N else N - 1 if way == "right" and c2 > c else (c2 - 1) * 3 + r
-            j = i if j < 0 else j
+            elif way == "right":
+                r = self.lane if self.lane is not None else r; c2 = self.past(c, n, last); j = self.seat(c2, r); lane = r if j % N % 3 != r else None      # a short last column has no such row: remember it for the next step
+            else: j = 0 + r if way == "start" else last * 3 + r; j = j if j < N else (last - 1) * 3 + r; j = i if j < 0 else j
         elif m == "channels":
             p, q = divmod(i, 12); r, c = divmod(q, 6); C = p * 6 + c; last = (N - 1) // 12
             if way == "down": r = max(0, min(r + n, 1)); r = next((x for x in range(r, -1, -1) if p * 12 + x * 6 + c < N), 0); j = p * 12 + r * 6 + c
@@ -896,13 +926,14 @@ class Covers(Gtk.Box):
             r = i // self.cols; row = (r * self.cols, min(N, (r + 1) * self.cols) - 1)
             if way == "down": to = max(0, min(r + n, (N - 1) // self.cols)); j = min(N - 1, to * self.cols + i % self.cols)
             else: j = {"start": row[0], "end": row[1]}.get(way, i + n if wrap else max(row[0], min(i + n, row[1])))
-        self.goto(max(0, min(j, N - 1)))
+        self.roll(j) if self.ring() and way in ("right", "down") else self.goto(max(0, min(j, N - 1))); self.lane = lane
     def top(self): i = self.target(); return self.mode in self.LINE and (self.mode != "wheel" or i == 0) or self.mode == "wall" and i % 3 == 0 or self.mode == "channels" and i % 12 < 6 or self.mode == "shelf" and i < self.cols
-    def goto(self, i): self.base = i; self.head(i)
+    def goto(self, i): self.roll(self.close(i))                              # the shorter way
+    def roll(self, i): self.lane = None; self.base = i; self.head(i)
     def step(self, n):
-        if self.games: self.goto(max(0, min(self.target() + n, len(self.games) - 1)))
+        if self.games: lap = self.ring(); self.roll(self.past(self.target(), max(1 - lap, min(n, lap - 1)) if lap else n, len(self.games) - 1))
     def head(self, aim):
-        before = self.target(); was = self.spin; self.spin = None; self.aim = max(0., min(float(aim), len(self.games) - 1.))
+        before = self.target(); was = self.spin; self.spin = None; self.aim = float(aim) if self.ring() else max(0., min(float(aim), len(self.games) - 1.)); self.unwind()
         if self.mode not in self.LINE: self.pos = self.aim
         elif abs(self.aim - self.pos) > 12: self.pos = self.aim - math.copysign(12, self.aim - self.pos)      # a long way: skip the middle
         if self.target() != before or was: self.pop.setdefault(self.target(), 0.); self.caption(); self.wish()
@@ -913,14 +944,14 @@ class Covers(Gtk.Box):
         old = self.pos if self.mode in self.LINE else self.cam; self.base = i; self.aim = float(i); self.pop = {}
         if self.mode in self.LINE: self.pos = float(i); end, far, top = float(i), 16, len(self.games) - 1
         else: self.pos = float(i); end = self.cam_aim(); far, top = {"wall": 9, "shelf": 2, "channels": 3}[self.mode], self.cam_aim(len(self.games) - 1)
-        low = 0 if self.mode in self.LINE else self.cam_aim(0); side = -1 if old <= end else 1; begin = end + side * far
-        if not low <= begin <= top: other = end - side * far; begin = other if low <= other <= top else low if end - low > top - end else top
+        low = 0 if self.mode in self.LINE else self.cam_aim(0); n = self.ring(); old -= n * math.floor((old - end) / n + .5) if n else 0; side = -1 if old <= end else 1; begin = end + side * far
+        if not self.ring() and not low <= begin <= top: other = end - side * far; begin = other if low <= other <= top else low if end - low > top - end else top
         self.spin = (0, begin, end); self.pos, self.cam = (begin, 0.) if self.mode in self.LINE else (self.pos, begin); self.caption(); self.wish(); self.go()
     def slide(self, d):
         """Wheels: a normal click is one cover (or column, or page); wheels with finer steps add up."""
         if not self.games: return
         now = time.monotonic(); d += self.part[0] if now - self.part[1] < 1 and not (self.rest and self.mode in self.LINE) else 0
-        if self.mode not in self.LINE:
+        if self.mode not in self.LINE or self.mode in self.LOOPS and not self.ring():
             n = int(d + math.copysign(1e-6, d)); self.part = (d - n, now)
             if n: self.nav("right", n * (6 if self.mode == "channels" else 1), True)
             return
@@ -928,7 +959,7 @@ class Covers(Gtk.Box):
         def settle():
             self.rest = 0; m = self.aim - self.base; i = self.target(); self.part = (m if abs(m) <= .3 else 0, time.monotonic())     # slow small steps add up
             if i == self.base and abs(m) > .3: i += 1 if m > 0 else -1
-            self.base = max(0, min(i, len(self.games) - 1)); self.head(self.base); return False
+            self.base = i if self.ring() else max(0, min(i, len(self.games) - 1)); self.head(self.base); return False
         self.rest = GLib.timeout_add(180, settle)
     def wheel(self, _w, e):
         if e.direction == Gdk.ScrollDirection.SMOOTH: _, x, y = e.get_scroll_deltas(); d = x if abs(x) > abs(y) else y
@@ -963,7 +994,7 @@ class Covers(Gtk.Box):
     def cam_aim(self, i=None):
         """Where the still views are looked at from: a column, a shelf or a page."""
         i = self.target() if i is None else i; N = len(self.games)
-        if self.mode == "wall": last = max(0, (N - 1) // 3); edge = (self.span - 1) / 2; return last / 2 if last + 1 <= self.span else edge + max(0, min(math.floor(i // 3 - edge + .5), last + 1 - self.span))      # only whole columns
+        if self.mode == "wall": last = max(0, (N - 1) // 3); edge = (self.span - 1) / 2; return last / 2 if last + 1 <= self.span else edge + math.floor(self.spot(i) - edge + .5) if self.ring() else edge + max(0, min(math.floor(i // 3 - edge + .5), last + 1 - self.span))      # only whole columns
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
         return float(i // 12)
     # --- what to draw
@@ -977,18 +1008,17 @@ class Covers(Gtk.Box):
         """Everything to draw, farthest first, and how it maps to the window: scale, eye height and where the floor is."""
         w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); out.sort(key=lambda q: q["order"]); vy = 2 * px / h; floor = cy - eye * vy
         return out, (2 * px / w, vy, eye, floor), (floor + 1) / 2 if line else -9, (w, h, px)
-    def near(self, before, after): return range(max(0, int(self.pos) - before), min(len(self.games), int(self.pos) + after + 1))
     def at_flow(self, w, h):
         px = min(h * .70, w * .62); out = []; self.reach(max(9, min(24, int(w / px / .38) + 1)))
         for i in self.near(self.span, self.span + 1):
             d = i - self.pos; a = min(abs(d), 1.); s = a * a * (3 - 2 * a); side = math.copysign(1, d); e = max(0, abs(d) - 1)
-            out.append(self.item(i, self.name(self.games[i]), side * (s * .60 + e * .235), -s * .62 - e * .02, turn=-side * s * 1.13, light=1 - .22 * s - min(.5, .05 * e), mirror=True, order=-abs(d)))
+            i, a = i % len(self.games), self.fade(i); out.append(self.item(i, self.name(self.games[i]), side * (s * .60 + e * .235), -s * .62 - e * .02, turn=-side * s * 1.13, light=1 - .22 * s - min(.5, .05 * e), alpha=a, mirror=True, order=-abs(d)))
         return out, px, .5, -1 + 2 * (h - px) * .72 / h + px / h, True
     def at_carousel(self, w, h):
         px = min(h * .80, w * .75); out = []; self.reach(max(9, min(24, int(w / px / .86) + 1)))
         for i in self.near(self.span, self.span + 1):
-            k = self.name(self.games[i]); wide = self.shape.get(k, (2 / 3,))[0]; d = i - self.pos; a = min(abs(d), 1.); s = a * a * (3 - 2 * a); e = max(0, abs(d) - 1)
-            out.append(self.item(i, k, math.copysign(1, d) * (s * .70 + e * .43), scale=1 - (1 - min(.58, .4 / wide)) * s, light=1 - .45 * s - min(.4, .1 * e), order=-abs(d)))
+            d = i - self.pos; f = self.fade(i); i %= len(self.games); k = self.name(self.games[i]); wide = self.shape.get(k, (2 / 3,))[0]; a = min(abs(d), 1.); s = a * a * (3 - 2 * a); e = max(0, abs(d) - 1)
+            out.append(self.item(i, k, math.copysign(1, d) * (s * .70 + e * .43), scale=1 - (1 - min(.58, .4 / wide)) * s, light=1 - .45 * s - min(.4, .1 * e), alpha=f, order=-abs(d)))
         return out, px, .5, 0., False
     def at_stack(self, w, h):
         px = min(h * .72, w * .42); out = []; self.reach(7)
@@ -1001,11 +1031,11 @@ class Covers(Gtk.Box):
     def at_wheel(self, w, h):
         px = min(h * .70, w * .37); U = w / 2 / px; bx = max(-U + .62, -1.6); out = []; R, step = 1.75, .226; hub = min(U + R - .52, 3.0); self.reach(8)
         for i in self.near(1, 2):                                            # the big one, turning over to the next
-            d = i - self.pos
+            d = i - self.pos; i %= len(self.games)
             if abs(d) < .62: q = self.item(i, self.name(self.games[i]), bx, turn=.16 + d * 1.6, light=1 - .5 * abs(d), alpha=max(0., min(1., 2.6 - 4.2 * abs(d))), mirror=True, order=50 - abs(d)); out.append(q)
         for i in self.near(8, 9):
-            d = i - self.pos; f = d * step; near = max(0., 1 - abs(d)); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); sc = (.325 + .07 * near) * min(1, .8 / s[0])
-            if abs(f) < 1.5: out.append(self.item(i, k, hub - (R + .07 * near) * math.cos(f), .02, .5 - R * math.sin(f) - s[1] * sc / 2, scale=sc, roll=f, light=1 - .32 * min(1, abs(d)) - .05 * abs(d), glow=near, order=-abs(d), rad=.03))
+            d = i - self.pos; a = self.fade(i); i %= len(self.games); f = d * step; near = max(0., 1 - abs(d)); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); sc = (.325 + .07 * near) * min(1, .8 / s[0])
+            if abs(f) < 1.5: out.append(self.item(i, k, hub - (R + .07 * near) * math.cos(f), .02, .5 - R * math.sin(f) - s[1] * sc / 2, scale=sc, roll=f, light=1 - .32 * min(1, abs(d)) - .05 * abs(d), alpha=a, glow=near, order=-abs(d), rad=.03))
         left, right = int((bx + .55 + U) * px), int((U - (hub - R - .28)) * px)
         if (left, right) != self.margins: self.margins = (left, right); GLib.idle_add(lambda: (self.beside.set_margin_start(max(0, left)), self.beside.set_margin_end(max(0, right)), self.title.queue_resize()) and False)
         return out, px, .5, .06, True
@@ -1031,8 +1061,10 @@ class Covers(Gtk.Box):
         if n != self.span: self.span = n; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False)
         if (len(self.games) + 2) // 3 < n: cell = min(cell, .72)
         n = self.span // 2 + 3; c0 = self.cam
-        for i in range(max(0, (int(c0) - n) * 3), min(len(self.games), (int(c0) + n + 2) * 3)):
-            c, r = divmod(i, 3); f = (c - c0) * cell / R; p = self.pop.get(i, 0.); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); fitted = min(1, .667 / s[0]); sc = fitted + (1.12 - fitted) * p
+        lap = self.ring(); lo, hi = (max(math.floor(c0) - n, math.floor(c0 - lap / 2) + 1), min(math.floor(c0) + n + 1, math.ceil(c0 + lap / 2) - 1)) if lap else (max(0, int(c0) - n), int(c0) + n + 1)      # no column twice
+        for c, r, i in ((c, r, (c % lap if lap else c) * 3 + r) for c in range(lo, hi + 1) for r in range(3)):
+            if i >= len(self.games): continue
+            f = (c - c0) * cell / R; p = self.pop.get(i, 0.); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); fitted = min(1, .667 / s[0]); sc = fitted + (1.12 - fitted) * p
             q = self.item(i, k, R * math.sin(f), R * (1 - math.cos(f)) + .20 * p, (2 - r) * 1.06 - low + ((1 - s[1] * sc) / 2 if r < 2 else 0.), turn=-f * (1 - .4 * p), scale=sc, light=.70 + .30 * p, glow=p, mirror=r == 2, order=p * 10 - abs(c - c0) * .01, rad=.03)
             if p > .02:                                                  # the raised one is bigger: keep all of it in the window
                 t = abs(q["turn"]); m = 1 / (1 - (q["z"] + s[0] * sc / 2 * math.sin(t)) / 2.6); q["x"] -= math.copysign(p * max(0., abs(q["x"]) + s[0] * sc / 2 * math.cos(t) - (U - .04) / m), q["x"]); q["y"] -= p * max(0., q["y"] + s[1] * sc - 1.56 - (1 - .06 - .02) * 1.975 / m)
@@ -1094,14 +1126,14 @@ class Covers(Gtk.Box):
     def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
     def need(self, more=0, far=True):
         """The pictures for what is near, most wanted first. far: also what isn't on screen yet, for wall and channels."""
-        N, t, m = len(self.games), self.target(), self.mode; by = lambda a, b, o=t: sorted(range(max(0, a), min(N, b)), key=lambda i: abs(i - o)); key = lambda way, ids: [(way + self.name(self.games[i]), self.games[i]) for i in ids]
+        N, t, m = len(self.games), self.target(), self.mode; ring = self.ring(); by = lambda a, b, o=t: [i % N for i in sorted(range(a, b) if ring else range(max(0, a), min(N, b)), key=lambda i: abs(i - o))]; key = lambda way, ids: [(way + self.name(self.games[i]), self.games[i]) for i in ids]
         if m in self.LINE:
-            lo, hi = (min(t, int(self.pos)), max(t, int(self.pos))) if self.spin else (t, t); n = self.span + more
+            lo, hi = (min(t, math.floor(self.pos)), max(t, math.floor(self.pos))) if self.spin else (t, t); n = self.span + more
             if m == "stack": return key("", by(lo - 4 - more, hi + 8 + more))
             if m == "wheel": return key("", by(t - 1 - more // 3, t + 2 + more // 3)) + key("s:", by(lo - n, hi + n + 1))
             return key("", by(lo - n, hi + n + 1))
         a = self.cam_aim(); lo, hi = (min(a, self.cam), max(a, self.cam)) if self.spin else (a, a)
-        if m == "wall": n = self.span // 2 + (14 if far else 1) + more; return key("s:", by((int(lo) - n) * 3, (int(hi) + n + 1) * 3))
+        if m == "wall": n = self.span // 2 + (14 if far else 1) + more; a, b = math.floor(lo) - n, math.floor(hi) + n + 1; return key("s:", by(self.seat(a, 0), self.seat(b, 0)) if ring else by(a * 3, b * 3))
         if m == "channels": n = (8 if far else 0) + more // 5; return key("s:", by((int(lo) - n) * 12, (int(hi) + n + 1) * 12, t // 12 * 12 + 5.5))
         n = 2 + more // 5; a, b = (int(lo) - n, int(hi) + n + 1) if far else (math.ceil(lo - 1.7), math.floor(hi + 1.7) + 1)      # far: also the shelves above and below those on screen
         return key("", by(t - 1 - more // 2, t + 2 + more // 2)) + key("b:", by(a * self.cols, b * self.cols))
@@ -2196,7 +2228,7 @@ class Launcher(Gtk.Application, Extras, Keys):
             size = [len(kids(f)) for f in self.boxes]; first = [sum(size[:j]) for j in range(len(size))]
             tag = [j if k <= 20 else (j, c) for j, k in enumerate(size) for c in self.marks(games[first[j]:first[j] + k])]
             self.number(self.landed(games, jump(tag, i, n))); return
-        if games: self.number(self.landed(games, jump(self.marks(games), i, n)))
+        if games: self.number(self.landed(games, jump(self.marks(games), i, n, self.view in Covers.LOOPS)))
     def match(self, n):
         k = len(self.hits)
         if not self.shown.strip(): self.say("Nothing searched yet" + (f": press {self.of('search')} first" if self.of("search") else ""), 2)
