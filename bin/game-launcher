@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""All Games: one window with every game on this PC - Steam, Minecraft, Roblox, Project 06 and the emulator games.
+"""All Games: one window with every game on this PC - Steam, Epic, GOG and other stores (through Heroic and Lutris), Minecraft, Roblox, Project 06 and the emulator games.
 The list is read fresh each time it opens, so new Steam games and newly copied ROMs appear by themselves.
 Nine views, remembered: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack (the button at the top right, v, Ctrl+1 to 9, or Ctrl+Tab for the next).
 Twenty-five themes, remembered: at the bottom of the same menu, or t for the next. Customize there makes themes of your own.
@@ -22,7 +22,12 @@ def come_back(kind, ident, place, game=""):
     def on():
         for d in filter(str.isdigit, os.listdir("/proc")):
             try:
-                if kind == "steam":                                           # Steam starts its games itself, each under a process that names it
+                if kind == "folder":                                          # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
+                    a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
+                    if d == me or "--come-back" in a: continue
+                    if ident + "/" in a: return True
+                    if (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh"): return True
+                elif kind == "steam":                                           # Steam starts its games itself, each under a process that names it
                     a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
                     if b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(",")): return True
                 else:                                                         # anything else: whatever is left of what was started here
@@ -31,7 +36,7 @@ def come_back(kind, ident, place, game=""):
             except (OSError, ValueError): pass
         return False
     mine = lambda: open(turn).read() == me                                    # a game started later takes over
-    end = time.monotonic() + (3600 if kind == "steam" else 0)                 # Steam may update the game first
+    end = time.monotonic() + {"steam": 3600, "folder": 900}.get(kind, 0)       # the store may update the game first
     while not on():
         if time.monotonic() >= end or not mine(): return
         time.sleep(2)
@@ -44,7 +49,7 @@ def come_back(kind, ident, place, game=""):
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
-import cairo, collections, fcntl, random, urllib.parse, urllib.request
+import cairo, collections, datetime, fcntl, hashlib, random, sqlite3, urllib.parse, urllib.request
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
@@ -104,6 +109,52 @@ def steam_shortcuts():
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0.*?(?:\x02LastPlayTime\0(.{4})|\x08\x08)", b, re.S | re.I):
             i = struct.unpack("<I", m[1])[0]
             if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", ["steam", f"steam://rungameid/{i << 32 | 0x02000000}"], art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0)
+STORES = {"legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
+          "itchio": "itch.io", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
+def starter(program, app):
+    """How to run a program: from the system, or as a flatpak; None if it isn't here."""
+    p = next((d + "/" + program for d in (HOME + "/.local/bin", "/usr/local/bin", "/usr/bin", "/usr/games") if os.access(d + "/" + program, os.X_OK)), None)
+    return [p] if p else ["flatpak", "run", app] if installed(app) else None
+def table(path, *keys):
+    """What a JSON file holds under these names, or nothing."""
+    try:
+        d = json.load(open(path))
+        for k in keys: d = d[k]
+        return d if isinstance(d, (list, dict)) else []
+    except (OSError, ValueError, KeyError, TypeError): return []
+def heroic_games():
+    """Installed games in Heroic: Epic, GOG, Amazon and others. Its own files are read, no store is asked."""
+    app = "com.heroicgameslauncher.hgl"; run = starter("heroic", app); seen = set()
+    for top in (HOME + "/.config/heroic", f"{HOME}/.var/app/{app}/config/heroic") if run else ():
+        there = {}                                                             # what is installed, by runner and name: the folder
+        d = table(top + "/legendaryConfig/legendary/installed.json"); there["legendary"] = {k: v.get("install_path") or "" for k, v in d.items() if isinstance(v, dict) and not v.get("is_dlc")} if isinstance(d, dict) else {}
+        there["gog"] = {str(v["appName"]): v.get("install_path") or "" for v in table(top + "/gog_store/installed.json", "installed") if isinstance(v, dict) and v.get("appName") and not v.get("is_dlc")}
+        there["nile"] = {str(v["id"]): v.get("path") or "" for v in table(top + "/nile_config/nile/installed.json") if isinstance(v, dict) and v.get("id")}
+        times = table(top + "/store/timestamp.json"); times = times if isinstance(times, dict) else {}
+        for path, key in [(p, k) for p in sorted(glob.glob(glob.escape(top) + "/store_cache/*_library.json")) + [top + "/sideload_apps/library.json"] for k in ("library", "games")]:
+            for g in table(path, key):
+                if not isinstance(g, dict) or not g.get("app_name") or not g.get("title"): continue
+                i, r = str(g["app_name"]), str(g.get("runner")); inst = g.get("install") if isinstance(g.get("install"), dict) else {}
+                if r == "steam" or inst.get("is_dlc") or i.startswith("gog-redist") or (i not in there[r] if r in there else not g.get("is_installed")) or (r, i) in seen: continue
+                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/"); t = times.get(i); t = t if isinstance(t, dict) else {}
+                try: last = int(datetime.datetime.fromisoformat(str(t.get("lastPlayed"))).timestamp())
+                except (ValueError, OverflowError): last = 0
+                art = next((u for u in (g.get("art_square"), g.get("art_cover")) if isinstance(u, str) and u), ""); kept = f"{top}/images-cache/{hashlib.sha256(art.encode()).hexdigest()}"; c = art[7:] if art.startswith("file://") else art if art.startswith("/") else kept
+                yield game(f"heroic:{r}:{i}", str(g["title"]).strip(), STORES.get(r, "PC"), [*run, f"heroic://launch/{r}/{urllib.parse.quote(i, safe='')}?gui=false"], c if art and os.path.isfile(c) else None, played=last,
+                           minutes=int(t.get("totalPlayed") or 0) if isinstance(t.get("totalPlayed"), (int, float)) else 0, folder=folder if folder.count("/") > 2 else "", art=art if art.startswith("https://") else "")
+def lutris_games():
+    """Installed games in Lutris: EA, Ubisoft, Battle.net, or added by hand."""
+    app = "net.lutris.Lutris"; run = starter("lutris", app)
+    for data, cache in ((HOME + "/.local/share/lutris", HOME + "/.cache/lutris"), (f"{HOME}/.var/app/{app}/data/lutris", f"{HOME}/.var/app/{app}/cache/lutris")) if run else ():
+        if not os.path.exists(data + "/pga.db"): continue
+        db = sqlite3.connect(f"file:{urllib.parse.quote(data)}/pga.db?mode=ro", uri=True, timeout=2)
+        try: rows = db.execute("SELECT id, name, slug, directory, lastplayed, playtime, service FROM games WHERE installed = 1 AND name <> ''").fetchall()
+        finally: db.close()
+        for i, name, slug, folder, last, hours, service in rows:
+            if service in ("steam", "steamwindows", "steamfamily", "xdg", "flathub"): continue      # here already, or not games
+            folder = (folder or "").rstrip("/"); c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
+            yield game(f"lutris:{i}", name, STORES.get(service, "PC"), [*run, f"lutris:rungameid/{i}"], c, played=int(last or 0), minutes=int(float(hours or 0) * 60), folder=folder if folder.count("/") > 2 else "")
+
 def pc_games():
     B = HOME + "/.local/bin/"
     if os.path.exists(B + "minecraft-pick"):
@@ -261,9 +312,10 @@ class Sync:
 
 def scan():
     out = []
-    for source in (steam_games, steam_shortcuts, pc_games, rom_games, emulators):
+    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, rom_games, emulators):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
+    theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
     return sorted(out, key=lambda g: re.sub(r"^(the|a|an) ", "", g["name"].casefold()))
 
 def trouble(g):
@@ -1037,7 +1089,7 @@ class Launcher(Gtk.Application):
         threading.Thread(target=work, daemon=True).start()
     def about(self, g): return "  \u00b7  ".join(t for t in (ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
     def spent(self, g):
-        i = g["id"]; return self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
+        i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
     def times(self):
         self.minutes = steam_minutes()
         try: self.time_in = {k: v for k, v in json.load(open(DATA + "/time.json")).items() if isinstance(v, (int, float))}
@@ -1266,7 +1318,7 @@ class Launcher(Gtk.Application):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def show(self):
         typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; have = {g["group"] for g in self.games}; groups = ["All", *(["Favorites"] if self.fav & {g["id"] for g in self.games} else []), *(o for o in order if o in have)]
         self.groups = groups
         if self.group not in groups: self.group = "All"
         [c.destroy() for c in self.tabs.get_children()]
@@ -1397,7 +1449,7 @@ class Launcher(Gtk.Application):
             if why: self.say(why, 9)
             elif self.win:
                 n = re.search(r"rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
-                try: spawn([os.path.abspath(sys.argv[0]), "--come-back", *(("steam", f"{n},{n >> 32}") if n else ("own", str(p.pid))), self.place(g), g["id"]])
+                try: spawn([os.path.abspath(sys.argv[0]), "--come-back", *(("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))), self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
         threading.Thread(target=work, daemon=True).start()
