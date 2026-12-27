@@ -3,17 +3,18 @@
 One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other stores, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11).
 
 - **Nine views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack. `v` or Ctrl+1 to 9.
+- **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, play time and saves.
 - **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
 - **Recent and Favorites**: their own tabs at the top, in every view.
-- **While a game starts**, a small card shows what is happening: Steam's setup, saves or shaders, with the percentage. It goes away when the game's window is there, or with a click.
+- **While a game starts**, a small card shows what is happening: Steam's setup, saves or shaders, with the percentage. It goes away when the game's window is there, or with a click. **Cancel** on it, or B twice, stops the start and opens All Games again.
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 - **Save sync**: if Syncthing runs on this computer, each emulator game says whether its saves have reached your other devices. It looks at an emulator's whole save folder, and asks only the Syncthing on this computer.
 - **Covers**: the Covers button opens Game Artwork, where you can pick another picture for any game or use your own. `c`, or a right-click on a game, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there.
 - **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
-- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. Up from the topmost games, or B, goes to the buttons and systems at the top. LT and RT jump by letter. On a Steam Deck that Steam connects to this PC, the launcher reads L1, R1, L2 and R2 from the Deck itself, because Steam turns them into keys and clicks outside games. It can't enter the search box.
+- **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. Up from the topmost games, or B, goes to the buttons and systems at the top. LT and RT jump by letter. On a Steam Deck that Steam connects to this PC, the launcher reads its buttons from the Deck itself, because Steam turns them into keys and clicks outside games; X stays Steam's on-screen keyboard. It can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
 

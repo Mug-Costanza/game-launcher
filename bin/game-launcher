@@ -16,25 +16,37 @@ def add_time(game, seconds):
         except OSError: t = {}
         except ValueError: os.replace(f, f + ".damaged"); t = {}
         t[game] = round(t.get(game, 0) + seconds); json.dump(t, open(f + ".new", "w"), indent=1); os.replace(f + ".new", f)
+def running(kind, ident):
+    """The processes of a game that was started from here."""
+    found = []
+    for d in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if kind == "folder":                                          # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
+                a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
+                if d == str(os.getpid()) or "--come-back" in a: continue
+                if ident + "/" in a: found.append(int(d)); continue
+                if (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh"): found.append(int(d))
+            elif kind == "steam":                                           # Steam starts its games itself, each under a process that names it
+                a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
+                if b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(",")): found.append(int(d))
+            else:                                                         # anything else: whatever is left of what was started here
+                state, _parent, _group, session = open(f"/proc/{d}/stat").read().rpartition(")")[2].split()[:4]
+                if session == ident and state != "Z": found.append(int(d))
+        except (OSError, ValueError): pass
+    return found
+def started(kind, ident, since):
+    """The same, but only what began after that moment, and everything it started: for canceling. A file that is open in the game's folder is left alone."""
+    boot = int(re.search(r"^btime (\d+)", open("/proc/stat").read(), re.M)[1]); tick = os.sysconf("SC_CLK_TCK"); above = {}; age = {}
+    for d in map(int, filter(str.isdigit, os.listdir("/proc"))):
+        try: f = open(f"/proc/{d}/stat").read().rpartition(")")[2].split(); above[d] = int(f[1]); age[d] = boot + int(f[19]) / tick if f[0] != "Z" else 0
+        except (OSError, ValueError, IndexError): pass
+    found = {p for p in running(kind, ident) if age.get(p, 0) >= since - 2}; more = found
+    while more: more = {p for p, up in above.items() if up in more and p not in found and age.get(p)}; found |= more
+    return found - {os.getpid()}
 def come_back(kind, ident, place, game=""):
     """Runs on its own, small and without a window: waits until the game has closed and counts how long that was, then opens All Games again."""
     turn = os.path.expanduser("~/.local/share/game-launcher/playing"); me = str(os.getpid()); open(turn, "w").write(me)
-    def on():
-        for d in filter(str.isdigit, os.listdir("/proc")):
-            try:
-                if kind == "folder":                                          # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
-                    a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
-                    if d == me or "--come-back" in a: continue
-                    if ident + "/" in a: return True
-                    if (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh"): return True
-                elif kind == "steam":                                           # Steam starts its games itself, each under a process that names it
-                    a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
-                    if b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(",")): return True
-                else:                                                         # anything else: whatever is left of what was started here
-                    state, _parent, _group, session = open(f"/proc/{d}/stat").read().rpartition(")")[2].split()[:4]
-                    if session == ident and state != "Z": return True
-            except (OSError, ValueError): pass
-        return False
+    on = lambda: bool(running(kind, ident))
     mine = lambda: open(turn).read() == me                                    # a game started later takes over
     end = time.monotonic() + {"steam": 3600, "folder": 900}.get(kind, 0)       # the store may update the game first
     while not on():
@@ -405,9 +417,9 @@ def spawn(cmd, at=HOME):
 
 CSS = b"""
 .grid { padding: 4px 8px 8px 8px; }
-window, .grid, flowbox { background: #17181b; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
+window, .grid, flowbox, scrolledwindow, viewport, list { background: #17181b; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
 button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; } button:hover { background: #26292e; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
-.head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
+list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .go:hover { box-shadow: inset 0 0 0 2px #8fc7ff; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
 flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; } flowboxchild:hover { background: #202226; } flowboxchild:focus { background: #343a44; } flowboxchild:selected { background: #343a44; }
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
@@ -1030,6 +1042,66 @@ class Thumb(Gtk.DrawingArea):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
         if self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (34 - self.pic.get_width()) / 2, (48 - self.pic.get_height()) / 2); c.paint()
 
+def hero(g):
+    """The wide picture that Steam keeps for its games, or nothing."""
+    i = g["id"][6:] if g["id"].startswith("steam:") else ""
+    return next(iter(sorted(glob.glob(f"{STEAM}/appcache/librarycache/{i}/library_hero.jpg") + glob.glob(f"{STEAM}/appcache/librarycache/{i}/*/library_hero.jpg"))), None) if i.isdigit() else None
+class Page(Gtk.Box):
+    """The right side of the list, as in Steam's library: a wide picture, the cover, the name, and what is known about the chosen game."""
+    def __init__(self, app):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
+        self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); self.pack_start(self.area, True, True, 0)
+        self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = Gtk.Box(spacing=12); self.low.add(low); self.buttons = {}; self.sheet = None
+        for k, name, do in (("play", "\u25b6  Play", lambda: app.play()), ("star", "", lambda: app.favorite()), ("cover", "Cover", lambda: app.artwork(self.g))):
+            b = self.buttons[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER); b.get_style_context().add_class("go" if k == "play" else "do"); b.connect("clicked", lambda _b, do=do: self.g and do()); low.pack_start(b, False, False, 0)
+        self.facts = Gtk.Box(spacing=36); self.low.add(self.facts)
+        for w in (self.area, self.low): w.show_all()
+        self.show()
+    def show_game(self, g):
+        """None: wait for the first choice; False: there is no game to show."""
+        if g is None: return
+        self.low.set_visible(bool(g))
+        if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
+        app = self.app; self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
+        if facts != getattr(self, "told", None):
+            self.told = facts; [w.destroy() for w in self.facts.get_children()]
+            for k, t in facts:
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+                for text, kind in ((k, "head"), (t, "fact")): l = Gtk.Label(label=text, xalign=0, ellipsize=Pango.EllipsizeMode.END); l.get_style_context().add_class(kind); v.add(l)
+                self.facts.add(v)
+            self.facts.show_all()
+        if self.g and (self.g["id"], self.g["stamp"]) == (g["id"], g["stamp"]): self.g = g; return
+        self.g = g; self.want += 1; mine = self.want; key = (g["id"], g["stamp"])
+        if key in self.known: self.known.move_to_end(key); self.wide, self.cover = self.known[key]; self.area.queue_draw(); return
+        def read():
+            wide = hero(g); c = g["cover"]; big = None
+            if c:
+                try: big = GdkPixbuf.Pixbuf.new_from_file_at_scale(c, 480, 720, True)
+                except GLib.Error: pass
+            try: return (GdkPixbuf.Pixbuf.new_from_file_at_scale(wide, 1920, -1, True) if wide else None), big
+            except GLib.Error: return None, big
+        def got(p):
+            if mine != self.want: return
+            wide, big = p or (None, None); big = big or text_tile(g); wide = wide or big.scale_simple(24, 14, GdkPixbuf.InterpType.BILINEAR)      # no wide picture: the cover's colors, softly
+            self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
+        GLib.timeout_add(90, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by
+    def paint(self, w, c):
+        """Drawn once for each game and size, then only copied."""
+        if not self.g or not self.wide: self.sheet = None; return
+        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK)
+        if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4]); self.sheet = key, sheet
+        c.set_source_surface(self.sheet[1]); c.paint()
+    def compose(self, c, W_, H_):
+        p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
+        back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
+        for at, a in ((0, .25 if p.get_width() > 100 else .45), (.45, .35 if p.get_width() > 100 else .5), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
+        c.set_source(dim); c.paint(); q = self.cover
+        if not q: return
+        high = min(H_ - 56, 540, (W_ * .36) * q.get_height() / q.get_width()); k = high / q.get_height(); wide = q.get_width() * k; x, y = 28, H_ - high - 12; r = 10
+        c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + high - r, 0), (x + r, y + high - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
+        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, W_ - x - wide - 60) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
+        c.move_to(x + wide + 28, H_ - t.get_pixel_size()[1] - 18); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t)
+
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view-", 0x13b: "view+", 0x13d: "menu", 0x13e: "theme+"}
@@ -1056,9 +1128,9 @@ class Pad:
             if path in self.decks or not self.is_deck(path): continue
             try: fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
             except OSError: continue
-            self.decks[path] = d = dict(fd=fd, was=None, full=(0, 0)); d["src"] = GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, lambda _fd, _c, path=path: self.listen(path))
+            self.decks[path] = d = dict(fd=fd, was=None, full=(0, 0), face={}); d["src"] = GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, lambda _fd, _c, path=path: self.listen(path))
         return False
-    # Outside a game, Steam turns a Steam Deck's (or its own controller's) buttons into keys and clicks: L1 is Ctrl, R1 Alt, L2 a right click and R2 a left click. So those four are read from the Deck itself, and the clicks they make are left out.
+    # Outside a game, Steam turns a Steam Deck's buttons into keys and clicks: L1 is Ctrl, R1 Alt, L2 a right click, R2 a left click, A Enter, B Esc and Y Space. So those are read from the Deck itself, and what Steam makes of them is left out. X stays Steam's on-screen keyboard.
     def is_deck(self, path):
         try: return ":000028DE:00001205" in open(f"/sys/class/hidraw/{os.path.basename(path)}/device/uevent").read()
         except OSError: return False
@@ -1071,9 +1143,11 @@ class Pad:
             except OSError: b = b""
             if not b: self.decks.pop(path); os.close(d["fd"]); self.pull(None); return False      # unplugged
             if len(b) < 48 or b[:3] != b"\x01\x00\x09": continue                       # something other than the state of its controls
-            new = dict(l1=b[8] >> 3 & 1, r1=b[8] >> 2 & 1, l2=int.from_bytes(b[44:46], "little") > 8000, r2=int.from_bytes(b[46:48], "little") > 8000); was = d["was"] or new; d["was"] = new
+            new = dict(l1=b[8] >> 3 & 1, r1=b[8] >> 2 & 1, l2=int.from_bytes(b[44:46], "little") > 8000, r2=int.from_bytes(b[46:48], "little") > 8000, a=b[8] >> 7 & 1, b=b[8] >> 5 & 1, y=b[8] >> 4 & 1); was = d["was"] or new; d["was"] = new
             d["full"] = tuple(time.monotonic() if int.from_bytes(b[i:i + 2], "little") > 300 or b[8] >> k & 1 else t for i, k, t in ((44, 1, d["full"][0]), (46, 0, d["full"][1])))
-            for k, what in (("l1", "system-"), ("r1", "system+")):
+            for k in "aby":
+                if new[k]: d["face"][k] = time.monotonic()
+            for k, what in (("l1", "system-"), ("r1", "system+"), ("a", "play"), ("b", "back"), ("y", "favorite")):
                 if new[k] and not was[k]: self.once(what)
             for k, what in (("l2", "letter-"), ("r2", "letter+")):
                 if new[k] and not was[k]: self.pull(what)
@@ -1083,9 +1157,15 @@ class Pad:
         """Is this click a trigger of the Deck? Steam read the trigger before it made the click, so the news of it is already waiting here."""
         [self.listen(p) or GLib.source_remove(d["src"]) for p, d in list(self.decks.items())]
         return button in (1, 3) and any(time.monotonic() - d["full"][button == 1] < .25 for d in self.decks.values())
+    def typed(self, key):
+        """The same for the keys that Steam makes of A, B and Y."""
+        k = {"Return": "a", "KP_Enter": "a", "Escape": "b", "space": "y"}.get(key)
+        if not k or not self.decks: return False
+        [self.listen(p) or GLib.source_remove(d["src"]) for p, d in list(self.decks.items())]
+        return any(time.monotonic() - d["face"].get(k, 0) < .25 for d in self.decks.values())
     def once(self, what):
         """A button that comes twice, from the Deck and from Steam's own controller, counts once."""
-        now = time.monotonic(); again = self.last[0] == what and now - self.last[1] < .12; again or self.act(what); self.last = (what, time.monotonic())      # from when it was done: that can take a moment
+        now = time.monotonic(); again = self.last[0] == what and now - self.last[1] < .06; again or self.act(what); self.last = (what, time.monotonic())      # from when it was done: that can take a moment
     def read(self, fd, cond, path):
         try: data = os.read(fd, 8 * 64)
         except BlockingIOError: return True
@@ -1095,7 +1175,7 @@ class Pad:
         return path in self.open
     def event(self, st, kind, n, v):
         buttons, axes = st["maps"]
-        if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and (self.once if a.startswith("system") else self.act)(a)
+        if kind == 1 and v and n < len(buttons): a = self.BUTTONS.get(buttons[n]); a and self.once(a)
         elif kind & 0x7f == 2 and n < len(axes):
             code = axes[n]; old = st["axes"].get(code, 0); st["axes"][code] = v; first = kind & 0x80
             left, right = (10, 9) if 9 in axes and 10 in axes else (2, 5)       # over Bluetooth, Xbox controllers have their triggers there, and the right stick on 2 and 5
@@ -1174,9 +1254,9 @@ class Launcher(Gtk.Application):
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
         Cover.art = Covers.art = lambda _w, g: self.artwork(g)
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
-        lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head = Gtk.Box(spacing=4, margin_start=58, margin_end=20); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(lists, "list")
+        lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
@@ -1332,7 +1412,7 @@ class Launcher(Gtk.Application):
         threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
-        g = None if self.view in MOVING else self.here(); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t)
+        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t)
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -1572,12 +1652,12 @@ class Launcher(Gtk.Application):
         if self.sort == "group": hits = sorted(hits, key=lambda g: g["group"])
         elif self.sort == "when" or self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)
         for g in hits:
-            r = Gtk.ListBoxRow(); r.g = g; b = Gtk.Box(spacing=14); r.add(b); b.pack_start(Thumb(g), False, False, 0); l = Gtk.Label(label=g["name"], xalign=0, ellipsize=Pango.EllipsizeMode.END); b.pack_start(l, True, True, 0)
-            for l in (system_mark(g["group"], 18), Gtk.Label(label=ago(self.when(g)), xalign=0, width_chars=24)): l.set_size_request(112, -1); l.get_style_context().add_class("note"); b.pack_start(l, False, False, 0)
+            r = Gtk.ListBoxRow(); r.g = g; b = Gtk.Box(spacing=12); r.add(b); b.pack_start(Thumb(g), False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
+            for t, kind in ((g["name"], ""), (f"{g['group']}  \u00b7  {ago(self.when(g))}" if self.when(g) else g["group"], "note")): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); two.add(l)
             s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); self.rows.add(r)
-        self.rows.show_all(); self.lscroll.get_vadjustment().set_value(0)
+        self.rows.show_all(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
     def star_row(self, r):
-        self.toggle_game(r.g); on = r.g["id"] in self.fav; r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
+        self.toggle_game(r.g); on = r.g["id"] in self.fav; self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
     def toggle_game(self, g):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def show(self):
@@ -1639,6 +1719,7 @@ class Launcher(Gtk.Application):
         """Vim's two modes: in the search box you type, everywhere else letters are commands."""
         k = Gdk.keyval_name(e.keyval) or ""; ctrl = bool(e.state & Gdk.ModifierType.CONTROL_MASK); shift = bool(e.state & Gdk.ModifierType.SHIFT_MASK); held = e.hardware_keycode in self.down and e.hardware_keycode > 0
         if k.startswith(("Shift_", "Control_", "Alt_", "Super_", "Meta_", "ISO_Level", "Caps_", "Num_")) or e.state & (Gdk.ModifierType.MOD1_MASK | Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.MOD4_MASK): return False
+        if self.pad.typed(k): return True
         self.down.add(e.hardware_keycode); digit = k[-1] if k in "0123456789" or re.fullmatch(r"KP_\d", k) else ""; k = {"KP_Left": "Left", "KP_Right": "Right", "KP_Up": "Up", "KP_Down": "Down", "KP_Page_Up": "Page_Up", "KP_Page_Down": "Page_Down", "KP_Home": "Home", "KP_End": "End", "KP_Enter": "Return", "Prior": "Page_Up", "Next": "Page_Down"}.get(k, k)
         if self.guide.get_visible(): held or self.guide.hide(); return True
         if self.menu.get_visible(): return True if held and k in ("v", "Return", "o", "Escape") else self.menu_key(k)
@@ -1705,7 +1786,7 @@ class Launcher(Gtk.Application):
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     def start(self, g):
         if self.starting: return
-        self.starting = True; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]
+        self.starting = True; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time()
         def work():
             why = trouble(g); p = None
             if not why:
@@ -1722,10 +1803,11 @@ class Launcher(Gtk.Application):
             if why: self.say(why, 9)
             elif self.win:
                 n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
-                try: spawn([os.path.abspath(sys.argv[0]), "--come-back", *(("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))), self.place(g), g["id"]])
+                kind, ident = ("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))
+                try: spawn([os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 p2 = THEMES[self.theme][1] if self.theme in THEMES else ""; m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
-                try: spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "colors": (p2 or PLAIN).split(), "at": [m.x, m.y, m.width, m.height]})])
+                try: spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "colors": (p2 or PLAIN).split(), "at": [m.x, m.y, m.width, m.height]})])
                 except OSError as e: print("no card:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
         threading.Thread(target=work, daemon=True).start()
@@ -1740,6 +1822,8 @@ def windows():
         if t.error_trap_pop() or not ok: continue
         found[w.get_xid()] = (ctypes.string_at(h[1]).decode("utf-8", "replace").casefold() if h[1] else "", at.width, at.height); [X.XFree(p) for p in h if p]
     return found
+def run_quiet(*a): return subprocess.run(a, capture_output=True, text=True).stdout
+def title(x): return run_quiet("xprop", "-id", str(x), "-f", "_NET_WM_NAME", "8u", " $0", "_NET_WM_NAME")
 def size(f):
     try: return os.path.getsize(f)
     except OSError: return 0
@@ -1753,6 +1837,28 @@ class Card:
     def __init__(self, job):
         self.job = job; self.known = set(job["open"]); self.kinds = {c for _, c in job["open"].items()} | self.STORES; self.at = list(job["logs"]); self.step = "" if job["steam"] else "Opening the game"; self.done = 0; self.began = self.news = time.monotonic(); self.win = None
         self.look() and GLib.timeout_add(400, self.look); self.loop = GLib.MainLoop()
+        self.backs = 0; self.pad = Pad(self.button); GLib.timeout_add(1500, lambda: self.win and self.pad.on(True) and False)      # not the press that started it
+    def button(self, a):
+        """B twice cancels."""
+        now = time.monotonic()
+        if a == "back": self.backs, was = now, self.backs; now - was < 1.2 and self.cancel()
+    def turn(self):
+        try: return open(DATA + "/playing").read()
+        except OSError: return ""
+    def cancel(self):
+        """Stop what has started so far, and open All Games again. Steam can't be told to forget a start, so its game is stopped as soon as it appears."""
+        if not self.win: return
+        self.win.destroy(); self.win = None; self.pad.on(False); self.step = "canceled"; j = self.job; mine = str(os.getpid()); open(DATA + "/playing", "w").write(mine)      # the helper that waits for the game's end gives up
+        for x, (c, _, _) in windows().items():                               # Steam's own "preparing to launch" window: closing it is its Cancel
+            if j["steam"] and str(x) not in self.known and c in ("steam", "steamwebhelper") and re.search(r"launch|shader|" + re.escape(j["name"]), title(x), re.I): run_quiet("wmctrl", "-ic", hex(x))
+        end = time.monotonic() + (1200 if j["steam"] else 20); told = {}
+        def stop():
+            if self.turn() != mine or time.monotonic() > end: self.loop.quit(); return False      # something else was started: hands off
+            for p in started(j["kind"], j["ident"], j["since"]):
+                try: os.kill(p, 9 if time.monotonic() - told.setdefault(p, time.monotonic()) > 5 else 15)
+                except OSError: pass
+            return True
+        stop() and GLib.timeout_add(500, stop); os.environ["GAME_LAUNCHER_BACK"] = j["place"]; spawn([os.path.abspath(sys.argv[0])]); os.environ.pop("GAME_LAUNCHER_BACK")
     def read(self):
         """New lines in Steam's logs about this game."""
         for n, f in enumerate(self.LOGS):
@@ -1767,15 +1873,18 @@ class Card:
                 m = re.search(r"Game process removed: AppID (\d+) ", l)
                 if m and m[1] in self.job["steam"]: self.step = "gone"
     def look(self):
+        if self.step == "canceled": return False
         if self.job["steam"]: self.read()
         now = time.monotonic(); there = any(str(x) not in self.known and c not in self.kinds and w >= 320 and h >= 200 for x, (c, w, h) in windows().items())
         if there or self.step == "gone" or now - self.began > 3600 or self.step not in self.LONG and now - self.news > 45: GLib.idle_add(self.end); return False
         if not self.win: self.build()
         long = int(now - self.began); self.what.set_text(self.STEPS.get(self.step, self.step if not self.job["steam"] else "Steam is getting it ready") + (f": {self.done}%" if self.step == "ProcessingShaderCache" and self.done else "")); self.clock.set_text(f"{long // 60}:{long % 60:02}" if long >= 5 else "")
         self.tip.set_visible(self.step == "ProcessingShaderCache" and long > 15); self.bar.set_fraction(self.done / 100) if self.step == "ProcessingShaderCache" and self.done else self.bar.pulse(); return True
-    def end(self): self.win and self.win.destroy(); self.loop.quit(); return False
+    def end(self):
+        if self.step != "canceled": self.pad.on(False); self.win and self.win.destroy(); self.win = None; self.loop.quit()
+        return False
     def build(self):
-        c = self.job["colors"]; css = Gtk.CssProvider(); css.load_from_data(f"window {{ background: {c[1]}; border: 1px solid {c[3]}; }} * {{ color: {c[5]}; }} .title {{ color: {c[6]}; font-weight: bold; font-size: 13pt; }} .quiet {{ color: {c[4]}; font-size: 9pt; }} progress {{ background: {c[7]}; border: none; min-height: 4px; }} trough {{ background: {c[2]}; border: none; min-height: 4px; }}".encode())
+        c = self.job["colors"]; css = Gtk.CssProvider(); css.load_from_data(f"window {{ background: {c[1]}; border: 1px solid {c[3]}; }} * {{ color: {c[5]}; }} .title {{ color: {c[6]}; font-weight: bold; font-size: 13pt; }} .quiet {{ color: {c[4]}; font-size: 9pt; }} button {{ background: {c[2]}; border: 1px solid {c[3]}; border-radius: 99px; padding: 6px 16px; box-shadow: none; text-shadow: none; }} button:hover {{ border-color: {c[7]}; }} progress {{ background: {c[7]}; border: none; min-height: 4px; }} trough {{ background: {c[2]}; border: none; min-height: 4px; }}".encode())
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); w = self.win = Gtk.Window(title="Starting " + self.job["name"], decorated=False, resizable=False, accept_focus=False, focus_on_map=False, skip_taskbar_hint=True, skip_pager_hint=True, type_hint=Gdk.WindowTypeHint.NOTIFICATION)
         w.set_keep_above(True); w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK); w.connect("button-press-event", lambda *_: self.end() or True); w.set_tooltip_text("Click to hide this"); row = Gtk.Box(spacing=16, margin=14); w.add(row)
         try: row.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(self.job["cover"], 72, 108, True)), False, False, 0)
@@ -1784,6 +1893,7 @@ class Card:
         def line(kind, **k): l = Gtk.Label(xalign=0, **k); kind and l.get_style_context().add_class(kind); return l
         l = line("title", label=self.job["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=32); v.add(l); low = Gtk.Box(spacing=8); self.what = line("", wrap=True, max_width_chars=38); self.clock = line("quiet"); low.pack_start(self.what, True, True, 0); low.pack_end(self.clock, False, False, 0); v.add(low)
         self.bar = Gtk.ProgressBar(margin_top=4); self.bar.set_pulse_step(.12); v.add(self.bar); self.tip = line("quiet", label="Skip in Steam's window starts it right away, but it may stutter at first.", wrap=True, max_width_chars=44, no_show_all=True); v.add(self.tip)
+        b = Gtk.Button(label="Cancel", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Stop starting it and go back to All Games (B twice on a controller)"); b.connect("clicked", lambda *_: self.cancel()); row.pack_end(b, False, False, 0)
         x, y, W_, H_ = self.job["at"]; row.show_all(); w.realize(); a, b = w.get_preferred_size()[1].width, w.get_preferred_size()[1].height; w.move(x + (W_ - a) // 2, y + H_ - b - 90); w.show()
 
 if __name__ == "__main__":
