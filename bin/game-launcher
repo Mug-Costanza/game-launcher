@@ -64,7 +64,7 @@ import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
-ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
+ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
 W, H = 140, 210
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|steamvr|blender$|wallpaper engine)", re.I)
 flat = lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
@@ -219,15 +219,28 @@ MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d,
     ("coleco", "colecovision coleco", "ColecoVision", "Coleco - ColecoVision", ".col .rom" + ZIP, "gearcoleco bluemsx", ""), ("vectrex", "vectrex", "Vectrex", "GCE - Vectrex", ".vec .bin" + ZIP, "vecx", ""), ("odyssey2", "odyssey2", "Magnavox Odyssey 2", "Magnavox - Odyssey2", ".bin" + ZIP, "o2em", ""), ("channelf", "channelf", "Channel F", "Fairchild - Channel F", ".chf .bin" + ZIP, "freechaf", ""),
     ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""))}
 for k, (d, n, _box, e, _cores, own) in MORE.items():
-    app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [f"{r}/{x}" for r in ROMS for x in d if x != k])
+    app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [])
+def own_roms():
+    """The ROMs folder that the user chose, or nothing."""
+    d = read(DATA + "/roms-folder").strip("\n"); return d if d.startswith("/") and "\0" not in d else ""
+def roms(): return [own_roms()] if own_roms() else USUAL_ROMS
 def rom_folder():
-    """Where ROMs belong: the ROMs folder that is there, or else the one to make, on the games drive if there is one."""
-    return next((r for r in ROMS if os.path.isdir(r)), ROMS[not (os.path.isdir(DRIVE) and os.access(DRIVE, os.W_OK))])
+    """Where ROMs belong: the chosen folder, or the usual one that is there, or else the one to make, on the games drive if there is one."""
+    return own_roms() or next((r for r in USUAL_ROMS if os.path.isdir(r)), USUAL_ROMS[not (os.path.isdir(DRIVE) and os.access(DRIVE, os.W_OK))])
+def called(s): return [s, *(MORE[s][0] if s in MORE else ()), SYSTEMS[s][0].casefold()]      # the names a console's folder can have, in any case
+def rom_places(top):
+    """{console: its folders in a ROMs folder}."""
+    try: there = sorted(n for n in os.listdir(top) if not n.startswith("."))
+    except OSError: there = []
+    return {s: [f"{top}/{n}" for x in dict.fromkeys(called(s)) for n in there if n.casefold() == x and os.path.isdir(f"{top}/{n}")] for s in SYSTEMS}
+def in_roms(games): return sum(str(g.get("file") or "").startswith(tuple(r + "/" for r in roms())) for g in games)
 def rom_folders():
     """Make a folder for each console, and a list of which is which. A console that already has a folder under any of its names keeps that one. Returns the new ones."""
-    top = rom_folder(); os.makedirs(top, exist_ok=True); new = []; lines = []
+    top = rom_folder(); new = []; lines = []
+    if not os.path.isdir(top) and own_roms(): raise OSError(2, "it isn't there. Is its drive connected?")
+    os.makedirs(top, exist_ok=True); have = rom_places(top)
     for s, (title, _, _, ends, _) in SYSTEMS.items():
-        d = next((x for x in [s, *(MORE[s][0] if s in MORE else ())] if os.path.isdir(f"{top}/{x}")), None)
+        d = next((os.path.basename(x) for x in have[s]), None)
         if not d: d = s; os.mkdir(f"{top}/{d}"); new.append(d)
         lines.append(f"{d:<12} {title:<24} {' '.join(ends)}")
     note = top + "/Which folder is which.txt"
@@ -244,9 +257,10 @@ def disc_file(d, s):
     except OSError: return None
     return next((os.path.join(d, n) for e in SYSTEMS[s][3] for n in names if n.lower().endswith(e) and not n.startswith(".")), None)
 def rom_games():
+    places = [rom_places(r) for r in roms()]
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
-        for d in [r + "/" + s for r in ROMS] + extra:
+        for d in [d for p in places for d in p[s]] + extra:
             try: names = sorted(os.listdir(d))
             except OSError: continue
             if s in MORE: names.sort(key=lambda n: next((i for i, e in enumerate(ends) if n.lower().endswith(e)), -1))      # a list of discs before the discs, a .cue before its parts
@@ -1648,7 +1662,7 @@ class Extras:
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Keys", self.binder, [("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
         for n, (name, v) in enumerate(SIZES): self.tip(self.sizes[v], lambda name=name: name + " (" + ", ".join([" and ".join(filter(None, (self.of("size+"), self.of("size-")))), "or Ctrl and the wheel"]).removeprefix(", or ") + ")")
         for b in self.orders.values(): self.tip(b, lambda: "In every view" + (f" ({self.of('sort')} for the next)" if self.of("sort") else ""))
     def lit(self):
@@ -1846,7 +1860,7 @@ class Keys:
 
 class Launcher(Gtk.Application, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -1916,16 +1930,18 @@ class Launcher(Gtk.Application, Extras, Keys):
         except Exception as e: print("looking for games:", repr(e), file=sys.stderr); g = []
         self.ahead.append(g)
     def refresh(self):
-        if self.busy: return
-        self.busy = True; self.games or self.foot.set_text("Looking for your games…"); t, self.early = self.early, None
+        if self.busy: self.more = True; return
+        self.busy = True; self.more = False; self.games or self.foot.set_text("Looking for your games…"); t, self.early = self.early, None
         def work():
             if t: t.join(); g = self.ahead.pop()
             else: g = scan(); self.times()
             GLib.idle_add(done, g)
         def done(g):
             self.busy = False
+            if self.more: self.refresh(); return                             # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
             if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal()
+            if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
             if not self.ready: self.ready = True; GLib.timeout_add(2500, lambda: threading.Thread(target=prepare, args=(g,), daemon=True).start())      # once the first view is there
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
             threading.Thread(target=keep_seen, args=(g,), daemon=True).start()
@@ -1945,9 +1961,32 @@ class Launcher(Gtk.Application, Extras, Keys):
         """Show the ROMs folder in the file manager; with a console's tab open, that console's folder. Folders that are missing are made first."""
         s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder()
         try:
-            rom_folders(); names = [s, *(MORE[s][0] if s in MORE else ())] if s else []; d = next((f"{top}/{n}" for n in names if os.path.isdir(f"{top}/{n}")), top)
+            rom_folders(); d = next(iter(rom_places(top)[s]), top) if s else top
             spawn(["xdg-open", d]); self.say(f"Opening {d.replace(HOME, '~')}", 3)
         except OSError as e: self.say(f"The ROMs folder {top.replace(HOME, '~')} can't be opened: {e.strerror}.", 9)
+    def roms_panel(self):
+        """Which folder the ROMs are in, and another one if the user wants."""
+        self.settle(); own = own_roms(); top = rom_folder(); n = in_roms(self.games); there = os.path.isdir(top)
+        self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("Close", self.panel.close)],
+            f"{top.replace(HOME, '~')}\n" + (f"{n} game{'s' * (n != 1)} in it now. " if there else "It isn't there now. Is its drive connected? " if own else "It is made when you open it. ") + "Each console has its own folder in it, such as snes, N64 or Game Boy.", wide=440)
+    def choose_roms(self):
+        self.panel.close(); c = Gtk.FileChooserNative(title="Choose the folder with your ROMs", transient_for=self.win, action=Gtk.FileChooserAction.SELECT_FOLDER); os.path.isdir(rom_folder()) and c.set_current_folder(rom_folder())
+        if c.run() == Gtk.ResponseType.ACCEPT and c.get_filename(): self.set_roms(c.get_filename())
+        c.destroy()
+    def set_roms(self, d):
+        """d: the folder with a folder for each console, or nothing for the usual one. No file is moved."""
+        self.panel.close(); d = d.rstrip("/") or d
+        if d and "\n" in d or d == "/": self.say("That folder can't be used. Choose another one.", 9); return
+        up, n = os.path.split(d)
+        if d and not any(rom_places(d).values()) and any(n.casefold() in called(s) for s in SYSTEMS): d = up      # one console's folder: its games are found from the folder around it
+        try:
+            os.makedirs(DATA, exist_ok=True)
+            if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder")
+            elif os.path.exists(DATA + "/roms-folder"): os.remove(DATA + "/roms-folder")
+        except (OSError, UnicodeError) as e: self.say(f"The folder can't be saved: {getattr(e, 'strerror', None) or 'its name has letters that can\'t be read'}.", 9); return
+        self.say("Looking for games there\u2026", 60); at = rom_folder().replace(HOME, "~")
+        def told(n): self.say(f"{n} game{'s' * (n != 1)} in {at}" + ("" if n else ". Put your games in a folder for each console there; Open this folder makes them."), 6 if n else 12)
+        self.after_scan = told; self.refresh()
     def add_game(self, file=None, edit=None):
         """The window for games that nothing else finds: choose a file or an installed program, check the name, done."""
         if self.adding: file and self.adding.take(file); self.adding.present(); return
@@ -2384,7 +2423,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         self.cur = None
         n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
         text = f"{n} games" if not words and self.group == "All" else f"{len(hits)} shown"
-        self.counted = (text + ("" if os.path.ismount(DRIVE) else "  ·  The 2 TB drive isn't connected, so its games are missing") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game(); return False
+        self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game(); return False
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
