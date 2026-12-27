@@ -569,6 +569,25 @@ def swatch(k):
         c.fill_preserve(); c.set_source_rgb(.5, .5, .5); c.set_line_width(1.2); c.stroke(); c.arc(12, 12, 4.5, 0, 6.2832); c.set_source_rgb(*p[7]); c.fill()
     a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(24, 24); a.connect("draw", draw); return a
 
+# --- console colors, and Steam's, after the real hardware, its menu or its logo: background, chosen, accent, and where it says more, stars, letters and cards ("-" is the usual one). The rest follows from those, and what is hard to read is made lighter or darker.
+CONSOLES = {k: v.split() for k, v in dict(
+    gc="#1c1838 #4b3f92 #b3a5ff #ffb84d", wii="#f1f5f7 #a9e0f5 #00779f", wiiu="#cfe9f5 #97cfe8 #005a80", n64="#1a1b1e #1d3f8f #4fd06a #ffd02e #f3e9e9", n3ds="#0a2227 #145a69 #3fd6e6 #ff8f86", ps2="#04060e #142f7d #5f95ff", xbox360="#e6e9e3 #a9d765 #3a7600",
+    nes="#d6d3cc #bdb8ae #ab0f1a", famicom="#360c13 #7a2230 #ecc57c - #fff0dc", fds="#1d0f10 #6e1a1c #ffd23c", snes="#d8d6df #b9b0dc #4b3c9e", sfc="#dedee2 #c0d2ea #a81c28", gb="#b9c765 #96a946 #1c4a16 #5a4300 #14300f", gbc="#25123c #5b2f90 #6fe3c4", gba="#23235a #4744a8 #a9b8ff",
+    vb="#0b0203 #5c0a12 #ff4a48 #ff8a5c #ff9a94", nds="#dfe3e8 #bccbdd #1c579f", switch="#1b1b1e #a01020 #35c8ee", ps1="#cbcbcf #aeb1bc #26417f", ps3="#0f1013 #3b4049 #b9cbe2", psp="#0b1218 #24505f #7fdcf0", xbox="#0a1106 #2f5c12 #9be32b",
+    sg1000="#e6ebf0 #bcd2ea #1b57a8", sms="#ededef #d3d5da #b5121f", genesis="#0b0b0d #6a1019 #ff5f58", gg="#15171c #1d4a86 #58d47c #ffd23c", segacd="#0c1018 #1e4080 #7fb4ff", sega32x="#121110 #5c4708 #ffcf2e", saturn="#191b27 #3f4580 #f6b765", dreamcast="#f4f2ee #f8cfa6 #b04800",
+    atari2600="#1a110a #633a18 #ff9d42", atari5200="#131518 #3c4857 #8cc4f4", atari7800="#141315 #54264f #ff7d55", lynx="#17171a #54400f #ffb02a", jaguar="#0e0506 #681012 #ffc93c",
+    pce="#14100e #6e330a #ff9238", pcecd="#1a1622 #553a78 #ffa758", neogeo="#0a0e18 #1f407e #f4c552", neogeocd="#121013 #57182a #f4c552", ngp="#d9dce1 #b6c3d5 #1b4a86", ngpc="#0f2238 #1e5c92 #ffe04a", wonderswan="#e4ecee #b3d9de #12616f",
+    threedo="#101013 #1f4688 #ff8064 #ffd040", cdi="#0f151d #28506f #86d4ff", intv="#1c110b #603f17 #ecc05a", coleco="#111215 #3d414a #ff9468", vectrex="#020406 #14364a #8fe8ff - #dff6ff", odyssey2="#dddbd4 #d3c09a #864400", channelf="#20140a #6c4712 #ffc955",
+    c64="#30257a #4b3fae #b7f08a #ffe27a #c3bcff", amiga="#0a4488 #06285a #ffae5c", msx="#1a1e70 #3a3fb4 #86e2ff", arcade="#0d0719 #4c1674 #ffe23c #ff8fd8", steam="#171a21 #2a475e #66c0f4 - #c7d5e0 #1b2838").items()}
+CONSOLES["3do"] = CONSOLES.pop("threedo"); TITLES = {"Steam": "steam", **{v[0]: k for k, v in SYSTEMS.items() if k in CONSOLES}}      # the tabs with colors of their own
+@functools.lru_cache(None)
+def console_look(title):
+    """A console's colors as a theme."""
+    back, chosen, accent, star, ink, card = (CONSOLES[TITLES[title]] + ["-"] * 3)[:6]; day = light(back) > .35; far = "#000000" if day else "#ffffff"; ink = far if ink == "-" else ink
+    mix = lambda a, b, t: "#" + "".join(f"{round((x + (y - x) * t) * 255):02x}" for x, y in zip(rgb(a), rgb(b)))
+    name, colors, more = own_theme(title, readable([back, card if card != "-" else mix(back, "#ffffff", .55) if day else mix(back, chosen, .22), chosen, mix(chosen, ink, .16), mix(ink, back, .34), mix(ink, back, .12) if ink == far else ink, mix(ink, far, .7), accent, star if star != "-" else "#6b4a00" if day else "#ffd25e"]))
+    return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + (" .go { background: #4c7a12; } .go:hover { background: #5a8f17; }" if title == "Steam" else "")}
+
 SMALL = HOME + "/.cache/game-launcher/covers"
 def small(f, most):
     """A cover at most this large, and its real size. Reading and shrinking the full picture takes 30 to 100 ms, so the small one is kept on disk."""
@@ -1541,7 +1560,7 @@ SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up"
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
         ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
     ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
-    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]),
+    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
 DOES = {a: what for _, l in SHORTCUTS for a, what, _ in l}; USUAL = {a: k for _, l in SHORTCUTS for a, _, k in l}
@@ -1718,9 +1737,9 @@ class Extras:
         """What the state file says about these. Older files don't have them, and whatever makes no sense is left out."""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.tilted = s.get("tilt") is True; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
+        self.tilted = s.get("tilt") is True; self.by_console = s.get("consoles") is True; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
-        p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
+        p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.trying = False; self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
@@ -1756,18 +1775,19 @@ class Extras:
     def hot(self, p, color=""): return legible(color or self.accent, tuple(p or PLAIN.split())) if color or self.accent else None
     def colors(self):
         """The present theme's nine colors, with the accent in its place."""
+        if self.over: return console_look(self.over)[1].split()
         p = (THEMES[self.theme][1] if self.theme in THEMES else "").split() or PLAIN.split(); p[7] = self.hot(p) or p[7]; return p
-    def tone(self, color): self.accent = color; self.wear(self.theme)
+    def tone(self, color): self.accent = color; self.wear(self.theme); self.over and self.say("Accent for the other tabs: " + (next((n.lower() for n, h in ACCENTS if h == color), color) or "the theme's own"), 3)
     def own_tone(self):
         """Any color, with three sliders; everything shows it at once."""
-        was = self.accent; self.menu.popdown(); h, l, s = colorsys.rgb_to_hls(*rgb(was or self.colors()[7])); bars = []; done = [False]
+        was = self.accent; self.menu.popdown(); self.trying = True; self.wear(self.theme, False); h, l, s = colorsys.rgb_to_hls(*rgb(was or self.colors()[7])); bars = []; done = [False]
         def mix(*_): self.accent = "#" + "".join(f"{round(v * 255):02x}" for v in colorsys.hls_to_rgb(bars[0].get_value() / 360, bars[2].get_value() / 100, bars[1].get_value() / 100)); self.wear(self.theme, False); self.panel.note.set_text(self.accent + ("" if self.colors()[7] == self.accent else ", made lighter or darker here so that it can be read on this theme"))
         rows = []
         for text, top, step, v in (("Hue", 360, 6, h * 360), ("Strength", 100, 4, s * 100), ("Lightness", 100, 3, l * 100)):
             b = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, top, step); b.set_value(v); b.set_draw_value(False); b.text = text; b.connect("value-changed", mix); bars.append(b); rows.append([b])
         def keep(*_): done[0] = True; self.panel.close(); self.tone(self.accent)
         yes, no = Gtk.Button(label="Use this color"), Gtk.Button(label="Cancel"); yes.connect("clicked", keep); no.connect("clicked", lambda *_: self.panel.close()); [b.get_style_context().add_class("do") for b in (yes, no)]
-        def after(): done[0] or (setattr(self, "accent", was), self.wear(self.theme, False))
+        def after(): self.trying = False; done[0] or setattr(self, "accent", was); self.wear(self.theme, False)
         self.panel.open("Accent color", [*rows, [yes, no]], " ", after=after, wide=420); mix()
     # --- below the themes in the view menu: accent, cover size, sorting
     def extras(self, menu):
@@ -1782,13 +1802,14 @@ class Extras:
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts())), ("consoles", "Console colors: Off", "The tabs of consoles and Steam have their colors, and the other tabs your theme", self.consoles)])
         for n, (name, v) in enumerate(SIZES): self.tip(self.sizes[v], lambda name=name: name + " (" + ", ".join([" and ".join(filter(None, (self.of("size+"), self.of("size-")))), "or Ctrl and the wheel"]).removeprefix(", or ") + ")")
         for b in self.orders.values(): self.tip(b, lambda: "In every view" + (f" ({self.of('sort')} for the next)" if self.of("sort") else ""))
     def lit(self):
         """Mark what is chosen."""
         for store, now in ((self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
+        b = self.binder["consoles"]; q = b.get_style_context(); b.set_label("Console colors: " + ("On" if self.by_console else "Off")); self.other.set_visible(self.by_console); self.line.set_visible(not self.by_console); q.add_class("on") if self.by_console else q.remove_class("on")
     def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.orders, self.binder))]
     # --- how large covers are in Grid
     def cover_size(self, step=0, to=None):
@@ -1929,7 +1950,7 @@ class Keys:
         elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
         elif a in dict(VIEWS): self.look(a)
         elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
         return True
     # --- the panel
     def assign(self, new):
@@ -2005,7 +2026,7 @@ class Launcher(Gtk.Application, Extras, Keys):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -2246,7 +2267,7 @@ class Launcher(Gtk.Application, Extras, Keys):
     # --- themes, and the clock
     def dress(self, top, menu, css):
         """What themes and the clock add to the window: the buttons below the views, and the date and time at the top right."""
-        self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop); menu.attach(Gtk.Separator(margin=6), 0, 3, 3, 1)
+        self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop); self.line = Gtk.Separator(margin=6, no_show_all=True); menu.attach(self.line, 0, 3, 3, 1); self.other = Gtk.Label(label="Theme for the other tabs (consoles and Steam have their own colors)", xalign=0, margin=6, margin_start=10, no_show_all=True); self.other.get_style_context().add_class("note"); menu.attach(self.other, 0, 3, 3, 1)
         self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); menu.attach(box, 0, 4, 3, 1); self.theme_buttons()
         b = self.make = Gtk.Button(label="Customize…", tooltip_text="Make a theme of your own from the present one, or change yours"); b.connect("clicked", lambda *_: self.customize()); menu.attach(b, 0, 5, 3, 1); self.extras(menu)
         menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint())
@@ -2262,7 +2283,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         self.themes.show_all()
     def customize(self):
         """A small window for nine colors, a name and two switches. The big window shows every change at once; Cancel puts the old theme back."""
-        was = self.theme; mine = self.mine.get(was); self.menu.popdown(); colors = list(mine["colors"]) if mine else (PLAIN if was in ("default", "cover") else THEMES[was][1]).split(); d = self.editor = Gtk.Window(title="Customize theme", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.done = False; d.get_style_context().add_class("editor")      # it keeps its own colors, so that it stays readable whatever is chosen
+        was = self.theme; self.trying = True; mine = self.mine.get(was); self.menu.popdown(); colors = list(mine["colors"]) if mine else (PLAIN if was in ("default", "cover") else THEMES[was][1]).split(); d = self.editor = Gtk.Window(title="Customize theme", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.done = False; d.get_style_context().add_class("editor")      # it keeps its own colors, so that it stays readable whatever is chosen
         g = Gtk.Grid(row_spacing=8, column_spacing=12, margin=18); d.add(g); y = 0; self.wells = []
         def row(text, w): nonlocal y; g.attach(Gtk.Label(label=text, xalign=0), 0, y, 1, 1); g.attach(w, 1, y, 2, 1); y += 1; return w
         d.name = row("Name", Gtk.Entry(text=mine["name"] if mine else "My theme", max_length=24, hexpand=True)); bases = [k for k in THEMES if k != "cover"]; d.base = Gtk.ComboBoxText(); [d.base.append(k, THEMES[k][0]) for k in bases]; row("Start from", d.base); d.base.set_active_id(was if was in bases else "default")
@@ -2281,8 +2302,8 @@ class Launcher(Gtk.Application, Extras, Keys):
             self.accent = ""                                                 # it should look as it did here
             i = was if mine and not new else f"my:{max([int(k[3:]) for k in self.mine if k[3:].isdigit()] or [0]) + 1}"; name = d.name.get_text().strip() or "My theme"; self.mine[i] = dict(name=name, colors=list(colors), mono=d.mono.get_active(), scan=d.scan.get_active()); THEMES[i] = own_theme(name, colors, d.mono.get_active(), d.scan.get_active()); close(i)
         def drop(*_): del self.mine[was], THEMES[was]; close("default")
-        def close(to): d.done = True; self.theme_buttons(); self.wear(to); d.destroy(); self.normal(); self.say(f"Theme: {THEMES[to][0]}", 1.5)
-        d.connect("destroy", lambda *_: d.done or not self.win or self.wear(was, False)); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True))
+        def close(to): d.done = True; self.trying = False; self.theme_buttons(); self.wear(to); d.destroy(); self.normal(); self.named()
+        d.connect("destroy", lambda *_: d.done or not self.win or (setattr(self, "trying", False), self.wear(was, False))); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True))
         d.base.connect("changed", lambda b: pour((THEMES[b.get_active_id()][1] or PLAIN).split())); d.mono.connect("toggled", show); d.scan.connect("toggled", show); d.fix.connect("clicked", lambda *_: pour(readable(colors)))
         low = Gtk.Box(spacing=6, margin_top=6); g.attach(low, 0, y, 3, 1); d.buttons = {}
         for text, act, on in (("Delete", drop, mine), ("Cancel", lambda *_: d.destroy(), True), ("Save as new", lambda *_: keep(True), mine), ("Save", lambda *_: keep(False), True)):
@@ -2294,22 +2315,31 @@ class Launcher(Gtk.Application, Extras, Keys):
         for l, t in ((self.date, "%a, %b %-d"), (self.time, "%H:%M" if full else "%-I:%M %p")): t = time.strftime(t).strip(); l.get_text() != t and l.set_text(t)
         return False
     def wear(self, name, keep=True):
-        """Put on a theme, at once and everywhere."""
-        self.theme = name = name if isinstance(name, str) and name in THEMES else "default"; _, p, more = THEMES[name]; p = p.split(); css = CSS.decode(); LOOK.clear(); LOOK.update({"logo": (.87, .88, .9)}); GL.BACK = rgb(p[0] if p else "#17181b"); a = self.hot(p) if name != "~" else None      # not while a theme is being made
+        """Choose a theme. A tab with colors of its own keeps those; it shows on the others."""
+        self.theme = name if isinstance(name, str) and name in THEMES else "default"; self.put_on(); keep and self.save(); keep and self.over and self.named()
+    def named(self): self.say(("Theme for the other tabs: " if self.over else "Theme: ") + THEMES[self.theme][0], 3 if self.over else 1.5)
+    def coat(self): return self.group if self.by_console and self.group in TITLES and not self.trying else ""      # whose colors belong on the window now; none while a theme or an accent is being made, which has to be seen
+    def consoles(self): self.by_console = not self.by_console; self.put_on(); self.save(); self.say("Console colors: " + ("off" if not self.by_console else "on" if self.over else "on. Choose a console or Steam at the top to see them"), 3)
+    def put_on(self):
+        """Put the theme on, or the console's colors over it, at once and everywhere."""
+        name, was, self.over = self.theme, self.over, self.coat(); _, p, more = own = THEMES[name]
+        if self.over: _, p, more = console_look(self.over); more = more | ({k: own[2][k] for k in ("scan", "own") if k in own[2]} | {"css": own[2].get("css", "") + more["css"]} if name != "cover" else {})      # only colors: a theme's letters and scan lines stay
+        p = p.split(); css = CSS.decode(); LOOK.clear(); LOOK.update({"logo": (.87, .88, .9)}); GL.BACK = rgb(p[0] if p else "#17181b"); a = self.hot(p) if name != "~" and not self.over else None      # not while a theme is being made
+        if name == "cover" and was and not self.over: g = self.here(); GL.BACK = self.tints.get(g and (g["cover"] or ""), GL.BACK)      # back from a console: no way round over another color
         if a and p: p[7] = a
         elif a: css = css.replace("#8fc7ff", a); LOOK["hot"] = rgb(a)
         if p:
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
-        self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = more.get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
+        self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
             if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
         if c.gl and "" in c.tex and c.area.get_realized(): c.area.make_current(); c.gl.forget(c.tex.pop(""))      # the plain tile has the theme's color
         def again(w):                                                        # logos already on show get the theme's color
             if hasattr(w, "shown"): show_logo(w, *w.shown)
             elif isinstance(w, Gtk.Container): [again(x) for x in w.get_children()]
-        [again(w) for w in (self.tabs, self.rows, c.facts)]; c.again(); self.win.queue_draw(); self.tint(); self.lit(); keep and self.save()
-    def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.say("Theme: " + THEMES[self.theme][0], 1.5)
+        [again(w) for w in (self.tabs, self.rows, c.facts)]; c.again(); self.win.queue_draw(); self.tint(); self.lit()
+    def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.named()
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
         if not LOOK.get("own"): return False
@@ -2318,7 +2348,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         return False
     def tint(self):
         """From Cover: fade to the color of the chosen game's picture. Pictures are read one at a time, in the background."""
-        g = self.here() if self.theme == "cover" and not self.shelf.spin else None; f = g and (g["cover"] or "")
+        g = self.here() if self.theme == "cover" and not self.over and not self.shelf.spin else None; f = g and (g["cover"] or "")
         if g is None or f not in self.tints and self.mixing: return
         if f in self.tints: self.fade(self.tints[f]); return
         def work():
@@ -2330,7 +2360,7 @@ class Launcher(Gtk.Application, Extras, Keys):
     def fade(self, to):
         self.fading and GLib.source_remove(self.fading); self.fading = 0; a = GL.BACK; begin = time.monotonic()
         def step():
-            if self.theme != "cover": self.fading = 0; return False
+            if self.theme != "cover" or self.over: self.fading = 0; return False
             t = min(1, (time.monotonic() - begin) / .3); e = t * t * (3 - 2 * t); GL.BACK = tuple(x + (y - x) * e for x, y in zip(a, to)); self.shelf.again(); self.win.queue_draw()
             if t == 1: self.fading = 0
             return t < 1
@@ -2548,7 +2578,9 @@ class Launcher(Gtk.Application, Extras, Keys):
         self.cur = None
         n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
         text = f"{n} games" if not words and self.group == "All" else f"{len(hits)} shown"
-        self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game(); return False
+        self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
+        if self.coat() != self.over: self.put_on()
+        return False
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
