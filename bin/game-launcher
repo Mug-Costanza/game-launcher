@@ -49,7 +49,7 @@ def come_back(kind, ident, place, game=""):
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
-import cairo, collections, datetime, fcntl, hashlib, random, sqlite3, urllib.parse, urllib.request
+import cairo, collections, datetime, fcntl, hashlib, random, shlex, shutil, sqlite3, urllib.parse, urllib.request
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
@@ -310,9 +310,55 @@ class Sync:
             if n: return f"Sending saves to {name}" if up[name] else f"{n} save file{'s' * (n > 1)} waiting for {name}, which is offline"
         away = [n for n in up if not up[n]]; return f"Saves sent, {away[0]} is offline" if away else "Saves synced with " + " and ".join(up)
 
+# --- games added by hand (the Add game button), kept in own.json: {number: {name, how, file or app, system, with, options}}
+OWN_FILE = DATA + "/own.json"; WINDOWS = (".exe", ".msi", ".bat"); NATIVE = (".appimage", ".sh", ".x86_64", ".x86", ".run", ".bin.x86_64")
+def own_list():
+    d = table(OWN_FILE); return {k: v for k, v in d.items() if isinstance(v, dict) and v.get("name")} if isinstance(d, dict) else {}
+def keep_own(d): os.makedirs(DATA, exist_ok=True); json.dump(d, open(OWN_FILE + ".new", "w"), indent=1); os.replace(OWN_FILE + ".new", OWN_FILE)
+def libraries(): return dict.fromkeys(os.path.realpath(p) for p in [STEAM, *re.findall(r'"path"\s+"(.*?)"', read(STEAM + "/steamapps/libraryfolders.vdf"))])
+def protons():
+    """Steam's programs for Windows games that are here, best first: {name: folder}."""
+    d = [p[:-7] for l in libraries() for p in glob.glob(glob.escape(l) + "/steamapps/common/Proton*/proton")] + [p[:-7] for p in glob.glob(STEAM + "/compatibilitytools.d/*/proton")]
+    return {os.path.basename(p): p for p in sorted(d, key=lambda p: [float(x) for x in re.findall(r"Proton (\d+(?:\.\d+)?)", p)] or [0], reverse=True)}
+def windows_command(id, what, tool="auto"):
+    """How to run a Windows program with folders of its own, so that no game can break another. Without Steam's Proton, with Wine."""
+    home = f"{DATA}/windows/{id}"; have = protons(); p = have.get(tool) or next(iter(have.values()), None) if tool != "wine" else None; what = ["msiexec", "/i", *what] if what[0].lower().endswith(".msi") else ["cmd", "/c", *what] if what[0].lower().endswith(".bat") else what
+    if not p: return ["/usr/bin/env", "WINEPREFIX=" + home, "wine", *what]
+    need = field(read(p + "/toolmanifest.vdf"), "require_tool_appid"); runtime = []
+    for l in libraries():
+        d = f"{l}/steamapps/common/" + field(read(f"{l}/steamapps/appmanifest_{need}.acf"), "installdir")
+        if need and os.path.exists(d + "/_v2-entry-point"): runtime = [d + "/_v2-entry-point", "--verb=waitforexitandrun", "--"]; break
+    return ["/usr/bin/env", "STEAM_COMPAT_CLIENT_INSTALL_PATH=" + os.path.realpath(STEAM), "STEAM_COMPAT_DATA_PATH=" + home, *runtime, p + "/proton", "waitforexitandrun", *what]
+def systems_for(f):
+    """The consoles a file can be for: the one its folder is named after first."""
+    here = f.casefold().split("/")[:-1]; k = [s for s, v in SYSTEMS.items() if f.lower().endswith(tuple(v[3]))]
+    return sorted(k, key=lambda s: not {s, SYSTEMS[s][0].casefold(), *(MORE[s][0] if s in MORE else ())} & set(here))
+def is_program(f):
+    if f.lower().endswith(NATIVE): return True
+    try: return open(f, "rb").read(4) == b"\x7fELF" or open(f, "rb").read(2) == b"#!"
+    except OSError: return False
+def guess(f):
+    """A title from a file's name, or from its folder's where the file is only called game.exe or start.sh."""
+    n = os.path.splitext(os.path.basename(f))[0]
+    if re.fullmatch(r"(game|launch(er)?|start|play|run|main|app|client|setup|install(er)?|autorun|nw)([ _-]?\w{0,6})?", n, re.I): n = os.path.basename(os.path.dirname(f)) or n
+    n = re.sub(r"([ _.-]*(win(dows)?|linux|x)?[ _-]?(32|64|x86_64|x86|amd64|shipping)(bit)?)+$", "", re.sub(r"^setup[ _-]+", "", nice(n + ".xyz"), flags=re.I), flags=re.I)
+    n = re.sub(r"[_.]+", " ", re.sub(r"[ _-]v?\d+(\.\d+)+.*$", "", n)); return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n).strip() if " " not in n.strip() else n.strip()
+def own_games():
+    for k, o in own_list().items():
+        try:
+            f, how, name = o.get("file") or "", o.get("how"), str(o["name"]); more = shlex.split(o.get("options") or ""); i = "own:" + k
+            if how == "app":
+                a = Gio.DesktopAppInfo.new(o["app"])
+                if a: yield game(i, name, "PC", [*(w for w in shlex.split(a.get_commandline()) if not re.fullmatch(r"%[a-zA-Z]|@@u?", w)), *more], icon=a.get_string("Icon"), at=a.get_string("Path") or HOME)
+            elif how == "rom" and o.get("system") in SYSTEMS:
+                s = o["system"]; title, emulator, app = SYSTEMS[s][:3]; n = os.path.basename(f); c = f"{COVERS}/{s}/{n}.png"
+                yield game(i, name, title, rom_command(s, [f]), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
+            elif how in ("windows", "program") and f: yield game(i, name, "PC", windows_command(k, [f, *more], o.get("with") or "auto") if how == "windows" else [f, *more], file=f, at=os.path.dirname(f))
+        except (OSError, ValueError, KeyError, TypeError) as e: print("own game", k, repr(e), file=sys.stderr)
+
 def scan():
     out = []
-    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, rom_games, emulators):
+    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, own_games, rom_games, emulators):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
@@ -322,6 +368,8 @@ def trouble(g):
     """Why this can't start, in plain words, or None."""
     s = g.get("system"); app = g.get("app")
     if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name']} isn't installed any more."
+    if g["id"].startswith("own:") and any("PREFIX=" in c or "DATA_PATH=" in c for c in g["cmd"][:3]): os.makedirs(f"{DATA}/windows/{g['id'][4:]}", exist_ok=True)
+    if g["id"].startswith("own:") and g.get("file") and not os.path.exists(g["file"]): return f"{g['name']} isn't where it was. Press + and choose its file again."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
     if s in MORE and app == RETRO and not core(s): return f"RetroArch needs a core for {g['group']} first. Open RetroArch (under Emulators), then Online Updater > Core Downloader, and get \"{MORE[s][4][0]}\"."
     if s:
@@ -336,10 +384,10 @@ def trouble(g):
         except (OSError, subprocess.SubprocessError): on = []
         if app in on: return f"{g.get('emulator', g['name'])} is already open. Close it first."
     return None
-def spawn(cmd):
+def spawn(cmd, at=HOME):
     if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20: os.remove(LOG)
     log = open(LOG, "ab"); log.write(f"\n{time.strftime('%F %T')} {cmd}\n".encode()); log.flush()
-    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=HOME)
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=at)
 
 CSS = b"""
 .grid { padding: 4px 8px 8px 8px; }
@@ -986,11 +1034,11 @@ class Pad:
         if way: self.act(way); self.timer = GLib.timeout_add(380, again)
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system (LT RT: letter)"), ("Press a stick", "left: views and themes, right: next theme")]
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
-        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press)
+        super().__init__(application_id="local.lights.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press)
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -1020,13 +1068,14 @@ class Launcher(Gtk.Application):
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
-        w = self.win; w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w = self.win; w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(placeholder_text="Press / to search your games"); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
+        b = Gtk.Button(label="Add game", can_focus=False, tooltip_text="Add any program or game file (+), or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False, tooltip_text="Choose covers yourself (c, or right-click a game)"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
         self.dice = b = Gtk.Button(can_focus=False, tooltip_text="Random game (r)"); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False, tooltip_text="Change the view (v)"); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
@@ -1042,7 +1091,7 @@ class Launcher(Gtk.Application):
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.artwork(l.get_row_at_y(int(e.y)).g) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
-        for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 11); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
+        for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
         card.show_all(); self.dress(top, grid, css)
         self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label="? for keys", margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); return v
     def say(self, text, seconds=0):
@@ -1055,13 +1104,96 @@ class Launcher(Gtk.Application):
         def done(g):
             self.busy = False
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
-            if g != self.games: self.cur = self.here_id() if self.games else self.cur; self.games = g; self.show(); self.typing() or self.normal()
+            if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal()
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
         def artwork():
             try: out = subprocess.run([HOME + "/.local/bin/game-artwork", "--auto"], capture_output=True, text=True, timeout=180).stdout
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
         threading.Thread(target=work, daemon=True).start()
+    def add_game(self, file=None, edit=None):
+        """The window for games that nothing else finds: choose a file or an installed program, check the name, done."""
+        if self.adding: file and self.adding.take(file); self.adding.present(); return
+        d = self.adding = Gtk.Window(title="Add game", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.get_style_context().add_class("editor"); g = Gtk.Grid(row_spacing=10, column_spacing=12, margin=18); d.add(g); mine = own_list(); d.o = {}; d.busy = False
+        folders = [int(x) for x in (os.listdir(DATA + "/windows") if os.path.isdir(DATA + "/windows") else []) if x.isdigit()]; d.id = fresh = str(max([int(k) for k in mine if k.isdigit()] + folders + [0]) + 1); y = 0
+        def row(text, w): nonlocal y; l = Gtk.Label(label=text, xalign=0); g.attach(l, 0, y, 1, 1); g.attach(w, 1, y, 1, 1); y += 1; w.l = l; return w
+        d.which = Gtk.ComboBoxText(); d.which.append("", "A new game"); [d.which.append(k, "Change: " + v["name"]) for k, v in sorted(mine.items(), key=lambda x: x[1]["name"].casefold())]
+        if mine: row("Game", d.which)
+        pick = Gtk.Box(spacing=6); a = Gtk.Button(label="Choose a file\u2026"); b = Gtk.Button(label="Installed program\u2026"); pick.pack_start(a, True, True, 0); pick.pack_start(b, True, True, 0); row("What to play", pick)
+        d.what = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=46, width_chars=46); g.attach(d.what, 1, y, 1, 1); y += 1
+        d.name = row("Name", Gtk.Entry(hexpand=True, activates_default=True)); d.system = row("Console", Gtk.ComboBoxText()); d.tool = row("Run with", Gtk.ComboBoxText()); d.options = row("Options", Gtk.Entry(placeholder_text="Usually empty", activates_default=True))
+        d.tool.append("auto", "Proton, newest (recommended)" if protons() else "Wine"); [d.tool.append(n, n) for n in protons()]; protons() and shutil.which("wine") and d.tool.append("wine", "Wine")
+        d.note = Gtk.Label(xalign=0, wrap=True, max_width_chars=56); g.attach(d.note, 0, y, 2, 1); y += 1; low = Gtk.Box(spacing=6, margin_top=6); g.attach(low, 0, y, 2, 1); d.buttons = {}
+        def show(note=""):
+            o = d.o; how = o.get("how"); setup = how == "windows" and bool(re.search(r"setup|install|\.msi$", os.path.basename(o["file"]), re.I)) and "/windows/" + d.id + "/" not in o["file"]
+            d.what.set_text(d.app_name if how == "app" else o.get("file", "").replace(HOME, "~", 1) or "Or drag a file onto this window."); d.what.set_tooltip_text(o.get("file"))
+            for w, on in ((d.system, how == "rom"), (d.tool, how == "windows"), (d.options, how in ("windows", "program", "app"))): w.set_visible(on); w.l.set_visible(on)
+            d.note.set_text(note or ("This looks like an installer. Install it first; after that you choose the game itself." if setup else "")); d.note.set_visible(bool(d.note.get_text()))
+            for n, on in (("Install", setup), ("Remove", d.id in mine), ("Save", not setup)): d.buttons[n].set_visible(on)
+            [w.set_sensitive(not d.busy) for w in (pick, d.which, *d.buttons.values())]; d.buttons["Save"].set_sensitive(bool(how and d.name.get_text().strip()) and not d.busy)
+        def take(f, name=True):
+            """Work out what kind of file this is."""
+            f = os.path.realpath(f); o = {}; ks = systems_for(f); low = f.lower()
+            if f.endswith(".desktop"):
+                a = Gio.DesktopAppInfo.new_from_filename(f); i = a and a.get_id(); a = a and i and Gio.DesktopAppInfo.new(i)
+                if not a: show("That shortcut isn't one of the installed programs."); return
+                program(a); return
+            if not os.path.isfile(f): show("Choose the game's file, not its folder."); return
+            if low.endswith(WINDOWS): o = dict(how="windows", file=f)
+            elif ks and not is_program(f): o = dict(how="rom", file=f)
+            elif is_program(f): o = dict(how="program", file=f)
+            else: show("The launcher doesn't know how to start that kind of file."); return
+            d.o = o; d.system.remove_all(); [d.system.append(s, SYSTEMS[s][0]) for s in ks]; d.system.set_active(0)
+            if name: d.name.set_text(guess(f))
+            show("More than one console uses this kind of file. Check that the right one is chosen." if o["how"] == "rom" and len(ks) > 1 else "")
+        d.take = take
+        def program(a): d.o = dict(how="app", app=a.get_id()); d.app_name = a.get_display_name(); d.name.set_text(d.app_name); show()
+        def choose(*_, at=None, title="Choose the game"):
+            c = Gtk.FileChooserNative(title=title, transient_for=d, action=Gtk.FileChooserAction.OPEN); at and c.set_current_folder(at)
+            if c.run() == Gtk.ResponseType.ACCEPT: take(c.get_filename(), not at)
+        def programs(*_):
+            c = Gtk.Dialog(title="Installed programs", transient_for=d, modal=True); c.set_default_size(420, 520); c.get_style_context().add_class("editor"); box = c.get_content_area(); find = Gtk.SearchEntry(margin=8); box.add(find); s = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER); box.add(s); l = Gtk.ListBox(); s.add(l)
+            for a in sorted((a for a in Gio.AppInfo.get_all() if a.should_show() and a.get_id()), key=lambda a: ("Game" not in (a.get_categories() or ""), a.get_display_name().casefold())):
+                r = Gtk.ListBoxRow(); r.a = a; b = Gtk.Box(spacing=10, margin=6); b.add(Gtk.Image(gicon=a.get_icon() or Gio.ThemedIcon.new("application-x-executable"), pixel_size=24)); b.add(Gtk.Label(label=a.get_display_name())); r.add(b); l.add(r)
+            l.set_filter_func(lambda r: find.get_text().casefold() in r.a.get_display_name().casefold()); find.connect("search-changed", lambda *_: l.invalidate_filter()); l.connect("row-activated", lambda _l, r: (program(Gio.DesktopAppInfo.new(r.a.get_id())), c.destroy())); d.programs = l; c.show_all()
+        def install(*_):
+            """Run a Windows installer in the folders the game will have, then ask which program is the game."""
+            d.busy = True; show("The installer is running. Finish it, and this window goes on."); home = f"{DATA}/windows/{d.id}"; os.makedirs(home, exist_ok=True); cmd = windows_command(d.id, [d.o["file"]], d.tool.get_active_id())
+            def work():
+                try: spawn(cmd, os.path.dirname(d.o["file"])).wait(); why = ""
+                except OSError as e: why = f"The installer couldn't start: {e.strerror}."
+                GLib.idle_add(done, why)
+            def done(why):
+                if self.adding is not d: return
+                d.busy = False; c = next((p for p in (home + "/pfx/drive_c", home + "/drive_c") if os.path.isdir(p)), None); show(why or "" if c else why or "The installer didn't finish.")
+                if c and not why: d.after(c)
+            threading.Thread(target=work, daemon=True).start()
+        d.after = lambda c: choose(at=next((p for p in (c + "/GOG Games", c + "/Program Files (x86)", c + "/Program Files") if os.path.isdir(p) and set(os.listdir(p)) - {"Common Files", "Internet Explorer", "Windows Media Player", "Windows NT"}), c), title="Now choose the installed game")
+        def switch(*_):
+            k = d.which.get_active_id() or ""; d.id = k or fresh; o = mine.get(k, {}); d.o = {}; d.name.set_text(""); d.options.set_text("")
+            if o.get("how") == "app": a = Gio.DesktopAppInfo.new(o["app"]); d.app_name = a.get_display_name() if a else o["name"]
+            elif o.get("file"): d.system.remove_all(); [d.system.append(s, SYSTEMS[s][0]) for s in dict.fromkeys([*filter(SYSTEMS.get, [o.get("system")]), *systems_for(o["file"])])]
+            d.o = {x: o[x] for x in ("how", "file", "app") if x in o}; d.system.set_active_id(o.get("system") or ""); d.tool.set_active_id(o.get("with") or "auto") or d.tool.set_active_id("auto"); d.name.set_text(o.get("name", "")); d.options.set_text(o.get("options", "")); show()
+        def save(*_):
+            try: shlex.split(d.options.get_text())
+            except ValueError: show("The options have an open quotation mark."); return
+            o = dict(d.o, name=d.name.get_text().strip()); o.update({"rom": {"system": d.system.get_active_id()}, "windows": {"with": d.tool.get_active_id()}}.get(o["how"], {}))
+            if d.options.get_text().strip() and o["how"] != "rom": o["options"] = d.options.get_text().strip()
+            if o["how"] == "program" and not os.access(o["file"], os.X_OK):
+                try: os.chmod(o["file"], os.stat(o["file"]).st_mode | 0o100)
+                except OSError: show("That file isn't allowed to run as a program, and it can't be changed here."); return
+            now = own_list(); now[d.id] = o; keep_own(now); self.fresh = "own:" + d.id; self.arted = False; d.destroy(); self.refresh(); self.say(f"{o['name']} is in your games.", 4)
+        def remove(*_): now = own_list(); o = now.pop(d.id); keep_own(now); d.destroy(); self.refresh(); self.say(f"{o['name']} is off the list. Its files are still there.", 5)
+        for text, act in (("Remove", remove), ("Cancel", lambda *_: d.destroy()), ("Install", install), ("Save", save)): b2 = d.buttons[text] = Gtk.Button(label=text); b2.connect("clicked", act); low.pack_start(b2, True, True, 0)
+        for n in ("Save", "Install"): d.buttons[n].get_style_context().add_class("on")
+        d.buttons["Save"].set_can_default(True); d.set_default(d.buttons["Save"]); a.connect("clicked", choose); b.connect("clicked", programs); d.name.connect("changed", lambda *_: d.buttons["Save"].set_sensitive(bool(d.o and d.name.get_text().strip()) and not d.busy)); d.which.connect("changed", switch)
+        self.catch(d, take); d.connect("destroy", lambda *_: setattr(self, "adding", None)); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True)); g.show_all(); d.which.set_active_id(edit if edit in mine else ""); file and take(file); d.present()
+    def catch(self, w, use):
+        """Let files be dropped here."""
+        w.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY); w.drag_dest_add_uri_targets()
+        def got(_w, _c, _x, _y, data, _i, _t):
+            f = [GLib.filename_from_uri(u)[0] for u in data.get_uris() if u.startswith("file:")]; f and use(f[0])
+        w.connect("drag-data-received", got)
     def artwork(self, g=None):
         """Open the Game Artwork window, at once for the game given. What is chosen there shows here when this window is in front again."""
         try: p = subprocess.Popen([HOME + "/.local/bin/game-artwork", *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
@@ -1413,6 +1545,7 @@ class Launcher(Gtk.Application):
         elif k == "slash": self.search.grab_focus()
         elif k == "m": self.favorite()
         elif k == "c": held or self.artwork(self.here())
+        elif k in ("plus", "KP_Add"): held or self.add_game()
         elif k == "r": self.random()
         elif k == "v": self.menu.popup()
         elif k in ("t", "T"): held or self.next_theme(n if k == "t" else -n)
@@ -1436,7 +1569,7 @@ class Launcher(Gtk.Application):
         def work():
             why = trouble(g); p = None
             if not why:
-                try: p = spawn(g["cmd"])
+                try: p = spawn(g["cmd"], g.get("at") or HOME)
                 except OSError as e: why = f"{g['name']} couldn't start: {e.strerror}."
             if p:
                 try:
