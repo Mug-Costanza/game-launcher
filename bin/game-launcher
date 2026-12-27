@@ -17,24 +17,19 @@ def add_time(game, seconds):
         except OSError: t = {}
         except ValueError: os.replace(f, f + ".damaged"); t = {}
         t[game] = round(t.get(game, 0) + seconds); json.dump(t, open(f + ".new", "w"), indent=1); os.replace(f + ".new", f)
+def plays(d, kind, ident):
+    """Whether this process belongs to a game that was started from here."""
+    try:
+        if kind == "folder":                                              # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
+            a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
+            if d == str(os.getpid()) or "--come-back" in a: return False
+            return ident + "/" in a or (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh")
+        if kind == "steam": a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0"); return b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(","))      # Steam starts its games itself, each under a process that names it
+        state, _parent, _group, session = open(f"/proc/{d}/stat").read().rpartition(")")[2].split()[:4]; return session == ident and state != "Z"      # anything else: whatever is left of what was started here
+    except (OSError, ValueError): return False
 def running(kind, ident):
     """The processes of a game that was started from here."""
-    found = []
-    for d in filter(str.isdigit, os.listdir("/proc")):
-        try:
-            if kind == "folder":                                          # Heroic or Lutris started it: anything that runs from the game's folder, also under Wine
-                a = open(f"/proc/{d}/cmdline", "rb").read().decode("utf-8", "replace").replace("\\", "/")
-                if d == str(os.getpid()) or "--come-back" in a: continue
-                if ident + "/" in a: found.append(int(d)); continue
-                if (os.readlink(f"/proc/{d}/cwd") + "/").startswith(ident + "/") and os.path.basename(a.split("\0")[0]) not in ("bash", "zsh", "fish", "sh", "-bash", "-zsh"): found.append(int(d))
-            elif kind == "steam":                                           # Steam starts its games itself, each under a process that names it
-                a = open(f"/proc/{d}/cmdline", "rb").read().split(b"\0")
-                if b"SteamLaunch" in a and any(b"AppId=" + i.encode() in a for i in ident.split(",")): found.append(int(d))
-            else:                                                         # anything else: whatever is left of what was started here
-                state, _parent, _group, session = open(f"/proc/{d}/stat").read().rpartition(")")[2].split()[:4]
-                if session == ident and state != "Z": found.append(int(d))
-        except (OSError, ValueError): pass
-    return found
+    return [int(d) for d in filter(str.isdigit, os.listdir("/proc")) if plays(d, kind, ident)]
 def started(kind, ident, since):
     """The same, but only what began after that moment, and everything it started: for canceling. A file that is open in the game's folder is left alone."""
     boot = int(re.search(r"^btime (\d+)", open("/proc/stat").read(), re.M)[1]); tick = os.sysconf("SC_CLK_TCK"); above = {}; age = {}
@@ -47,7 +42,10 @@ def started(kind, ident, since):
 def come_back(kind, ident, place, game=""):
     """Runs on its own, small and without a window: waits until the game has closed and counts how long that was, then opens All Games again."""
     turn = os.path.expanduser("~/.local/share/game-launcher/playing"); me = str(os.getpid()); open(turn, "w").write(me)
-    on = lambda: bool(running(kind, ident))
+    last = []
+    def on():                                                                 # while one that was found is still there, the hundreds of others needn't be looked through every second
+        if not any(plays(str(p), kind, ident) for p in last): last[:] = running(kind, ident)
+        return bool(last)
     mine = lambda: open(turn).read() == me                                    # a game started later takes over
     end = time.monotonic() + {"steam": 3600, "folder": 900}.get(kind, 0)       # the store may update the game first
     while not on():
