@@ -765,7 +765,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = 1.5, 1., .13
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.part = (0, 0); self.side_click = -9
-        self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
+        self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -901,7 +901,7 @@ class Covers(Gtk.Box):
     def cam_aim(self, i=None):
         """Where the still views are looked at from: a column, a shelf or a page."""
         i = self.target() if i is None else i; N = len(self.games)
-        if self.mode == "wall": last = max(0, (N - 1) // 3); edge = (self.span - 1) / 2; return last / 2 if last + 1 <= self.span else max(edge, min(i // 3, last - edge))
+        if self.mode == "wall": last = max(0, (N - 1) // 3); edge = (self.span - 1) / 2; return last / 2 if last + 1 <= self.span else edge + max(0, min(math.floor(i // 3 - edge + .5), last + 1 - self.span))      # only whole columns
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
         return float(i // 12)
     # --- what to draw
@@ -947,11 +947,33 @@ class Covers(Gtk.Box):
         left, right = int((bx + .55 + U) * px), int((U - (hub - R - .28)) * px)
         if (left, right) != self.margins: self.margins = (left, right); GLib.idle_add(lambda: (self.beside.set_margin_start(max(0, left)), self.beside.set_margin_end(max(0, right)), self.title.queue_resize()) and False)
         return out, px, .5, .06, True
+    def bend(self, U):
+        """How the wall fills the window with whole columns: how many, how far apart, and how much it curves (its sides are nearer, so they look bigger)."""
+        U -= .05; hw = .334
+        def side(k, cell, R): f = k * cell / R; m = 1 / (1 - (R * (1 - math.cos(f)) + hw * math.sin(f)) / 2.6); return (R * math.sin(f) + hw * math.cos(f)) * m, m
+        def spread(k, R):
+            lo, hi = .5, 1.4
+            for _ in range(24): mid = (lo + hi) / 2; lo, hi = (mid, hi) if side(k, mid, R)[0] < U else (lo, mid)
+            return lo
+        R = 13.
+        while True:
+            n = 3
+            while n < 60 and spread(n / 2, R) >= .70: n += 1
+            cell = min(.85, spread((n - 1) / 2, R))
+            if side((n - 1) / 2, cell, R)[1] < 1.18 or R > 150: return n, cell, R      # flat enough for the top and bottom rows
+            R *= 1.08
     def at_wall(self, w, h):
-        px = h / 3.95; U = w / 2 / px; cell = .72; out = []; R = 13.; low = (3 - min(3, max(1, len(self.games)))) * .53; self.reach(max(3, int(2 * U * .90 / cell))); n = self.span // 2 + 3; c0 = self.cam
+        px = h / 3.95; U = w / 2 / px; out = []; low = (3 - min(3, max(1, len(self.games)))) * .53
+        if self.bent[0] != U: self.bent = (U, *self.bend(U))
+        _, n, cell, R = self.bent
+        if n != self.span: self.span = n; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False)
+        if (len(self.games) + 2) // 3 < n: cell = min(cell, .72)
+        n = self.span // 2 + 3; c0 = self.cam
         for i in range(max(0, (int(c0) - n) * 3), min(len(self.games), (int(c0) + n + 2) * 3)):
             c, r = divmod(i, 3); f = (c - c0) * cell / R; p = self.pop.get(i, 0.); k = "s:" + self.name(self.games[i]); s = self.shape.get(k, (2 / 3, 1, 1, 1)); fitted = min(1, .667 / s[0]); sc = fitted + (1.12 - fitted) * p
             q = self.item(i, k, R * math.sin(f), R * (1 - math.cos(f)) + .20 * p, (2 - r) * 1.06 - low + ((1 - s[1] * sc) / 2 if r < 2 else 0.), turn=-f * (1 - .4 * p), scale=sc, light=.70 + .30 * p, glow=p, mirror=r == 2, order=p * 10 - abs(c - c0) * .01, rad=.03)
+            if p > .02:                                                  # the raised one is bigger: keep all of it in the window
+                t = abs(q["turn"]); m = 1 / (1 - (q["z"] + s[0] * sc / 2 * math.sin(t)) / 2.6); q["x"] -= math.copysign(p * max(0., abs(q["x"]) + s[0] * sc / 2 * math.cos(t) - (U - .04) / m), q["x"]); q["y"] -= p * max(0., q["y"] + s[1] * sc - 1.56 - (1 - .06 - .02) * 1.975 / m)
             if p > .02: out.append(self.shadow(q, q["order"] - .001, .8 * p))
             out.append(q)
         return out, px, 1.56, .06, True
