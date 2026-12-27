@@ -1105,25 +1105,37 @@ class Thumb(Gtk.DrawingArea):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
         if self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (34 - self.pic.get_width()) / 2, (48 - self.pic.get_height()) / 2); c.paint()
 
+def wide_file(i): return f"{DATA}/wide/{hashlib.sha1(i.encode()).hexdigest()[:20]}.jpg"      # where Game Artwork puts one for a game that isn't Steam's
+def soft(p):
+    """A cover's colors as a calm, wide background. Doubled step by step, as one big step shows its few pixels."""
+    w, h = p.get_width(), p.get_height(); high = min(h, max(1, w * 9 // 16)); p = p.new_subpixbuf(0, (h - high) // 3, w, high).scale_simple(12, 7, GdkPixbuf.InterpType.BILINEAR)
+    for _ in range(7): p = p.scale_simple(p.get_width() * 2, p.get_height() * 2, GdkPixbuf.InterpType.BILINEAR)
+    return p
 def hero(g):
-    """The wide picture that Steam keeps for its games, or nothing."""
+    """The wide picture that Steam keeps for its games, or the one Game Artwork found, or nothing."""
+    if os.path.exists(wide_file(g["id"])): return wide_file(g["id"])
     i = g["id"][6:] if g["id"].startswith("steam:") else ""
     return next(iter(sorted(glob.glob(f"{STEAM}/appcache/librarycache/{i}/library_hero.jpg") + glob.glob(f"{STEAM}/appcache/librarycache/{i}/*/library_hero.jpg"))), None) if i.isdigit() else None
 class Page(Gtk.Box):
     """The right side of the list, as in Steam's library: a wide picture, the cover, the name, and what is known about the chosen game."""
     def __init__(self, app):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
-        self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); self.pack_start(self.area, True, True, 0)
-        self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = Gtk.Box(spacing=12); self.low.add(low); self.buttons = {}; self.sheet = None
+        self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); over = Gtk.Overlay(); over.add(self.area); self.pack_start(over, True, True, 0)
+        self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Gtk.Box(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = {}; self.sheet = None
         for k, name, do in (("play", "\u25b6  Play", lambda: app.play()), ("star", "", lambda: app.favorite()), ("cover", "Cover", lambda: app.artwork(self.g))):
-            b = self.buttons[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER); b.get_style_context().add_class("go" if k == "play" else "do"); b.connect("clicked", lambda _b, do=do: self.g and do()); low.pack_start(b, False, False, 0)
+            b = self.buttons[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER); b.get_style_context().add_class("go" if k == "play" else "do"); b.show(); b.connect("clicked", lambda _b, do=do: self.g and do()); low.pack_start(b, False, False, 0)
         self.facts = Gtk.Box(spacing=36); self.low.add(self.facts)
-        for w in (self.area, self.low): w.show_all()
+        for w in (over, self.low): w.show_all()
         self.show()
+    def spots(self, W_, H_):
+        """Where things go: the cover's room (left, top, width, height), the text's left side and the top of the buttons, which are in the middle."""
+        high = max(60, min(H_ - 56, 760, W_ * .34 * 1.5)); wide = high / 1.5; left = max(56 + wide, W_ / 2 - 250); return left - wide - 28, (H_ - high) / 2, wide, high, left, H_ / 2      # 250: Play in the middle of the window, not of the page
+    def lay(self, over, w, box):
+        need = w.get_preferred_size()[1]; W_, H_ = over.get_allocated_width(), over.get_allocated_height(); *_, x, y = self.spots(W_, H_); box.x, box.y, box.width, box.height = int(min(x, max(0, W_ - need.width - 12))), int(y), need.width, need.height; return True
     def show_game(self, g):
         """None: wait for the first choice; False: there is no game to show."""
         if g is None: return
-        self.low.set_visible(bool(g))
+        self.low.set_visible(bool(g)); self.row.set_visible(bool(g))
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
         app = self.app; self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
         if facts != getattr(self, "told", None):
@@ -1137,15 +1149,15 @@ class Page(Gtk.Box):
         self.g = g; self.want += 1; mine = self.want; key = (g["id"], g["stamp"])
         if key in self.known: self.known.move_to_end(key); self.wide, self.cover = self.known[key]; self.area.queue_draw(); return
         def read():
-            wide = hero(g); c = g["cover"]; big = None
+            wide = hero(g); c = g["cover"]; big = None      # at the size it is shown, also on a large screen
             if c:
-                try: big = GdkPixbuf.Pixbuf.new_from_file_at_scale(c, 480, 720, True)
+                try: big = GdkPixbuf.Pixbuf.new_from_file_at_scale(c, 600, 900, True)
                 except GLib.Error: pass
-            try: return (GdkPixbuf.Pixbuf.new_from_file_at_scale(wide, 1920, -1, True) if wide else None), big
-            except GLib.Error: return None, big
+            try: return (GdkPixbuf.Pixbuf.new_from_file_at_scale(wide, 1920, -1, True) if wide else None) or big and soft(big), big
+            except GLib.Error: return big and soft(big), big
         def got(p):
             if mine != self.want: return
-            wide, big = p or (None, None); big = big or text_tile(g); wide = wide or big.scale_simple(24, 14, GdkPixbuf.InterpType.BILINEAR)      # no wide picture: the cover's colors, softly
+            wide, big = p or (None, None); big = big or text_tile(g); wide = wide or soft(big)
             self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
         GLib.timeout_add(90, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by
     def paint(self, w, c):
@@ -1157,13 +1169,13 @@ class Page(Gtk.Box):
     def compose(self, c, W_, H_):
         p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
         back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
-        for at, a in ((0, .25 if p.get_width() > 100 else .45), (.45, .35 if p.get_width() > 100 else .5), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
+        for at, a in ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
         c.set_source(dim); c.paint(); q = self.cover
         if not q: return
-        high = min(H_ - 56, 540, (W_ * .36) * q.get_height() / q.get_width()); k = high / q.get_height(); wide = q.get_width() * k; x, y = 28, H_ - high - 12; r = 10
-        c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + high - r, 0), (x + r, y + high - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
-        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, W_ - x - wide - 60) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
-        c.move_to(x + wide + 28, H_ - t.get_pixel_size()[1] - 18); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t)
+        x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
+        c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
+        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, W_ - left - 32) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
+        c.move_to(left, max(8, mid - t.get_pixel_size()[1] - 22)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t)
 
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""

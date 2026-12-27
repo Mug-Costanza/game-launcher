@@ -149,6 +149,23 @@ def put(e, match, replace=False):
             if not pic and size and (cover or e["cover"]): pic = spread(cover or GdkPixbuf.Pixbuf.new_from_file(e["cover"]), *size)
             if pic: save(pic, f"{d}/{i}{p}.png"); done.add(p)
     return bool(done)
+def widen(say, force, state, key_time):
+    """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
+    tried = state.setdefault("wide", {})
+    for e in entries():
+        to = L.wide_file(e["id"])
+        if e["id"].startswith("steam:") or os.path.exists(to) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
+        say(f"Looking for a wide picture of {e['name']}\u2026")
+        try:
+            for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
+                d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
+                if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
+                    if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
+                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); break
+            else: tried[e["id"]] = time.time()
+        except Offline: return True
+        except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
+    return False
 def size(path):
     i = path and GdkPixbuf.Pixbuf.get_file_info(path); return i[1:] if i and i[0] else (0, 0)
 def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"]) and 0 < max(size(e["cover"])) < SHARP
@@ -186,6 +203,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); soft.pop(e["id"], None)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
+    if not broken: widen(say, force, state, key_time)
     write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; } button:hover { background: #33373e; }
