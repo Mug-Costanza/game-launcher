@@ -3,7 +3,8 @@
 One window with every game on a Linux PC: Steam, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11).
 
 - **Nine views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack. `v` or Ctrl+1 to 9.
-- **Fifteen themes**: Default, Black, Light, Amber, Deep Blue, Terminal, Synthwave, Crimson, Forest, Violet, Frost, Copper, Paper, Pocket, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
+- **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
+- **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
 - **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse and an Xbox controller work too. The controller can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.

@@ -2,7 +2,7 @@
 """All Games: one window with every game on this PC - Steam, Minecraft, Roblox, Project 06 and the emulator games.
 The list is read fresh each time it opens, so new Steam games and newly copied ROMs appear by themselves.
 Nine views, remembered: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack (the button at the top right, v, Ctrl+1 to 9, or Ctrl+Tab for the next).
-Fifteen themes, remembered: at the bottom of the same menu, or t for the next.
+Twenty-five themes, remembered: at the bottom of the same menu, or t for the next. Customize there makes themes of your own.
 Keys work as in Vim: h j k l move (so do w a s d), q and e jump by letter, / searches, Enter plays, m is favorite, r a random game, ? shows all of them. Arrow keys, the mouse and an Xbox controller work too.
 It closes while you play and comes back, in the same place, when the game closes."""
 import ctypes, glob, json, math, os, re, struct, subprocess, sys, threading, time
@@ -331,6 +331,8 @@ scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: 
 list, list row { background: #17181b; } list row { padding: 3px 10px; border-radius: 8px; outline: none; } list row:hover { background: #202226; } list row:focus, list row:selected { background: #343a44; }
 .title.big { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .dice:hover { background: #343a44; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .arrow:hover { background: #343a44; } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
 popover, popover.background { background: #202226; border: 1px solid #3a3e46; border-radius: 12px; padding: 8px; } popover button { border-radius: 10px; padding: 10px 12px; } popover button:focus { background: #343a44; } popover button label { font-size: 9pt; }
+popover scrolledwindow, popover viewport { background: none; } colorbutton button { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 4px; } checkbutton check { background: #232529; border: 1px solid #34373d; } combobox button { background: #232529; border: 1px solid #34373d; border-radius: 8px; }
+window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:hover { background: #3c3f45; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 """
@@ -375,7 +377,36 @@ THEMES = {
     "copper": ("Copper", "#14110f #221d19 #4a3527 #57412f #b8a08c #e8d8c8 #fff6ec #f0a56b #ffd25e", dict(tile=0x4a382a, shine=(2.4, 1.5, .8))),
     "paper": ("Paper", "#f1e8d6 #fbf6ea #e6d4ae #c4b28f #61523a #33291a #1a130a #8a3b12 #7a5200", dict(tile=0xdacbad, panel=1., wait=.9, shine=(1.4, 1.3, 1.1), logo="#33291a")),
     "pocket": ("Pocket", "#c4cfa1 #d3dcb4 #aebd83 #8b9b63 #354120 #1f2b12 #0f1a08 #1f4710 #573f00", dict(tile=0xa9b885, panel=1., wait=.9, shine=(1.0, 1.3, .7), logo="#1f2b12")),
+    "ocean": ("Ocean", "#04181c #0a2a30 #145058 #226068 #8fc4c9 #d2eef0 #ffffff #4fe0d8 #ffd66b", dict(tile=0x15484f, shine=(.6, 2.3, 2.4))),
+    "rose": ("Rose", "#1f0f18 #331a28 #5c2c46 #724059 #d6a3bc #f6dbe7 #ffffff #ff9cc4 #ffd37a", dict(tile=0x55293f, shine=(2.8, 1.1, 1.9))),
+    "sunset": ("Sunset", "#23101c #3a1a26 #6b2f35 #7d4245 #e3b09c #ffe1d0 #fff5ec #ff9e5e #ffd95a", dict(tile=0x5f2b33, shine=(3.0, 1.3, 1.0))),
+    "coffee": ("Coffee", "#1b1411 #2a201b #4e3b30 #604b3e #c4ab98 #ecdccd #fff8f0 #e8b886 #ffd367", dict(tile=0x46362c, shine=(2.2, 1.6, 1.2))),
+    "neon": ("Neon", "#08080c #12121a #2a1f4d #3b2d6b #a79fd0 #e4e0ff #ffffff #3dffb0 #fff04a", dict(tile=0x261c47, shine=(1.4, 1.0, 3.2))),
+    "gold": ("Black and Gold", "#0b0a08 #171511 #3a3118 #51441f #b8a878 #e8dcb8 #fff4d0 #f0c64a #ffd84d", dict(tile=0x332b15, shine=(2.4, 1.9, .7))),
+    "sharp": ("High Contrast", "#000000 #000000 #003a70 #ffffff #ffffff #ffffff #ffffff #ffff00 #ffff00", dict(tile=0x202020, panel=0., shine=(0, 0, 0))),
+    "sky": ("Sky", "#dcebf7 #f3f9fe #b9d7ee #93b6d1 #3b5266 #17293a #081521 #0b4f8a #6b4a00", dict(tile=0xbdd3e4, panel=1., wait=.9, shine=(1.1, 1.3, 1.5), logo="#17293a")),
+    "mint": ("Mint", "#dff2e6 #f4fbf6 #b7dfc6 #92bfa3 #365645 #152b1f #08170f #0a5c36 #644900", dict(tile=0xbfdccb, panel=1., wait=.9, shine=(1.1, 1.5, 1.2), logo="#152b1f")),
+    "candy": ("Candy", "#fde6ef #fff6fa #f7c6da #dc9fb8 #6d3d52 #3b1a29 #210b15 #a3134f #734800", dict(tile=0xefc7d6, panel=1., wait=.9, shine=(1.5, 1.1, 1.3), logo="#3b1a29")),
     "cover": ("From Cover", "#2a2738 rgba(0,0,0,.30) rgba(255,255,255,.17) rgba(255,255,255,.22) #cdd1da #eceef2 #ffffff #ffffff #ffd24a", dict(seen=0., wait=1.35, shine=(1.8, 1.8, 1.8), own=True, css="popover, popover.background, .guide, .message, tooltip { background: #1c1b22; } .arrow { background: rgba(0,0,0,.45); }"))}
+PLAIN = "#17181b #232529 #343a44 #34373d #8b9099 #dddddd #f2f3f5 #8fc7ff #ffcc40"      # Default's own colors
+PARTS = ("Background", "Cards and menus", "Chosen item", "Borders", "Quiet text", "Text", "Titles", "Accent", "Stars")
+def light(h): r, g, b = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb(h)); return .2126 * r + .7152 * g + .0722 * b
+def contrast(a, b): a, b = sorted((light(a), light(b))); return (b + .05) / (a + .05)
+def own_theme(name, colors, mono=False, scan=False):
+    """A theme from nine colors that somebody chose; what the drawn parts need follows from those."""
+    c = rgb(colors[2]); mid = sum(c) / 3 or 1; more = dict(tile=int("".join(f"{round((int(colors[1][i:i + 2], 16) + 2 * int(colors[2][i:i + 2], 16)) / 3):02x}" for i in (1, 3, 5)), 16), shine=tuple(min(3.4, 1.7 * v / mid) for v in c))
+    if light(colors[0]) > .35: more.update(panel=1., wait=.9, shine=(1.3, 1.3, 1.3), logo=colors[5])
+    if scan: more.update(scan=.30, own=True)
+    if mono: more["css"] = THEMES["terminal"][2]["css"]
+    return name, " ".join(colors), more
+def readable(colors):
+    """The same colors with the letters made lighter or darker where they are hard to read."""
+    out = list(colors)
+    for n in range(4, 9):
+        for to in ((255, 0) if light(colors[0]) < .18 else (0, 255)):
+            best = next((h for h in ("#" + "".join(f"{round(int(colors[n][i:i + 2], 16) * (1 - k / 40) + to * k / 40):02x}" for i in (1, 3, 5)) for k in range(41)) if min(contrast(h, b) for b in colors[:3]) >= 4.5), None)
+            if best: out[n] = best; break
+    return out
 LOOK = {"logo": (.87, .88, .9)}                                              # the present theme's drawn colors; "logo" is always there, the rest only where it differs from Default
 def rgb(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
 def ground(color):
@@ -384,7 +415,7 @@ def ground(color):
 def swatch(k):
     """A theme's colors in small, for its button."""
     def draw(w, c):
-        p = [rgb(x) if x[0] == "#" else None for x in (THEMES[k][1] or "#17181b #232529 #343a44 #34373d #8b9099 #dddddd #f2f3f5 #8fc7ff #ffcc40").split()]; c.arc(12, 12, 10.5, 0, 6.2832); c.set_source_rgb(*p[0])
+        p = [rgb(x) if x[0] == "#" else None for x in (THEMES[k][1] or PLAIN).split()]; c.arc(12, 12, 10.5, 0, 6.2832); c.set_source_rgb(*p[0])
         if k == "cover": l = cairo.LinearGradient(2, 2, 22, 22); [l.add_color_stop_rgb(n / 3, *q) for n, q in enumerate(((.75, .2, .35), (.75, .5, .15), (.1, .5, .45), (.3, .25, .75)))]; c.set_source(l)
         c.fill_preserve(); c.set_source_rgb(.5, .5, .5); c.set_line_width(1.2); c.stroke(); c.arc(12, 12, 4.5, 0, 6.2832); c.set_source_rgb(*p[7]); c.fill()
     a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(24, 24); a.connect("draw", draw); return a
@@ -971,6 +1002,11 @@ class Launcher(Gtk.Application):
         super().__init__(application_id="local.allgames.Launcher", **k); self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = {"linux": Pad, "win": XPad, "mac": NoPad}[SYS](self.press)
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
+        self.mine = {}
+        try:
+            for i, t in json.load(open(STATE)).get("themes", {}).items():
+                if i.startswith("my:") and len(t["colors"]) == 9 and all(re.fullmatch(r"#[0-9a-f]{6}", c) for c in t["colors"]): self.mine[i] = t; THEMES[i] = own_theme(str(t["name"]), t["colors"], bool(t.get("mono")), bool(t.get("scan")))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e: print("own themes:", repr(e), file=sys.stderr)
         try: self.theme = json.load(open(STATE))["theme"]
         except (OSError, ValueError, KeyError, TypeError): self.theme = "default"
         try: self.back = json.loads(os.environ.pop("GAME_LAUNCHER_BACK", "{}")); self.group = self.back.get("group", "All"); self.cur = self.back.get("game")
@@ -987,7 +1023,7 @@ class Launcher(Gtk.Application):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -1060,13 +1096,46 @@ class Launcher(Gtk.Application):
     def dress(self, top, menu, css):
         """What themes and the clock add to the window: the buttons below the views, and the date and time at the top right."""
         self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop); menu.attach(Gtk.Separator(margin=6), 0, 3, 3, 1)
-        for n, k in enumerate(THEMES): b = self.picks[k] = Gtk.Button(); row = Gtk.Box(spacing=8); row.add(swatch(k)); row.add(Gtk.Label(label=THEMES[k][0])); b.add(row); b.connect("clicked", lambda _b, k=k: self.wear(k)); menu.attach(b, n % 3, 4 + n // 3, 1, 1)
+        self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); menu.attach(box, 0, 4, 3, 1); self.theme_buttons()
+        b = self.make = Gtk.Button(label="Customize…", tooltip_text="Make a theme of your own from the present one, or change yours"); b.connect("clicked", lambda *_: self.customize()); menu.attach(b, 0, 5, 3, 1)
         menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint())
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
         self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"; self.full = SYS != "linux" and day_clock()
         self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: self.tell())      # also right after the PC slept
         top.connect("size-allocate", lambda _w, a: (a.width >= 960) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= 960) and False)); self.tell(); self.wear(self.theme, False)
+    def theme_buttons(self):
+        for w in self.themes.get_children(): self.themes.remove(w)
+        for k in [k for k in self.picks if k not in dict(VIEWS)]: del self.picks[k]
+        for n, k in enumerate(THEMES): b = self.picks[k] = Gtk.Button(); row = Gtk.Box(spacing=8); row.add(swatch(k)); l = Gtk.Label(label=THEMES[k][0], ellipsize=Pango.EllipsizeMode.END, max_width_chars=16); row.add(l); b.add(row); b.connect("clicked", lambda _b, k=k: self.wear(k)); self.themes.attach(b, n % 3, n // 3, 1, 1)
+        self.themes.show_all()
+    def customize(self):
+        """A small window for nine colors, a name and two switches. The big window shows every change at once; Cancel puts the old theme back."""
+        was = self.theme; mine = self.mine.get(was); self.menu.popdown(); colors = list(mine["colors"]) if mine else (PLAIN if was in ("default", "cover") else THEMES[was][1]).split(); d = self.editor = Gtk.Window(title="Customize theme", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.done = False; d.get_style_context().add_class("editor")      # it keeps its own colors, so that it stays readable whatever is chosen
+        g = Gtk.Grid(row_spacing=8, column_spacing=12, margin=18); d.add(g); y = 0; self.wells = []
+        def row(text, w): nonlocal y; g.attach(Gtk.Label(label=text, xalign=0), 0, y, 1, 1); g.attach(w, 1, y, 2, 1); y += 1; return w
+        d.name = row("Name", Gtk.Entry(text=mine["name"] if mine else "My theme", max_length=24, hexpand=True)); bases = [k for k in THEMES if k != "cover"]; d.base = Gtk.ComboBoxText(); [d.base.append(k, THEMES[k][0]) for k in bases]; row("Start from", d.base); d.base.set_active_id(was if was in bases else "default")
+        def pour(cs):
+            colors[:] = cs
+            for b, h in zip(self.wells, cs): c = Gdk.RGBA(); c.parse(h); b.set_rgba(c)
+            show()
+        def picked(b, n): c = b.get_rgba(); colors[n] = "#" + "".join(f"{round(v * 255):02x}" for v in (c.red, c.green, c.blue)); show()
+        for n, part in enumerate(PARTS): c = Gdk.RGBA(); c.parse(colors[n]); b = Gtk.ColorButton(rgba=c, title=part); b.connect("color-set", picked, n); self.wells.append(row(part, b))
+        d.mono = row("Typewriter letters", Gtk.CheckButton(active=bool(mine and mine.get("mono") or was in ("amber", "terminal")))); d.scan = row("Scan lines", Gtk.CheckButton(active=bool(mine and mine.get("scan") or was in ("amber", "terminal"))))
+        d.warn = Gtk.Label(xalign=0, wrap=True, max_width_chars=38); d.fix = Gtk.Button(label="Make it readable"); g.attach(d.warn, 0, y, 2, 1); g.attach(d.fix, 2, y, 1, 1); y += 1
+        def show(*_):
+            THEMES["~"] = own_theme("", colors, d.mono.get_active(), d.scan.get_active()); self.wear("~", False); THEMES.pop("~"); hard = [PARTS[n].lower() for n in range(4, 9) if min(contrast(colors[n], b) for b in colors[:3]) < 3]
+            d.warn.set_text(("Hard to read: " + ", ".join(hard) + ".") if hard else ""); d.fix.set_sensitive(bool(hard))
+        def keep(new):
+            i = was if mine and not new else f"my:{max([int(k[3:]) for k in self.mine if k[3:].isdigit()] or [0]) + 1}"; name = d.name.get_text().strip() or "My theme"; self.mine[i] = dict(name=name, colors=list(colors), mono=d.mono.get_active(), scan=d.scan.get_active()); THEMES[i] = own_theme(name, colors, d.mono.get_active(), d.scan.get_active()); close(i)
+        def drop(*_): del self.mine[was], THEMES[was]; close("default")
+        def close(to): d.done = True; self.theme_buttons(); self.wear(to); d.destroy(); self.normal(); self.say(f"Theme: {THEMES[to][0]}", 1.5)
+        d.connect("destroy", lambda *_: d.done or not self.win or self.wear(was, False)); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True))
+        d.base.connect("changed", lambda b: pour((THEMES[b.get_active_id()][1] or PLAIN).split())); d.mono.connect("toggled", show); d.scan.connect("toggled", show); d.fix.connect("clicked", lambda *_: pour(readable(colors)))
+        low = Gtk.Box(spacing=6, margin_top=6); g.attach(low, 0, y, 3, 1); d.buttons = {}
+        for text, act, on in (("Delete", drop, mine), ("Cancel", lambda *_: d.destroy(), True), ("Save as new", lambda *_: keep(True), mine), ("Save", lambda *_: keep(False), True)):
+            if on: b = d.buttons[text] = Gtk.Button(label=text); b.connect("clicked", act); low.pack_start(b, True, True, 0)
+        d.buttons["Save"].get_style_context().add_class("on"); show(); d.show_all()
     def tell(self):
         """Show the time, and again when the next minute begins."""
         self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.system.get_boolean("clock-use-24h") if self.system else self.full
@@ -1079,7 +1148,8 @@ class Launcher(Gtk.Application):
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = more.get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
-        for k in THEMES: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
+        for k in THEMES:
+            if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
         if c.gl and "" in c.tex and c.area.get_realized(): c.area.make_current(); c.gl.forget(c.tex.pop(""))      # the plain tile has the theme's color
         def again(w):                                                        # logos already on show get the theme's color
             if hasattr(w, "shown"): show_logo(w, *w.shown)
@@ -1275,10 +1345,10 @@ class Launcher(Gtk.Application):
         if 0 <= i < len(self.boxes): k = self.boxes[i].get_children(); k[0 if way == Gtk.DirectionType.DOWN else -1].grab_focus(); return True
         return False
     def menu_key(self, k):
-        k = {"w": "k", "a": "h", "s": "j", "d": "l", "q": "h", "e": "l"}.get(k, k); order = [*dict(VIEWS), *THEMES]; f = self.win.get_focus(); i = next((n for n, v in enumerate(order) if self.picks[v] is f), order.index(self.view)); step = {"h": -1, "Left": -1, "l": 1, "Right": 1, "k": -3, "Up": -3, "j": 3, "Down": 3}.get(k)
-        if step: self.picks[order[i + step]].grab_focus() if 0 <= i + step < len(order) else None
-        elif k and k[-1:] in "123456789" and (len(k) == 1 or k.startswith("KP_")): self.picks[order[int(k[-1]) - 1]].clicked()
-        elif k in ("Return", "KP_Enter", "o", "space"): self.picks[order[i]].clicked()
+        k = {"w": "k", "a": "h", "s": "j", "d": "l", "q": "h", "e": "l"}.get(k, k); order = [self.picks[v] for v in (*dict(VIEWS), *THEMES)] + [self.make]; f = self.win.get_focus(); i = order.index(f) if f in order else list(dict(VIEWS)).index(self.view); step = {"h": -1, "Left": -1, "l": 1, "Right": 1, "k": -3, "Up": -3, "j": 3, "Down": 3}.get(k)
+        if step: order[min(i + step, len(order) - 1)].grab_focus() if i + step >= 0 else None
+        elif k and k[-1:] in "123456789" and (len(k) == 1 or k.startswith("KP_")): order[int(k[-1]) - 1].clicked()
+        elif k in ("Return", "KP_Enter", "o", "space"): order[i].clicked()
         elif k in ("Escape", "v"): self.menu.popdown(); self.normal()
         return True
     def key(self, w, e):
