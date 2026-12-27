@@ -115,16 +115,55 @@ def wiiu_file(d, depth=3):
 def has_disc_key(path):                                                  # only whether there is one besides Cemu's own example
     return any(k.lower() != "541b9889519b27d363cd21604b97c67a" for k in re.findall(r"^\s*([0-9A-Fa-f]{32})\b", read(path), re.M))
 def disc(name): return int((re.search(r"\((?:Disc|Disk|CD) (\d+)", name, re.I) or [0, 1])[1])
+def installed(app): return any(os.path.isdir(d + "/flatpak/app/" + app) for d in ("/var/lib", HOME + "/.local/share"))
+
+# --- the other consoles: they show up as soon as there are games in their folder. Folders (any of them, in the ROMs folders), name, where the box art is, file endings (the first ones go first),
+# RetroArch's cores that can play it, and an emulator of its own, which goes before RetroArch: the Steam Deck uses the same ones, so that the saves fit both.
+RETRO = "org.libretro.RetroArch"; CORES = f"{HOME}/.var/app/{RETRO}/config/retroarch/cores/"; ZIP = " .zip .7z"; DISC = ".m3u .chd .cue"
+OTHERS = {"org.ppsspp.PPSSPP": ("PPSSPP", lambda f: ("--fullscreen", f)), "net.kuribo64.melonDS": ("melonDS", lambda f: ("-f", f)),
+          "org.flycast.Flycast": ("Flycast", lambda f: ("-config", "window:fullscreen=yes", f)), "net.rpcs3.RPCS3": ("RPCS3", lambda f: ("--no-gui", "--fullscreen", f)), "app.xemu.xemu": ("xemu", lambda f: ("-full-screen", "-dvd_path", f)), "io.github.ryubing.Ryujinx": ("Ryujinx", lambda f: ("--fullscreen", f))}
+MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d, n, box, e, c, o in (
+    ("nes", "nes", "NES", "Nintendo - Nintendo Entertainment System", ".nes .unf .unif" + ZIP, "mesen nestopia fceumm", ""), ("famicom", "famicom", "Famicom", "Nintendo - Nintendo Entertainment System", ".nes .unf .unif" + ZIP, "mesen nestopia fceumm", ""),
+    ("fds", "fds", "Famicom Disk System", "Nintendo - Family Computer Disk System", ".fds" + ZIP, "mesen nestopia fceumm", ""), ("snes", "snes", "Super Nintendo", "Nintendo - Super Nintendo Entertainment System", ".sfc .smc .fig .swc" + ZIP, "snes9x bsnes mesen-s", ""),
+    ("sfc", "sfc superfamicom", "Super Famicom", "Nintendo - Super Nintendo Entertainment System", ".sfc .smc .fig .swc" + ZIP, "snes9x bsnes mesen-s", ""), ("gb", "gb gameboy", "Game Boy", "Nintendo - Game Boy", ".gb" + ZIP, "gambatte mgba sameboy", ""),
+    ("gbc", "gbc gameboycolor", "Game Boy Color", "Nintendo - Game Boy Color", ".gbc .gb" + ZIP, "gambatte mgba sameboy", ""), ("gba", "gba gameboyadvance", "Game Boy Advance", "Nintendo - Game Boy Advance", ".gba" + ZIP, "mgba vbam gpsp", ""),
+    ("vb", "virtualboy vb", "Virtual Boy", "Nintendo - Virtual Boy", ".vb .vboy" + ZIP, "mednafen_vb", ""), ("nds", "nds ds", "Nintendo DS", "Nintendo - Nintendo DS", ".nds .dsi" + ZIP, "melondsds melonds desmume", "net.kuribo64.melonDS"),
+    ("switch", "switch", "Nintendo Switch", "", ".nsp .xci .nca .nro", "", "io.github.ryubing.Ryujinx"),
+    ("ps1", "ps1 psx playstation", "PlayStation", "Sony - PlayStation", DISC + " .pbp .ecm .iso .img", "mednafen_psx_hw swanstation pcsx_rearmed mednafen_psx", ""), ("ps3", "ps3", "PlayStation 3", "Sony - PlayStation 3", ".iso", "", "net.rpcs3.RPCS3"),
+    ("psp", "psp", "PSP", "Sony - PlayStation Portable", ".iso .cso .chd .pbp", "ppsspp", "org.ppsspp.PPSSPP"), ("xbox", "xbox", "Xbox", "Microsoft - Xbox", ".iso .xiso", "", "app.xemu.xemu"),
+    ("sg1000", "sg1000 sg-1000", "SG-1000", "Sega - SG-1000", ".sg" + ZIP, "genesis_plus_gx bluemsx", ""), ("sms", "mastersystem sms", "Sega Master System", "Sega - Master System - Mark III", ".sms" + ZIP, "genesis_plus_gx picodrive", ""),
+    ("genesis", "genesis megadrive md", "Sega Genesis", "Sega - Mega Drive - Genesis", ".md .gen .smd .68k .bin" + ZIP, "genesis_plus_gx picodrive blastem", ""), ("gg", "gamegear gg", "Sega Game Gear", "Sega - Game Gear", ".gg" + ZIP, "genesis_plus_gx gearsystem", ""),
+    ("segacd", "segacd megacd", "Sega CD", "Sega - Mega-CD - Sega CD", DISC + " .iso", "genesis_plus_gx picodrive", ""), ("sega32x", "sega32x 32x", "Sega 32X", "Sega - 32X", ".32x" + ZIP, "picodrive", ""),
+    ("saturn", "saturn", "Sega Saturn", "Sega - Saturn", DISC + " .ccd .iso", "mednafen_saturn kronos yabasanshiro yabause", ""), ("dreamcast", "dreamcast dc", "Sega Dreamcast", "Sega - Dreamcast", ".m3u .chd .gdi .cdi .cue", "flycast", "org.flycast.Flycast"),
+    ("atari2600", "atari2600", "Atari 2600", "Atari - 2600", ".a26 .bin" + ZIP, "stella stella2014", ""), ("atari5200", "atari5200", "Atari 5200", "Atari - 5200", ".a52 .car .bin" + ZIP, "a5200 atari800", ""), ("atari7800", "atari7800", "Atari 7800", "Atari - 7800", ".a78 .bin" + ZIP, "prosystem", ""),
+    ("lynx", "atarilynx lynx", "Atari Lynx", "Atari - Lynx", ".lnx .lyx" + ZIP, "handy mednafen_lynx", ""), ("jaguar", "atarijaguar jaguar", "Atari Jaguar", "Atari - Jaguar", ".j64 .jag .rom" + ZIP, "virtualjaguar", ""),
+    ("pce", "pcengine tg16 turbografx16 pce", "TurboGrafx-16", "NEC - PC Engine - TurboGrafx 16", ".pce" + ZIP, "mednafen_pce mednafen_pce_fast", ""), ("pcecd", "pcenginecd tgcd turbografxcd", "TurboGrafx-CD", "NEC - PC Engine CD - TurboGrafx-CD", DISC, "mednafen_pce mednafen_pce_fast", ""),
+    ("neogeo", "neogeo", "Neo Geo", "SNK - Neo Geo", ".zip .7z", "fbneo", ""), ("neogeocd", "neogeocd", "Neo Geo CD", "SNK - Neo Geo CD", DISC, "neocd fbneo", ""), ("ngp", "ngp", "Neo Geo Pocket", "SNK - Neo Geo Pocket", ".ngp" + ZIP, "mednafen_ngp race", ""), ("ngpc", "ngpc", "Neo Geo Pocket Color", "SNK - Neo Geo Pocket Color", ".ngc .ngpc .ngp" + ZIP, "mednafen_ngp race", ""),
+    ("wonderswan", "wonderswan", "WonderSwan", "Bandai - WonderSwan", ".ws" + ZIP, "mednafen_wswan", ""), ("3do", "3do", "3DO", "The 3DO Company - 3DO", DISC + " .iso", "opera", ""), ("cdi", "cdimono1 cdi", "CD-i", "Philips - CD-i", DISC, "same_cdi", ""), ("intv", "intellivision", "Intellivision", "Mattel - Intellivision", ".int .rom .bin" + ZIP, "freeintv", ""),
+    ("coleco", "colecovision coleco", "ColecoVision", "Coleco - ColecoVision", ".col .rom" + ZIP, "gearcoleco bluemsx", ""), ("vectrex", "vectrex", "Vectrex", "GCE - Vectrex", ".vec .bin" + ZIP, "vecx", ""), ("odyssey2", "odyssey2", "Magnavox Odyssey 2", "Magnavox - Odyssey2", ".bin" + ZIP, "o2em", ""), ("channelf", "channelf", "Channel F", "Fairchild - Channel F", ".chf .bin" + ZIP, "freechaf", ""),
+    ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""))}
+for k, (d, n, _box, e, _cores, own) in MORE.items():
+    app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [f"{r}/{x}" for r in ROMS for x in d if x != k])
+def core(s):
+    """The first of RetroArch's cores for a system that is there, or None."""
+    return next((f for f in (f"{CORES}{c}_libretro.so" for c in MORE[s][4]) if os.path.exists(f)), None)
+def disc_file(d, s):
+    """The game in a folder of its own: the ending named first counts first, so a disc's .cue goes before its parts."""
+    if s == "ps3" and os.path.exists(d + "/PS3_GAME/USRDIR/EBOOT.BIN"): return d
+    try: names = sorted(os.listdir(d))
+    except OSError: return None
+    return next((os.path.join(d, n) for e in SYSTEMS[s][3] for n in names if n.lower().endswith(e) and not n.startswith(".")), None)
 def rom_games():
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
         for d in [r + "/" + s for r in ROMS] + extra:
             try: names = sorted(os.listdir(d))
             except OSError: continue
+            if s in MORE: names.sort(key=lambda n: next((i for i, e in enumerate(ends) if n.lower().endswith(e)), -1))      # a list of discs before the discs, a .cue before its parts
             for n in names:
                 p = os.path.join(d, n)
                 if n.startswith("."): continue
-                if os.path.isdir(p): f = wiiu_file(p) if s == "wiiu" and n != "From Steam Deck" else None
+                if os.path.isdir(p): f = wiiu_file(p) if s == "wiiu" and n != "From Steam Deck" else disc_file(p, s) if s in MORE else None
                 else: f = p if n.lower().endswith(ends) else None
                 if f: found.setdefault((nice(n).casefold(), disc(n)), (n, f))             # the first place wins: the 2 TB drive
         for (key, number), (n, f) in found.items():
@@ -135,10 +174,10 @@ def rom_games():
                 yield game(f"rom:{s}:{key}:mouse", nice(n) + " (Mouse)", title, flat(PRIMEHACK, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
 def rom_command(s, discs):
     app = SYSTEMS[s][2]; f = discs[0]
+    if s in MORE: return flat(app, "-f", "-L", core(s) or f"{CORES}{(MORE[s][4] or ['none'])[0]}_libretro.so", f) if app == RETRO else flat(app, *OTHERS[app][1](f))
     return {"gc": lambda: flat(app, "-b", "-C", "Dolphin.Display.Fullscreen=True", *[x for d in discs for x in ("-e", d)]), "wii": lambda: flat(app, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f),
             "wiiu": lambda: flat(app, "-f", "-g", f), "n64": lambda: flat(app, "-f", "-n", "-q", f), "n3ds": lambda: flat(app, "--command=azahar", "-f", f),
             "ps2": lambda: flat(app, "-batch", "-fullscreen", "--", f), "xbox360": lambda: [XENIA, f]}[s]()
-def installed(app): return any(os.path.isdir(d + "/flatpak/app/" + app) for d in ("/var/lib", HOME + "/.local/share"))
 def emulators():
     seen = set()
     for s, (_, name, app, _, _) in SYSTEMS.items():
@@ -156,6 +195,7 @@ def trouble(g):
     s = g.get("system"); app = g.get("app")
     if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name']} isn't installed any more."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
+    if s in MORE and app == RETRO and not core(s): return f"RetroArch needs a core for {g['group']} first. Open RetroArch (under Emulators), then Online Updater > Core Downloader, and get \"{MORE[s][4][0]}\"."
     if s:
         if not os.path.exists(g["file"]): return "The game's file is gone. Press Refresh, or copy it again with Steam Deck Games."
         if s == "xbox360" and not glob.glob(HOME + "/Games/Xenia/app/*.AppImage"): return "Xenia is missing, and Xbox 360 games need it."
@@ -813,7 +853,8 @@ class Launcher(Gtk.Application):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(placeholder_text="Press / to search your games"); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
-        b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
+        b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
+        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
         self.dice = b = Gtk.Button(can_focus=False, tooltip_text="Random game (r)"); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False, tooltip_text="Change the view (v)"); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         for n, (k, name) in enumerate(VIEWS):
@@ -824,7 +865,7 @@ class Launcher(Gtk.Application):
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, lambda g: ago(self.when(g))); self.stack.add_named(self.shelf, "shelf")
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head = Gtk.Box(spacing=4, margin_start=58, margin_end=20); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(lists, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP and (self.search.grab_focus() or True)); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         for n, (k, what) in enumerate(GUIDE): c, y = divmod(n, 10); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c); l.get_style_context().add_class("key"); card.attach(l, c * 2, y, 1, 1); card.attach(Gtk.Label(label=what, xalign=0), c * 2 + 1, y, 1, 1)
@@ -846,6 +887,24 @@ class Launcher(Gtk.Application):
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
         threading.Thread(target=work, daemon=True).start()
+    def find_art(self):
+        """The button: look for every missing or blurry cover now, also those that were looked for lately, and say what came of it."""
+        self.finder.set_sensitive(False); self.say("Looking for artwork…")
+        def work():
+            try: p = subprocess.run([HOME + "/.local/bin/game-artwork", "--now"], capture_output=True, text=True, timeout=900); r = json.loads(p.stdout.strip().splitlines()[-1])
+            except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e: print("artwork:", repr(e), file=sys.stderr); r = None
+            GLib.idle_add(done, r)
+        def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        def done(r):
+            if not self.win: return
+            self.finder.set_sensitive(True)
+            if r is None: self.say("Looking for artwork didn't work. Try again later.", 7); return
+            t = [f"New artwork for {some(r['added'])}."] if r["added"] else []
+            if r["offline"]: t.append("Not every site could be reached, so try again later.")
+            elif r["without"]: t.append(f"Nothing found for {some(r['without'])}. You can pick a picture yourself in Game Artwork.")
+            elif not t: t.append("Every game has its artwork already.")
+            self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
+        threading.Thread(target=work, daemon=True).start()
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -855,13 +914,13 @@ class Launcher(Gtk.Application):
     def dress(self, top, menu, css):
         """What themes and the clock add to the window: the buttons below the views, and the date and time at the top right."""
         self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop); menu.attach(Gtk.Separator(margin=6), 0, 3, 3, 1)
-        for n, k in enumerate(THEMES): b = self.picks[k] = Gtk.Button(tooltip_text="t for the next theme"); row = Gtk.Box(spacing=8); row.add(swatch(k)); row.add(Gtk.Label(label=THEMES[k][0])); b.add(row); b.connect("clicked", lambda _b, k=k: self.wear(k)); menu.attach(b, n % 3, 4 + n // 3, 1, 1)
+        for n, k in enumerate(THEMES): b = self.picks[k] = Gtk.Button(); row = Gtk.Box(spacing=8); row.add(swatch(k)); row.add(Gtk.Label(label=THEMES[k][0])); b.add(row); b.connect("clicked", lambda _b, k=k: self.wear(k)); menu.attach(b, n % 3, 4 + n // 3, 1, 1)
         menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint())
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
         self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"
         self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: self.tell())      # also right after the PC slept
-        top.connect("size-allocate", lambda _w, a: (a.width >= 860) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= 860) and False)); self.tell(); self.wear(self.theme, False)
+        top.connect("size-allocate", lambda _w, a: (a.width >= 960) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= 960) and False)); self.tell(); self.wear(self.theme, False)
     def tell(self):
         """Show the time, and again when the next minute begins."""
         self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.system and self.system.get_boolean("clock-use-24h")
