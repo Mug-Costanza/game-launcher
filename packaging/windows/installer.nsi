@@ -41,6 +41,8 @@ Section
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateShortcut "$SMPROGRAMS\All Games.lnk" "$INSTDIR\All Games.exe"
     CreateShortcut "$SMPROGRAMS\Game Artwork.lnk" "$INSTDIR\Game Artwork.exe"
+    DetailPrint "Making a ROMs folder for each console"
+    ExecWait '"$INSTDIR\runtime\bin\pythonw.exe" -I -X utf8 "$INSTDIR\app\bin\game-launcher" --folders'
     WriteRegStr HKCU "${KEY}" "DisplayName" "All Games"
     WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\All Games.exe"
@@ -50,7 +52,7 @@ Section
     WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
 SectionEnd
 
-; Favorites and covers in $LOCALAPPDATA\All Games stay, as do all games
+; Favorites and covers in $LOCALAPPDATA\All Games stay, as do all games and the ROMs folders
 Section Uninstall
     RMDir /r "$INSTDIR\runtime"
     RMDir /r "$INSTDIR\app"

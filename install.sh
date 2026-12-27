@@ -18,4 +18,5 @@ if [ "${1:-}" != --no-timer ] && systemctl --user show-environment >/dev/null 2>
     mkdir -p "$HOME/.config/systemd/user"; install -m 644 "$here"/systemd/* "$HOME/.config/systemd/user/"
     systemctl --user daemon-reload; systemctl --user enable --now game-artwork.timer
 fi
+"$HOME/.local/bin/game-launcher" --folders || true      # a folder for each console; what is there stays as it is
 echo "Installed. Open \"All Games\" from the menu, or run: ~/.local/bin/game-launcher"

@@ -9,6 +9,7 @@ One window with every game on your PC: Steam, Epic Games, GOG, EA and other stor
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 - **Save sync**: if Syncthing runs on this computer, each emulator game says whether its saves have reached your other devices. It looks at an emulator's whole save folder, and asks only the Syncthing on this computer.
 - **Covers**: the Covers button opens Game Artwork, where you can pick another picture for any game or use your own. `c`, or a right-click on a game, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
+- **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there.
 - **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
 - **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. Arrow keys, the mouse and an Xbox controller work too. On the controller, LB and RB switch between systems. It can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
@@ -29,7 +30,7 @@ Windows 10 or later, 64-bit. Run `All-Games-…-windows-setup.exe`, or unpack th
 - Steam and the emulators are found where their installers put them. Emulators that come as a zip can go in `Games\Emulators` in your user folder.
 - Add game takes an `.exe`, `.bat` or shortcut, an installer (then it asks for the installed game), or anything in the Start menu.
 - Installed games from Epic Games, GOG, the EA app or Origin, Ubisoft Connect, Battle.net, Amazon Games, itch.io and Heroic show up by themselves. GOG and itch.io games start directly, the others through their store's program. **This hasn't been tried with the real store programs yet.**
-- ROMs go in `Games\ROMs` in your user folder.
+- ROMs go in `Games\ROMs` in your user folder. The installer makes a folder there for each console; with the zip, the first start does.
 - An Xbox controller works.
 - Favorites, covers and logs are in `%LOCALAPPDATA%\All Games`. Uninstalling leaves them there.
 
@@ -45,7 +46,7 @@ Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. They are
 
 - Add game takes an app, a script or a game file, but nothing can be dropped on the window.
 - Installed games from Epic Games, GOG, itch.io and Heroic show up by themselves. EA, Ubisoft, Battle.net and Amazon games aren't looked for on a Mac.
-- Emulators are found in Applications, ROMs in `Games/ROMs` in your home folder.
+- Emulators are found in Applications, ROMs in `Games/ROMs` in your home folder. The first start makes a folder there for each console.
 - A controller doesn't work in the launcher, and there are no Xbox 360 games, as Xenia doesn't exist for Mac. Nintendo 64 games use RetroArch.
 - After a game you added to Steam by hand, the window waits in the Dock instead of coming back by itself.
 - Favorites, covers and logs are in `Library/Application Support/All Games` and `Library/Logs`.
@@ -58,7 +59,7 @@ Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. They are
 
 ## Where it looks for games on Linux
 
-Steam in `~/.steam/steam`, ROMs in `~/Games/ROMs` and `/mnt/games/ROMs`. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it.
+Steam in `~/.steam/steam`, ROMs in `~/Games/ROMs` and `/mnt/games/ROMs`. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it. The installer makes a folder for each console, with a list of which is which, and leaves the ones you have as they are; `game-launcher --folders` does the same.
 
 Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If an emulator or a RetroArch core is missing, the launcher says which one. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 

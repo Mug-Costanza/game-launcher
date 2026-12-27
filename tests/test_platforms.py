@@ -121,6 +121,16 @@ class Platforms(unittest.TestCase):
         self.assertEqual({n: (x["group"], x["cmd"], x["folder"]) for n, x in g.items()}, {"Orbit": ("Epic Games", ["open", "com.epicgames.launcher://apps/ns%3Ait%3AOrbit?action=launch&silent=true"], self.home + "/Epic/Orbit"), "Solo": ("Epic Games", ["open", "heroic://launch/legendary/Solo?gui=false"], self.home + "/Heroic/Solo"),
             "Quest": ("GOG", ["open", A + "Quest.app"], A + "Quest.app"), "Paper Boat": ("itch.io", ["open", self.home + "/itch/Boat.app"], self.home + "/itch")})
         with mock.patch.object(m.subprocess, "run", return_value=mock.Mock(stdout=f"  11    11 S+   {A}Quest.app/Contents/MacOS/quest\n")): self.assertTrue(m.still_on("started", g["Quest"]["folder"])()); self.assertFalse(m.still_on("folder", g["Orbit"]["folder"])())
+    def test_rom_folders(self):
+        for platform, extra in (("darwin", 0), ("win32", 0), ("win32", 1)):
+            with self.subTest(platform=platform, extra=extra), tempfile.TemporaryDirectory() as h:
+                m = self.load(platform, {"HOME": h, "LOCALAPPDATA": h + "/data", **({"ALL_GAMES_ROMS": h + "/away"} if extra else {})}); top = h + "/Games/ROMs"
+                self.assertEqual(m.rom_folder(), top); os.makedirs(top + "/mame"); put(top + "/nes/Mine.nes", b"x"); new = m.rom_folders()      # a folder that isn't connected is never made
+                self.assertNotIn("nes", new); self.assertNotIn("arcade", new); self.assertIn("ps2", new); self.assertEqual("xbox360" in new, platform == "win32"); self.assertFalse(os.path.exists(h + "/away"))
+                self.assertIn("PlayStation 2", open(top + "/Which folder is which.txt").read()); self.assertEqual(m.rom_folders(), [])
+                asked = []; a = mock.Mock(group="NES"); a.group = m.SYSTEMS["nes"][0]
+                with mock.patch.object(m, "spawn", asked.append): m.Launcher.open_roms(a)
+                self.assertEqual(asked, [["open", os.path.normpath(top + "/nes")]])
     def test_xinput(self):
         with mock.patch.object(subprocess, "run"): m = self.load("win32", {"LOCALAPPDATA": self.home + "/L"})
         seen = []; pad = m.XPad(seen.append); now = {"b": 0, "lt": 0, "x": 0, "y": 0}

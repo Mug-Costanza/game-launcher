@@ -512,6 +512,20 @@ def cores(): return {"linux": lambda: CORES, "mac": lambda: HOME + "/Library/App
 LIB = {"linux": ".so", "mac": ".dylib", "win": ".dll"}[SYS]
 for k, (d, n, _box, e, _cores, own) in MORE.items():
     app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [f"{r}/{x}" for r in ROMS for x in d if x != k])
+def rom_folder():
+    """Where ROMs belong: the ROMs folder that is there, or else the one to make, on the games drive if there is one."""
+    return next((r for r in ROMS if os.path.isdir(r)), ROMS[-1] if SYS != "linux" else ROMS[not (os.path.isdir(DRIVE) and os.access(DRIVE, os.W_OK))])
+def rom_folders():
+    """Make a folder for each console, and a list of which is which. A console that already has a folder under any of its names keeps that one. Returns the new ones."""
+    top = rom_folder(); os.makedirs(top, exist_ok=True); new = []; lines = []
+    for s, (title, _, _, ends, _) in SYSTEMS.items():
+        d = next((x for x in [s, *(MORE[s][0] if s in MORE else ())] if os.path.isdir(f"{top}/{x}")), None)
+        if not d: d = s; os.mkdir(f"{top}/{d}"); new.append(d)
+        lines.append(f"{d:<12} {title:<24} {' '.join(ends)}")
+    note = top + "/Which folder is which.txt"
+    if not os.path.exists(note):
+        with open(note, "w", encoding="utf-8", newline="\r\n") as o: o.write("Copy your games into the folder of their console, and All Games shows them.\n\n" + "\n".join(sorted(lines, key=lambda l: l[13:].casefold())) + "\n")
+    return new
 def core(s):
     """The first of RetroArch's cores for a system that is there, or None."""
     return next((f for f in (f"{cores()}{c}_libretro{LIB}" for c in MORE[s][4]) if os.path.exists(f)), None)
@@ -1406,7 +1420,7 @@ class NoPad(Pad):
     def on(self, front): pass
 
 GUIDE = [("h j k l, w a s d, arrows", "move (5l moves 5)"), ("gg  G", "first, last (12G: number 12)"), ("0  $", "start, end of the row"), ("q  e", "previous, next letter (or system)"), ("Ctrl+d  Ctrl+u", "half a page on, back"), ("Ctrl+f  Ctrl+b", "a page on, back"), ("/", "search; Enter keeps it, Esc clears"), ("n  N", "next, previous match"), ("Tab  Shift+Tab", "next, previous system"),
-    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)" if DROPS else "add a game"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
+    ("Enter  o", "play"), ("m", "favorite"), ("c", "choose the cover (or right-click)"), ("+", "add a game (or drop its file here)" if DROPS else "add a game"), ("f", "open the ROMs folder"), ("r", "random game"), ("v", "choose a view or theme"), ("t  T", "next, previous theme"), ("gt  gT", "next, previous view"), ("Ctrl+1 to 9", "a view directly"), ("q", "close"), ("Esc", "clear the search, or close"), ("Controller", "A play, B back, X random, Y favorite"), ("LB  RB", "previous, next system"), ("LT  RT", "previous, next letter (hold to go on)"), ("Press a stick", "left: views and themes, right: next theme")]
 if SYS == "mac": GUIDE = GUIDE[:next(i for i, x in enumerate(GUIDE) if x[0] == "Controller")]
 def day_clock():
     """Mac and Windows: whether the system shows the time as 24 hours."""
@@ -1454,6 +1468,7 @@ class Launcher(Gtk.Application):
         self.search = Gtk.SearchEntry(placeholder_text="Press / to search your games"); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Add game", can_focus=False, tooltip_text="Add any program or game file (+)" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
+        b = Gtk.Button(label="ROMs", can_focus=False, tooltip_text="Open the ROMs folder, or the chosen console's folder in it (f)"); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False, tooltip_text="Choose covers yourself (c, or right-click a game)"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.picks = {}
         self.dice = b = Gtk.Button(can_focus=False, tooltip_text="Random game (r)"); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False, tooltip_text="Change the view (v)"); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
@@ -1478,7 +1493,11 @@ class Launcher(Gtk.Application):
     def refresh(self):
         if self.busy: return
         self.busy = True; self.games or self.foot.set_text("Looking for your games…")
-        def work(): g = scan(); self.times(); GLib.idle_add(done, g)
+        def work():
+            if SYS != "linux" and not os.path.exists(STATE):                  # first start: a folder for each console, also where no installer made them
+                try: rom_folders()
+                except OSError as e: print("ROMs folder:", e, file=sys.stderr)
+            g = scan(); self.times(); GLib.idle_add(done, g)
         def done(g):
             self.busy = False
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
@@ -1489,6 +1508,13 @@ class Launcher(Gtk.Application):
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
         threading.Thread(target=work, daemon=True).start()
+    def open_roms(self):
+        """Show the ROMs folder in the file manager; with a console's tab open, that console's folder. Folders that are missing are made first."""
+        s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder()
+        try:
+            rom_folders(); names = [s, *(MORE[s][0] if s in MORE else ())] if s else []; d = next((f"{top}/{n}" for n in names if os.path.isdir(f"{top}/{n}")), top)
+            spawn(["xdg-open" if SYS == "linux" else "open", os.path.normpath(d)]); self.say(f"Opening {d.replace(HOME, '~')}", 3)
+        except OSError as e: self.say(f"The ROMs folder {top.replace(HOME, '~')} can't be opened: {e.strerror}.", 9)
     def add_game(self, file=None, edit=None):
         """The window for games that nothing else finds: choose a file or an installed program, check the name, done."""
         if self.adding: file and self.adding.take(file); self.adding.present(); return
@@ -1583,7 +1609,7 @@ class Launcher(Gtk.Application):
         w.connect("drag-data-received", got)
     def artwork(self, g=None):
         """Open the Game Artwork window, at once for the game given. What is chosen there shows here when this window is in front again."""
-        try: p = subprocess.Popen(program(ARTWORK, *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, **QUIET)
+        try: p = subprocess.Popen(program(ARTWORK, *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL if SYS == "win" else None, **QUIET)      # Windows: or its messages would go to a closed pipe and stop it
         except OSError as e: self.say(f"Game Artwork couldn't open: {e.strerror}.", 5); return
         self.arting = True; self.say(f"Opening the covers for {g['name']}…" if g and g["group"] != "Emulators" else "Opening Game Artwork…", 3)
         def work(): p.wait(); GLib.idle_add(lambda: self.win and self.refresh() and False)
@@ -1933,6 +1959,7 @@ class Launcher(Gtk.Application):
         elif k == "m": self.favorite()
         elif k == "c": held or self.artwork(self.here())
         elif k in ("plus", "KP_Add"): held or self.add_game()
+        elif k == "f": held or self.open_roms()
         elif k == "r": self.random()
         elif k == "v": self.menu.popup()
         elif k in ("t", "T"): held or self.next_theme(n if k == "t" else -n)
@@ -1977,7 +2004,11 @@ class Launcher(Gtk.Application):
     def remember(self, g): self.played[g["id"]] = int(time.time()); self.save()
 
 if __name__ == "__main__":
-    if SYS == "win":
-        try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AllGames")      # its own icon on the taskbar, not Python's
-        except (OSError, AttributeError): pass
-    Launcher().run([])
+    if sys.argv[1:] == ["--folders"]:
+        try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
+        except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
+    else:
+        if SYS == "win":
+            try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AllGames")      # its own icon on the taskbar, not Python's
+            except (OSError, AttributeError): pass
+        Launcher().run([])
