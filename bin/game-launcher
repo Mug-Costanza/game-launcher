@@ -603,7 +603,8 @@ class Covers(Gtk.Box):
         self.star = Gtk.Button(label="\u2606", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Favorite (m)"); self.star.get_style_context().add_class("star"); self.star.connect("clicked", lambda *_: self.here() and (star(self.here()), self.caption())); row.pack_start(self.star, False, False, 0); self.cap.pack_start(row, False, False, 0)
         self.facts = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_bottom=8); self.facts.set_size_request(-1, 20); self.mark = Gtk.Image(xalign=0, no_show_all=True); self.mark.get_style_context().add_class("logo"); self.facts.pack_start(self.mark, False, False, 0)
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0)
-        self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.wish(), self.go()))
+        self.use_gl() if (SYS == "linux" or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.wish(), self.go()))
+    # Mac and Windows: GTK 3 mixes OpenGL with the rest of the window badly there (black or old parts under wine), so it is only used if ALL_GAMES_GL is set.
     def use_gl(self):
         a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(False); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
@@ -1025,7 +1026,7 @@ class Launcher(Gtk.Application):
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal()
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); SYS == "mac" or self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):

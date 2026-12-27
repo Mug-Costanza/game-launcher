@@ -1,6 +1,6 @@
 # All Games
 
-One window with every game on a Linux PC: Steam, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11).
+One window with every game on your PC: Steam, Minecraft, Roblox and emulator games. Made with Python and GTK 3 for Linux Mint (Cinnamon, X11), with versions for Windows and Mac.
 
 - **Nine views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack. `v` or Ctrl+1 to 9.
 - **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
@@ -9,7 +9,7 @@ One window with every game on a Linux PC: Steam, Minecraft, Roblox and emulator 
 - It closes while you play and comes back, in the same place, when the game closes.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
 
-## Install
+## Install on Linux
 
 ```sh
 ./install.sh
@@ -17,7 +17,37 @@ One window with every game on a Linux PC: Steam, Minecraft, Roblox and emulator 
 
 It needs `python3-gi`, `python3-gi-cairo` and `gir1.2-gtk-3.0`, and says so if they are missing. `--no-timer` leaves out the regular look for missing covers. Running it again updates the programs; the version before goes to `~/.local/share/game-launcher/before-update`.
 
-## Where it looks for games
+## Windows
+
+Windows 10 or later, 64-bit. Run `All-Games-…-windows-setup.exe`, or unpack the zip and open `All Games.exe`. Everything it needs is inside. It isn't signed, so Windows may warn about it.
+
+- Steam and the emulators are found where their installers put them. Emulators that come as a zip can go in `Games\Emulators` in your user folder.
+- ROMs go in `Games\ROMs` in your user folder.
+- An Xbox controller works.
+- Favorites, covers and logs are in `%LOCALAPPDATA%\All Games`. Uninstalling leaves them there.
+
+## Mac
+
+It uses GTK and Python from [Homebrew](https://brew.sh), and shows this command if they are missing:
+
+```sh
+brew install gtk+3 pygobject3 adwaita-icon-theme python@3.14
+```
+
+Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. They aren't signed: the first time, choose Open Anyway in System Settings > Privacy & Security. **This version hasn't been tried on a Mac yet.**
+
+- Emulators are found in Applications, ROMs in `Games/ROMs` in your home folder.
+- A controller doesn't work in the launcher, and there are no Xbox 360 games, as Xenia doesn't exist for Mac. Nintendo 64 games use RetroArch.
+- After a game you added to Steam by hand, the window waits in the Dock instead of coming back by itself.
+- Favorites, covers and logs are in `Library/Application Support/All Games` and `Library/Logs`.
+
+## On both
+
+- Other ROM or emulator folders: one a line in `rom-folders.txt` or `emulator-folders.txt` in the favorites folder, or in the variables `ALL_GAMES_ROMS` and `ALL_GAMES_EMULATORS`.
+- Covers are looked for when All Games opens or you press Find artwork; there is no timer.
+- The moving views use simpler drawing than on Linux. Setting `ALL_GAMES_GL=1` turns on OpenGL, which may leave black or old parts in the window.
+
+## Where it looks for games on Linux
 
 Steam in `~/.steam/steam`, ROMs in `~/Games/ROMs` and `/mnt/games/ROMs`. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it.
 
@@ -31,5 +61,7 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 | `bin/game-artwork` | Game Artwork |
 | `logos/` | Logos for 62 systems, found by the system's name or a short form such as SNES or GBA; where they come from is in `logos/SOURCES.txt` |
 | `systemd/` | The timer that looks for missing covers |
+| `packaging/` | Builds the Windows and Mac downloads: `packaging/windows/build.py` (needs wine) and `packaging/macos/build.py` |
+| `tests/` | `test_platforms.py` pretends to be each system and checks what is found and how it would start |
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need.
