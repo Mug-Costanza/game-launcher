@@ -18,15 +18,6 @@ RETRY = 7 * 86400                                                          # loo
 REPOS = {"gc": "Nintendo - GameCube", "wii": "Nintendo - Wii", "wiiu": "Nintendo - Wii U", "n64": "Nintendo - Nintendo 64", "n3ds": "Nintendo - Nintendo 3DS", "ps2": "Sony - PlayStation 2", "xbox360": "Microsoft - Xbox 360", **{k: m[2] for k, m in L.MORE.items() if m[2]}}
 PARTS = {"p": "cover", "": "wide picture", "_hero": "banner", "_logo": "logo"}      # Steam's four pictures for a game that was added by hand
 
-def hold(f, wait):
-    """Lock a file, so that only one of these looks for pictures at a time. OSError if another one does and we don't wait."""
-    if L.SYS != "win": import fcntl; fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB)); return
-    import msvcrt
-    while True:
-        try: msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); return
-        except OSError:
-            if not wait: raise
-            time.sleep(1)
 class Offline(Exception): pass
 def fetch(url, limit=12 << 20, **headers):
     """The bytes at an address, None if there is nothing there, Offline if the site can't be reached."""
@@ -171,7 +162,7 @@ def sharpen(e):
 def auto(say=lambda text: None, force=False, wait=False):
     """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached)."""
     os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
-    try: hold(lock, wait)
+    try: L.hold(lock, wait)
     except OSError: return [], [], None
     state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0
     for e in entries():

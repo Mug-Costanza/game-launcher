@@ -33,8 +33,33 @@ def still_on(kind, ident):
             if state[0] != "Z" and int(pid) != os.getpid() and (ident.casefold() + "/" in command.casefold() if kind == "steam" else group == ident): return True
         return False
     return on
-def come_back(kind, ident, place):
-    """Runs on its own, small and without a window: waits until the game has closed, then opens All Games again."""
+def hold(f, wait=True):
+    """Lock a file until it is closed. OSError if another program has it and we don't wait."""
+    if SYS != "win": import fcntl; fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB)); return
+    import msvcrt
+    while True:
+        try: msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); return
+        except OSError:
+            if not wait: raise
+            time.sleep(.3)
+def swap_in(new, f):
+    """os.replace; Windows refuses while the other program is just reading the old file."""
+    for n in range(40):
+        try: os.replace(new, f); return
+        except PermissionError:
+            if SYS != "win" or n == 39: raise
+            time.sleep(.05)
+def add_time(game, seconds):
+    """Count time played, in a file of its own: the window may be writing its settings at the same moment."""
+    f = DATA + "/time.json"
+    with open(f + ".lock", "w") as lock:
+        hold(lock)
+        try: t = json.load(open(f))
+        except OSError: t = {}
+        except ValueError: os.replace(f, f + ".damaged"); t = {}
+        t[game] = round(t.get(game, 0) + seconds); json.dump(t, open(f + ".new", "w"), indent=1); swap_in(f + ".new", f)
+def come_back(kind, ident, place, game=""):
+    """Runs on its own, small and without a window: waits until the game has closed and counts how long that was, then opens All Games again."""
     turn = DATA + "/playing"; me = str(os.getpid()); open(turn, "w").write(me)
     def on():
         for d in filter(str.isdigit, os.listdir("/proc")):
@@ -53,20 +78,24 @@ def come_back(kind, ident, place):
     while not on():
         if time.monotonic() >= end or not mine(): return
         time.sleep(2)
-    gone = 0
+    gone = 0; since = seen = time.monotonic()                                 # a clock that stands still while the PC sleeps
     while gone < 3:                                                           # some games close and start again by themselves
-        time.sleep(1); gone = 0 if on() else gone + 1
-        if not mine(): return
+        last = time.monotonic()
+        time.sleep(1)
+        if SYS == "win" and time.monotonic() - last > 20: since += time.monotonic() - last - 1      # there the clock goes on during sleep
+        gone = 0 if on() else gone + 1; seen = seen if gone else time.monotonic()
+        if game and (seen - since >= 60 or gone == 3 and seen > since): add_time(game, seen - since); since = seen      # each minute, in case the PC is switched off
+    if not mine(): return
     os.environ["GAME_LAUNCHER_BACK"] = place
     if SYS == "win": subprocess.Popen(program(sys.argv[0])); return            # execv would give up its place before the new one is there
     a = program(sys.argv[0]); os.execv(a[0], a)
-if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:5]); sys.exit()
+if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 if SYS == "win" and sys.stderr is None:                                       # started without a console: keep the messages in a file
     try: os.makedirs(DATA, exist_ok=True); sys.stdout = sys.stderr = open(DATA + "/messages.log", "w", encoding="utf-8", buffering=1)
     except OSError: pass
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0")
-import cairo, collections, random
+import cairo, collections, random, urllib.parse, urllib.request
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.repository import GdkX11
 
@@ -290,6 +319,70 @@ def emulators():
     for s, (_, name, app, _, _) in SYSTEMS.items():
         if name in seen or not (installed(app) if app else os.path.exists(XENIA)): continue
         seen.add(name); yield game("emulator:" + name, name, "Emulators", flat(app) if app else [XENIA], art(STEAM_ART[name]) if name in STEAM_ART else None, app or ICONS + "xenia.png", app=app)
+def steam_minutes():
+    """Minutes played, as Steam counts them, by app."""
+    out = {}
+    for f in glob.glob(STEAM + "/userdata/*/config/localconfig.vdf"):
+        at = []; key = None
+        for word, mark in re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', read(f)):
+            if mark == "{": at.append(key); key = None
+            elif mark: at and at.pop(); key = None
+            elif key is None: key = word
+            else:
+                if key == "Playtime" and at[-2:-1] == ["apps"] and word.isdigit(): out[at[-1]] = max(out.get(at[-1], 0), int(word))
+                key = None
+    return out
+def played_for(seconds):
+    m = int(seconds // 60)
+    if m < 1: return ""
+    return f"{m} min" if m < 60 else "1 hour" if m < 66 else f"{m / 60:.1f}".removesuffix(".0") + " hours" if m < 6000 else f"{m // 60:,} hours"
+
+class Sync:
+    """Whether a game's saves have reached the other devices, as Syncthing on this PC says. Nothing is asked of any other computer."""
+    PLACES = {"gc": ("/dolphin-emu/GC", "/dolphin-emu/StateSaves"), "wii": ("/dolphin-emu/Wii/title", "/dolphin-emu/StateSaves"), "xbox360": ("/Games/Xenia/",)}
+    FOLDERS = {"gc": ("dolphin emulator/gc/", "dolphin emulator/statesaves/", "dolphin/gc/", "dolphin/statesaves/", "user/gc/", "user/statesaves/"), "wii": ("dolphin emulator/wii/", "dolphin emulator/statesaves/", "dolphin/wii/", "dolphin/statesaves/", "user/wii/", "user/statesaves/"), "n64": ("rosalie's mupen gui/", "rmg")}      # Mac and Windows; the rest by the emulator's name
+    def __init__(self): self.folders = {}; self.why = ""; self.moving = False
+    def ask(self, what): return json.load(self.open(urllib.request.Request(f"http://{self.at}/rest/{what}", headers={"X-API-Key": self.key}), timeout=4))
+    def look(self):
+        """Read it all again; this may take a moment, so not in the window's own thread. True if anything changed."""
+        old = self.folders, self.why; self.why = ""; got = {}; self.moving = False
+        try:
+            text = next((t for t in (read(p) for p in {"linux": lambda: (HOME + "/.local/state/syncthing/config.xml", HOME + "/.config/syncthing/config.xml"), "mac": lambda: (HOME + "/Library/Application Support/Syncthing/config.xml",), "win": lambda: (LOCAL + "/Syncthing/config.xml",)}[SYS]()) if t), "")
+            if not text: self.folders = {}; return old != (self.folders, self.why)      # not used here
+            gui = re.search(r"<gui\b.*?</gui>", text, re.S)[0]; self.key = re.search(r"<apikey>(.*?)</apikey>", gui)[1]; port = re.search(r"<address>.*?:(\d+)</address>", gui)[1]; self.at = "127.0.0.1:" + port
+            self.open = urllib.request.build_opener(urllib.request.ProxyHandler({})).open; me = self.ask("system/status")["myID"]; names = {d["deviceID"]: d["name"] or "the other device" for d in self.ask("config/devices")}; on = self.ask("system/connections")["connections"]
+            for f in self.ask("config/folders"):
+                others = [d["deviceID"] for d in f["devices"] if d["deviceID"] != me]
+                if not others: continue
+                i = urllib.parse.quote(f["id"]); here = self.ask(f"db/status?folder={i}"); path = os.path.expanduser(f["path"]).replace("\\", "/" if SYS == "win" else "\\").rstrip("/") + "/"
+                there = []
+                for d in others: c = self.ask(f"db/completion?folder={i}&device={d}"); there.append((names[d], on.get(d, {}).get("connected", False), c["needItems"] + c["needDeletes"]))
+                got[path] = dict(paused=f.get("paused", False), bad=here.get("state") == "error" or here.get("errors", 0) > 0, coming=here.get("needTotalItems", 0), there=there)
+                self.moving |= bool(here.get("needTotalItems")) or any(on_ and n for _, on_, n in there)
+        except (OSError, ValueError, KeyError, TypeError) as e: got = {}; self.why = "Save sync isn't running"; print("sync:", repr(e), file=sys.stderr)
+        self.folders = got; return old != (self.folders, self.why)
+    def say(self, g):
+        """The state of this game's saves in a few words, or nothing where they aren't synced. Emulators keep one folder for a whole system, so that is what counts."""
+        s, app = g.get("system"), g.get("app")
+        if g["id"] != "project06" and (not s or s == "xbox"): return ""
+        if self.why: return self.why
+        def ours(p):
+            if SYS != "linux": return any("/" + x in p.lower() for x in (self.FOLDERS.get(s) if app not in (RETRO, PRIMEHACK) else None) or (g["emulator"].lower(),))
+            if g["id"] == "project06": return "/Project06/" in p
+            if s in ("gc", "wii"): return f"/{app}/" in p and any(x in p for x in self.PLACES[s])
+            return any(x in p for x in self.PLACES[s]) if s in self.PLACES else bool(app) and f"/.var/app/{app}/" in p
+        f = [v for p, v in self.folders.items() if ours(p)]
+        if not f: return ""
+        if any(v["bad"] for v in f): return "Saves can't sync, look in Syncthing"
+        if any(v["paused"] for v in f): return "Save sync is paused"
+        if any(v["coming"] for v in f): return "Getting newer saves"
+        left = collections.Counter(); up = {}
+        for v in f:
+            for name, on, n in v["there"]: left[name] += n; up[name] = on
+        for name, n in left.items():
+            if n: return f"Sending saves to {name}" if up[name] else f"{n} save file{'s' * (n > 1)} waiting for {name}, which is offline"
+        away = [n for n in up if not up[n]]; return f"Saves sent, {away[0]} is offline" if away else "Saves synced with " + " and ".join(up)
+
 def scan():
     out = []; FOUND.clear()
     for source in (steam_games, steam_shortcuts, pc_games, rom_games, emulators):
@@ -1007,7 +1100,7 @@ def day_clock():
 
 class Launcher(Gtk.Application):
     def __init__(self, **k):
-        super().__init__(application_id="local.allgames.Launcher", **k); self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = {"linux": Pad, "win": XPad, "mac": NoPad}[SYS](self.press)
+        super().__init__(application_id="local.allgames.Launcher", **k); self.sync = Sync(); self.minutes = {}; self.time_in = {}; self.counted = ""; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = {"linux": Pad, "win": XPad, "mac": NoPad}[SYS](self.press)
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -1031,9 +1124,9 @@ class Launcher(Gtk.Application):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); SYS == "mac" or self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal()
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); SYS == "mac" or self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -1052,7 +1145,7 @@ class Launcher(Gtk.Application):
         grid.show_all(); self.menu.connect("map", lambda *_: GLib.idle_add(lambda: self.picks[self.view].grab_focus() and False))
         self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); v.pack_start(self.tabs, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
-        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, lambda g: ago(self.when(g))); self.stack.add_named(self.shelf, "shelf")
+        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf")
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); head = Gtk.Box(spacing=4, margin_start=58, margin_end=20); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(lists, "list")
         for k, name in (("name", "Name"), ("group", "System"), ("when", "Last played")): b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: (setattr(self, "cur", self.here_id()), setattr(self, "sort", k), self.show())); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(self.lscroll.get_vadjustment()); self.lscroll.add(self.rows); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
@@ -1067,9 +1160,10 @@ class Launcher(Gtk.Application):
     def refresh(self):
         if self.busy: return
         self.busy = True; self.games or self.foot.set_text("Looking for your games…")
-        def work(): g = scan(); GLib.idle_add(done, g)
+        def work(): g = scan(); self.times(); GLib.idle_add(done, g)
         def done(g):
             self.busy = False
+            self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
             if g != self.games: self.cur = self.here_id() if self.games else self.cur; self.games = g; self.show(); self.typing() or self.normal()
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
         def artwork():
@@ -1095,6 +1189,25 @@ class Launcher(Gtk.Application):
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
         threading.Thread(target=work, daemon=True).start()
+    def about(self, g): return "  \u00b7  ".join(t for t in (ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
+    def spent(self, g):
+        i = g["id"]; return self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
+    def times(self):
+        self.minutes = steam_minutes()
+        try: self.time_in = {k: v for k, v in json.load(open(DATA + "/time.json")).items() if isinstance(v, (int, float))}
+        except (OSError, ValueError, AttributeError): self.time_in = {}
+    def watch_saves(self):
+        """Ask now, and again every 20 seconds; every 4 while saves are on their way."""
+        def work():
+            new = self.sync.look(); GLib.idle_add(done, new)
+        def done(new):
+            if not self.win: return
+            if new: self.shelf.caption() if self.view in MOVING else self.tell_game()
+            GLib.timeout_add_seconds(4 if self.sync.moving else 20, lambda: self.win and self.watch_saves() and False)
+        threading.Thread(target=work, daemon=True).start()
+    def tell_game(self):
+        """Grid and List: the chosen game's facts at the bottom, after how many there are."""
+        g = None if self.view in MOVING else self.here(); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t)
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -1192,7 +1305,7 @@ class Launcher(Gtk.Application):
     # --- the chosen game, whichever view shows it
     def typing(self): return self.win.get_focus() is self.search
     def see(self, f):
-        if hasattr(f, "g"): self.mark = f; self.tint()
+        if hasattr(f, "g"): self.mark = f; self.tint(); self.tell_game()
         self.typed.set_text("Searching: Enter to keep, Esc to clear" if f is self.search else "? for keys") if hasattr(self, "typed") else None
     def here(self):
         if self.view in MOVING: return self.shelf.here()
@@ -1344,7 +1457,7 @@ class Launcher(Gtk.Application):
         self.cur = None
         n = sum(g["group"] != "Emulators" for g in self.games)
         text = f"{n} games" if not words and self.group == "All" else f"{len(hits)} shown"
-        self.foot.set_text(text + ("" if os.path.ismount(DRIVE) else "  ·  The 2 TB drive isn't connected, so its games are missing") if self.games else "No games found"); return False
+        self.counted = (text + ("" if SYS != "linux" or os.path.ismount(DRIVE) else "  ·  The 2 TB drive isn't connected, so its games are missing") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game(); return False
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
@@ -1438,7 +1551,7 @@ class Launcher(Gtk.Application):
             elif self.win:
                 n = re.search(r"rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
                 if SYS == "mac" and n and "folder" not in g: self.note.hide(); self.win.iconify(); return      # no way to tell when it closes: wait in the Dock
-                try: spawn(program(os.path.abspath(sys.argv[0]), "--come-back", *(("steam", g.get("folder") or f"{n},{n >> 32}") if n else ("own", str(p.pid))), self.place(g)))
+                try: spawn(program(os.path.abspath(sys.argv[0]), "--come-back", *(("steam", g.get("folder") or f"{n},{n >> 32}") if n else ("own", str(p.pid))), self.place(g), g["id"]))
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.win.close()                                  # the game is on its way: get out of the way and free the memory
         threading.Thread(target=work, daemon=True).start()

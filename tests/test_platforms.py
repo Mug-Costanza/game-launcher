@@ -65,6 +65,20 @@ class Platforms(unittest.TestCase):
         pad.lib = Lib(); now["b"] = 0x1000; pad.poll(); self.assertEqual(seen, [])                      # held since before
         now["b"] = 0; pad.poll(); now["b"] = 0x1000; pad.poll(); pad.poll(); self.assertEqual(seen, ["play"]); now.update(b=0, lt=200); pad.poll(); pad.poll(); self.assertEqual(seen, ["play", "letter-"])
         now.update(lt=0, y=30000); pad.poll(); pad.poll(); self.assertEqual(seen[2:], ["up"]); now["y"] = 0; pad.poll(); self.assertIsNone(pad.held); now["b"] = 8; pad.poll(); self.assertEqual(seen[-1], "right"); now["b"] = 0; pad.poll()
+    def test_time_and_sync(self):
+        """Time played is added up, and Syncthing is found where each system keeps it and asked only on this computer."""
+        for p, conf, docs in (("linux", "/.local/state/syncthing", None), ("darwin", "/Library/Application Support/Syncthing", self.home + "/Library/Application Support/Dolphin/GC"), ("win32", "/L/Syncthing", "C:\\Users\\me\\Documents\\Dolphin Emulator\\GC")):
+            with mock.patch.object(subprocess, "run"): m = self.load(p, {"LOCALAPPDATA": self.home + "/L"})
+            os.makedirs(m.DATA, exist_ok=True); lock = mock.MagicMock(LK_NBLCK=2)
+            with mock.patch.dict(sys.modules, {"msvcrt": lock}): m.add_time("x", 60.4); m.add_time("x", 30); self.assertEqual(lock.locking.called, p == "win32")
+            with open(m.DATA + "/time.json") as f: self.assertEqual(m.json.load(f), {"x": 90})
+            s = m.Sync(); self.assertFalse(s.look()); put(self.home + conf + "/config.xml", "<gui enabled='true'><address>0.0.0.0:8384</address><apikey>k</apikey></gui>"); asked = []
+            says = {"system/status": {"myID": "A"}, "config/devices": [{"deviceID": "B", "name": "Deck"}], "system/connections": {"connections": {"B": {"connected": True}}}, "config/folders": [{"id": "f", "path": docs or self.home + "/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/GC", "devices": [{"deviceID": "A"}, {"deviceID": "B"}]}], "db/status?folder=f": {}, "db/completion?folder=f&device=B": {"needItems": 0, "needDeletes": 0}}
+            def answer(q, timeout): asked.append(q.full_url); return m.json_file(says[q.full_url.split("/rest/")[1]])
+            m.json_file = lambda x: __import__("io").StringIO(m.json.dumps(x))
+            with mock.patch.object(m.urllib.request, "build_opener", return_value=mock.Mock(open=answer)): self.assertTrue(s.look())
+            g = {"id": "rom:gc:x", "system": "gc", "app": "org.DolphinEmu.dolphin-emu", "emulator": "Dolphin"}; self.assertEqual(s.say(g), "Saves synced with Deck"); self.assertEqual(s.say({**g, "system": "ps2", "app": "net.pcsx2.PCSX2", "emulator": "PCSX2"}), "")
+            self.assertTrue(asked and all(u.startswith("http://127.0.0.1:8384/rest/") for u in asked))
     def test_artwork_loads(self):
         for p in ("darwin", "win32"):
             with mock.patch.object(subprocess, "run"): m = self.load(p, {"LOCALAPPDATA": self.home + "/L"}, "game-artwork")
