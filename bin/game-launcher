@@ -480,7 +480,7 @@ window.editor { background: #1e1f22; } .editor label, .editor entry, .editor che
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 .guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
-.feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; }
+.feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
 LOGOS = {}
@@ -2618,7 +2618,7 @@ class Achievements:
         rows = [*got, *open_, *([dict(name=f"{dark} hidden achievement{'s' * (dark != 1)}", what="What it takes shows here once you have earned " + ("it." if dark == 1 else "them."), got=False, at=0, hidden=True, icon="", gray="")] if dark else []), *([dict(name=f"{left} more", what="Steam keeps the whole list on this PC once the game has run here.", got=False, at=0, hidden=False, icon="", gray="")] if left > 0 else [])]
         bar = Gtk.ProgressBar(fraction=len(got) / max(1, total), margin_top=2, margin_bottom=8); top = self.feat_buttons(*([] if g["id"].startswith("steam:") else [("RetroAchievements\u2026", self.ra_panel)])); rows = [[Feat(a, on)] for a in rows]
         self.panel.open(g["name"], [top, *rows], f"{len(got)} of {total} achievements, {len(got) * 100 // max(1, total)}%" + (f"\n{note}" if note else ""), wide=min(680, self.win.get_allocated_width() - 120), fixed=1, first=rows[0][0] if rows else None, down=down, after=lambda: on() and setattr(self, "feat_on", None)); self.feat_on = token
-        box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
+        self.panel.keys.set_text("Page Up and Down for bigger steps, Esc to go back"); self.panel.pads.set([(("l2", "r2"), "Bigger steps"), (("back",), "Back")], self.kind); box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
     # --- the account
     def ra_panel(self):
         """The user's own name and web API key. Only the user can enter them; they are never looked for anywhere."""
