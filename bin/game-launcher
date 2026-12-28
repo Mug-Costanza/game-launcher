@@ -2171,7 +2171,9 @@ def text_tile(g, w=300, h=450):
 
 def with_gl():
     """Mac: GTK 3 mixes OpenGL with the rest of the window badly there, so it is only used if ALL_GAMES_GL is set. Windows: under wine there were black or old parts, on real Windows there are none (see test-3d.py), and without it Infinite Wall drew 15 pictures a second in full screen instead of 56. ALL_GAMES_NO_GL turns it off."""
-    return bool(SYS in ("linux", "win") or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
+    if with_gl.on is None: with_gl.on = (saved() or {}).get("gl") is not False      # the switch "3D acceleration" in the settings
+    return bool(SYS in ("linux", "win") and with_gl.on or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
+with_gl.on = None
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
     HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n#define odd it[4].y\n"      # what differs from cover to cover, set with one call for each
@@ -3808,7 +3810,8 @@ class Extras:
             ("Find covers and pictures by itself", "They take about 1 MB of disk space per game", flip("Find covers and pictures by itself", lambda: self.fetch, self.switch_fetch)),
             *([("Steam friends button", "At the top. It opens your friends list in Steam", flip("Steam friends button", lambda: self.friends, self.switch_friends))] if has_steam() else []),
             *([("Show on Discord what you play", "Your friends there see the game and for how long", flip("Show on Discord what you play", lambda: self.discord, self.switch_discord))] if DISCORD else [])]
-        keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))])]
+        keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
+            *([("3D acceleration", "The graphics card draws the moving views and the screensaver. Turn it off if they look wrong", flip("3D acceleration", lambda: with_gl.on is not False, self.switch_gl))] if SYS in ("linux", "win") else [])]
         kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *kept]      # a newer version is a new download there
@@ -7146,6 +7149,11 @@ class Welcome:
             self.seeking = False
             if self.win: q.hide(); self.finder.set_sensitive(True); done(r)
         threading.Thread(target=work, daemon=True).start(); threading.Thread(target=guard, daemon=True).start()
+    def switch_gl(self):
+        """With the graphics card or without, at once: the moving views get the other kind of drawing area, and the screensaver asks each time it starts."""
+        with_gl(); with_gl.on = not with_gl.on; self.save(); self.lit(); s = self.shelf; on = with_gl()
+        if on != isinstance(s.area, Gtk.GLArea): s.holder.remove(s.area); on and self.view in MOVING and self.glass(); s.use_gl() if on else s.use_cairo()
+        self.say("The graphics card draws the moving views" if with_gl.on else "The moving views are drawn the simple way", 3)
     def switch_fetch(self): self.fetch = not self.fetch; self.save(); self.lit(); self.arted = False; self.fill_art(); self.say("Missing covers are looked for by themselves" if self.fetch else "Covers are only looked for when you press Find artwork", 3)
     # --- no games at all
     def void_page(self, over):
@@ -7275,7 +7283,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "fetch": self.fetch, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "fetch": self.fetch, "gl": with_gl.on is not False, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
