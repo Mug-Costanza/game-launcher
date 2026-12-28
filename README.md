@@ -6,6 +6,7 @@ One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other s
 - **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, system, play time and saves. Right goes over to its buttons, and left comes back. Every row has its system's logo, and so do the headings in Grid.
 - **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
 - **Accent color**: below the themes in the view menu: eight colors, the theme's own, or any other with Custom. It replaces only the highlight color, stays when you change the theme, and is made lighter or darker where it would be hard to read.
+- **Console colors**: a switch under Settings in the view menu, off at first. The tab of a console wears that console's own color scheme (GameCube indigo, the Wii's white and light blue, Game Boy green, for all 53 systems), and the Steam tab wears Steam's. All, Recent, Favorites and every other tab keep the theme and accent from the view menu, which you can change at any time, also while a console is open. Shortcuts can give the switch a key.
 - **Cover size**: five sizes for Grid, in the view menu, or with Ctrl + and Ctrl -, Ctrl 0 for the usual one, or Ctrl and the mouse wheel.
 - **Sorting**: by name, system, last played or play time, in every view: in the view menu, at the top of List, or `S` for the next. Letter jumps then go to the next system or stretch of time.
 - **Clock**: 12-hour or 24-hour like the system, or always one of them, in the view menu.
@@ -79,4 +80,4 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 | `install.sh`, `uninstall.sh` | Put it in place and take it away |
 | `make-setup.sh` | Makes the one-file setup |
 
-A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need.
+A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them.
