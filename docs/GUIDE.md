@@ -203,6 +203,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `S` | Sort by something else |
 | `Ctrl` with `+` or `-` | Larger, smaller covers in Grid |
 | `z` | Tilt the Infinite Wall |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
 | `f` | Open the ROMs folder |
 
 | Xbox controller | |
@@ -246,7 +247,7 @@ Once a day, All Games asks GitHub for a newer release. If there is one, an **Upd
 
 ## Where it looks for games
 
-Steam in `~/.steam/steam`, ROMs in the folder you choose with **ROMs folder…** in the view menu; without that, `~/Games/ROMs` and `/mnt/games/ROMs`. If those have no games, it looks once whether you have a ROMs folder somewhere else (in your home folder, Documents, Downloads or on another drive, also those of EmuDeck, RetroPie, ES-DE, RetroDECK and RetroBat) and asks whether to use it. **Look for ROMs on this computer** in **ROMs folder…** does that at any time. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it. The installer makes a folder for each console, with a list of which is which, unless it finds ROMs somewhere else, and leaves the ones you have as they are; `game-launcher --folders` does the same.
+Steam in `~/.steam/steam`, ROMs in the folder you choose with **ROMs folder…** in the view menu; without that, `~/Games/ROMs` and `/mnt/games/ROMs`. If those have no games, it looks once whether you have a ROMs folder somewhere else (in your home folder, Documents, Downloads or on another drive, also those of EmuDeck, RetroPie, ES-DE, RetroDECK and RetroBat) and asks whether to use it. **Look for ROMs on this computer** in **ROMs folder…** does that at any time. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it. Names that other programs use work too, such as `Nintendo - Game Boy Advance`, `3DS` or `PSX`. Games can also be in folders of their own or sorted into more folders, such as `snes/RPGs`, and ones that only one console can have, such as `.gba` or `.z64`, are found anywhere in the ROMs folder. Homemade games work like any others; a fan-made version keeps what its file has in brackets, so that `Super Mario 64 (Star Road hack)` is beside the original. Xbox `.xbe` and 3DS `.cia` files don't show up, as the emulators can't start them directly. PICO-8 carts need RetroArch's core `retro8`. The installer makes a folder for each console, with a list of which is which, unless it finds ROMs somewhere else, and leaves the ones you have as they are; `game-launcher --folders` does the same.
 
 Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If an emulator or a RetroArch core is missing, the launcher says which one. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 
