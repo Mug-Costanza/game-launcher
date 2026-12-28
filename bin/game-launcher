@@ -109,6 +109,7 @@ import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
 import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, GObject, Gtk, Pango, PangoCairo
+getattr(ctypes.CDLL(None), "mallopt", lambda *a: 0)(-8, 2)                  # M_ARENA_MAX: or each thread that reads pictures gets a heap of its own, and what is free in one is of no use to the others; about 19 MB less once a view with many covers was open
 
 HOME = os.path.expanduser("~"); STEAMFLAT = "com.valvesoftware.Steam"; STEAM = next((d for d in (HOME + "/.steam/steam", f"{HOME}/.var/app/{STEAMFLAT}/.local/share/Steam") if os.path.isdir(d)), HOME + "/.steam/steam"); DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
@@ -1550,7 +1551,7 @@ class GL:
         for name, res, *args in (("CreateShader", u, u), ("ShaderSource", None, u, i, p, p), ("CompileShader", None, u), ("GetShaderiv", None, u, u, p), ("CreateProgram", u), ("AttachShader", None, u, u), ("LinkProgram", None, u), ("GetProgramiv", None, u, u, p),
                 ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("Uniform4fv", None, i, i, p), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
                 ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u), ("TexSubImage2D", None, u, i, i, i, i, i, u, u, p),
-                ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u)):
+                ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u), ("DeleteShader", None, u)):
             g = getattr(lib, "gl" + name); g.restype = res; g.argtypes = args; setattr(self, name, g)
         self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("it", "view", "mirror", "back", "hot", "wait", "dusk")}; self.its = (ctypes.c_float * 20)(); self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
         v = u(); self.GenVertexArrays(1, ctypes.byref(v)); self.vao = v.value
@@ -1560,7 +1561,7 @@ class GL:
         for kind, text in zip((0x8B31, 0x8B30), parts):
             s = self.CreateShader(kind); b = ctypes.c_char_p((self.HEAD + text).encode()); self.ShaderSource(s, 1, ctypes.byref(b), None); self.CompileShader(s); self.GetShaderiv(s, 0x8B81, ctypes.byref(ok))
             if not ok.value: raise RuntimeError("shader")
-            self.AttachShader(p, s)
+            self.AttachShader(p, s); self.DeleteShader(s)                    # it goes with its program
         self.LinkProgram(p); self.GetProgramiv(p, 0x8B82, ctypes.byref(ok))
         if not ok.value: raise RuntimeError("program")
         return p
@@ -1828,7 +1829,10 @@ class Covers(Gtk.Box):
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0); self.cap.show_all(); self.cap.set_no_show_all(True)
         self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
     def use_gl(self):
-        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
+        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("unrealize", self.unready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
+    def unready(self, a):
+        """The window is put together anew when a view of the other kind comes, and so is this. The shaders are shared with the window: they would stay, a set more each time."""
+        if self.gl: a.make_current(); [self.gl.DeleteProgram(p) for p in (self.gl.prog, self.gl.sky)]
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
@@ -4520,7 +4524,7 @@ class Peek:
     def __init__(self, G, uri, long, got):
         self.G, self.got, self.long = G, got, long; self.step = max(1., long / 60); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = G.ElementFactory.make("playbin"); self.see = G.ElementFactory.make("gdkpixbufsink")
         if not self.see: self.dead = True; return
-        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
+        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.ear = self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
     def slot(self, t): return max(0, min(int(t / self.step + .5), int((self.long - .2) / self.step)))
     def ask(self, t):
         """The picture for this moment, or the closest one there is up to now, or None."""
@@ -4538,7 +4542,7 @@ class Peek:
                 p = self.see.get_property("last-pixbuf"); self.pics[self.now] = p and p.scale_simple(self.WIDE, max(1, round(self.WIDE * p.get_height() / p.get_width())), GdkPixbuf.InterpType.BILINEAR); self.got(self.now)
             self.next()
     def stop(self):
-        if not self.dead: self.dead = True; self.bus.remove_signal_watch(); self.p.set_state(self.G.State.NULL)
+        if not self.dead: self.dead = True; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.p.set_state(self.G.State.NULL)      # disconnected: or the player would hold this, and this the player, for good
 def direct(G):
     """A video output that draws straight into a window of its own on the graphics card, or None. Through GTK the processor would have to paint every picture, and the launcher's window with it."""
     try: gi.require_version("GstVideo", "1.0"); from gi.repository import GstVideo
@@ -4572,7 +4576,7 @@ class Film:
         box = self.box = a.card.get_child(); self.own and box.get_style_context().add_class("own"); self.head = box.get_children()[0]
         for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
         a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
-        bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
+        self.ear = bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
     # --- how it looks
     def lent(self, w):
         """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
@@ -4701,7 +4705,8 @@ class Film:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
