@@ -3916,7 +3916,7 @@ class Film:
         room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
         self.peek = None; self.away = 0; self.uri = uri      # by itself the film would ask for its own size
         t = self.tag = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.START, valign=Gtk.Align.END, no_show_all=True); t.pic = Gtk.Image(); t.word = Gtk.Label(); [(t.add(x), x.show()) for x in (t.pic, t.word)]; t.get_style_context().add_class("peek"); room.add_overlay(t); room.set_overlay_pass_through(t, True)
-        if self.own: w.connect("realize", self.lent); w.connect_after("size-allocate", self.sized); t.connect("map", self.raised); t.connect("unmap", self.sized); t.connect_after("size-allocate", self.sized); t.get_style_context().add_class("own")
+        if self.own: w.connect("realize", self.lent); w.connect_after("size-allocate", self.sized); w.connect_after("map", self.sized); t.connect("map", self.raised); t.connect("unmap", self.sized); t.connect_after("size-allocate", self.sized); t.get_style_context().add_class("own")
         tap.connect("button-press-event", self.click); tap.connect("motion-notify-event", self.moved)
         self.at = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 5); self.at.set_draw_value(False); self.at.set_sensitive(False); self.at.connect("value-changed", self.slid); self.at.get_accessible().set_name("Position"); self.at.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK); self.at.connect("motion-notify-event", self.hover); self.at.connect("leave-notify-event", lambda *_: self.unpeek() and False); self.time, self.whole = Gtk.Label(label="0:00", width_chars=5), Gtk.Label(label="0:00", width_chars=5)
         self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5); self.vol.set_draw_value(False); self.vol.set_size_request(130, -1); self.vol.set_value(app.loud[0]); self.vol.connect("value-changed", self.voiced); self.vol.get_accessible().set_name("Volume")
@@ -3932,10 +3932,14 @@ class Film:
     # --- how it looks
     def lent(self, w):
         """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
-        q = w.get_window(); q.ensure_native(); q.set_background_rgba(Gdk.RGBA(0, 0, 0, 1)); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+        q = w.get_window(); q.ensure_native(); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+    def black(self, xid):
+        """Until the first picture is there nobody paints this window, and the launcher would show through: black. GTK takes the color away again whenever it shows or moves the window."""
+        try: X = ctypes.CDLL("libX11.so.6"); g = ctypes.CDLL("libgdk-3.so.0").gdk_x11_get_default_xdisplay; g.restype = ctypes.c_void_p; d = ctypes.c_void_p(g()); n = ctypes.c_ulong(xid); X.XSetWindowBackground(d, n, ctypes.c_ulong(0xff000000 if self.app.win.get_visual().get_depth() == 32 else 0)); X.XClearWindow(d, n); X.XFlush(d)
+        except (OSError, AttributeError): pass
     def sized(self, w, _a=None):
         """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
-        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.own.expose()); return False
+        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(w.get_window().get_xid()), self.own.expose()); return False
         GLib.idle_add(tell, priority=GLib.PRIORITY_HIGH_IDLE + 30)              # after GTK has moved everything, and drawn
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
