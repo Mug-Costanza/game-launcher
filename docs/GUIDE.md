@@ -209,7 +209,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `z` | Tilt the Infinite Wall |
 | `,` | Settings: looks, sound, games, and everything else. Also in the view menu |
 | `M` | Mute the menu sounds and the background, or bring them back |
-| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu and in Settings. `Esc` and the button at the top right leave it |
 | `f` | Open the ROMs folder |
 
 | Xbox controller | |

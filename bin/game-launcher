@@ -3117,6 +3117,7 @@ class Extras:
         if k == "looks": return [("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
+            ("Full screen", "Without a title bar", flip("Full screen", lambda: self.full, self.full_screen)),
             ("Clock", "At the top right", pick(self.binder, [(k, {"": "Like the system"}.get(k, n), "", lambda k=k: self.set_clock(k)) for k, n in CLOCKS])),
             ("Your own theme", "Starts from the present theme", away("Customize\u2026", self.customize)),
             ("Screensaver", "Your games drift by when you're away", away(dict(RESTS)[self.rest] + "\u2026", self.saver_panel))]
@@ -3150,7 +3151,7 @@ class Extras:
         for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
-        q = self.filler.get_style_context(); (q.add_class if self.full else q.remove_class)("on")
+        self.filler.set_label("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
         q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on")
     def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
     def set_clock(self, k): self.hours = k; self.lit(); self.tell(); self.save()
@@ -5570,6 +5571,8 @@ class Sounds:
             if self.hushed: c.move_to(11.5, 5.5); c.line_to(16.5, 10.5); c.move_to(16.5, 5.5); c.line_to(11.5, 10.5); c.stroke()
             else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
         b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
+        def out(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, "fullscreen_exit", 24)
+        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: "Leave full screen" + self.paren("full")); b.get_accessible().set_name("Leave full screen"); b.set_visible(self.full)      # there as long as there is no title bar
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
     def dated(self): return 960 + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker
     def date_fits(self): hasattr(self, "date") and self.date.get_visible() and self.top.get_allocated_width() < self.dated() and self.date.hide()      # at once, or the window would grow first
@@ -5821,13 +5824,13 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def place(self, g):
         """Where the window is and what it shows, for when it comes back."""
         big, at = self.windowed if self.full and self.windowed else (self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]); return json.dumps({"group": self.group, "game": g["id"], "big": big, "filter": self.sift, "pad": self.kind if self.hand == "pad" else "", "at": at})
-    windowed = None
+    windowed = leaver = None
     def full_screen(self):
         """All of the screen, without a title bar or a panel, or back to the window. It stays so for the next start."""
         self.full = not self.full
         if self.full: self.windowed = self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]; self.win.fullscreen()
         else: self.win.unfullscreen()
-        self.save(); self.lit(); self.say(f"Full screen. {self.of('full') or 'The view menu'} goes back to the window" if self.full else "", 3 if self.full else 1)
+        self.save(); self.lit(); self.say(f"Full screen. {'Esc' if self.hand != 'pad' else 'The button at the top right'} goes back to the window" if self.full else "", 5 if self.full else 1)
     def new_state(self, _w, e):                                              # the window manager's own keys can do it too
         if e.changed_mask & Gdk.WindowState.FULLSCREEN and not (self.film and self.film.full) and self.full != bool(e.new_window_state & Gdk.WindowState.FULLSCREEN) and self.settled: self.full = not self.full; self.save(); self.lit()
         self.settled = self.settled or not self.full or bool(e.new_window_state & Gdk.WindowState.FULLSCREEN); return False
@@ -6555,7 +6558,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if held and c in ("Return", "Escape"): return True
         if c == "Escape":
             if had or g or self.settle(): return True
-            self.clear() if self.search.get_text() else self.unsift() if self.sift else w.close(); return True
+            self.clear() if self.search.get_text() else self.unsift() if self.sift else self.full_screen() if self.full else w.close(); return True
         if g: a = self.acts.get("g " + chord(k, ctrl, shift), "")
         elif c == "g": self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
         elif c in ("Left", "Right", "Up", "Down"): a = "on-" + c.lower()
