@@ -4233,7 +4233,7 @@ class Film:
     PAD = {"system-": "back", "system+": "on", "letter-": "softer", "letter+": "louder", "options": "play", "favorite": "full", "random": "mute"}
     TIPS = {"start": "From the start (0)", "back": "10 seconds back (,)", "play": "Play or pause (Space)", "on": "10 seconds on (.)", "mute": "Sound on or off (M)", "full": "Full screen (F)", "close": "Close (Esc)"}
     def __init__(self, app, G, g, uri):
-        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = False; self.last = None; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = w or see.get_property("widget")
+        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = w or see.get_property("widget")
         p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
         W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
         room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
@@ -4241,7 +4241,7 @@ class Film:
         t = self.tag = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.START, valign=Gtk.Align.END, no_show_all=True); t.pic = Gtk.Image(); t.word = Gtk.Label(); [(t.add(x), x.show()) for x in (t.pic, t.word)]; t.get_style_context().add_class("peek"); room.add_overlay(t); room.set_overlay_pass_through(t, True)
         if self.own: w.connect("realize", self.lent); w.connect_after("size-allocate", self.sized); w.connect_after("map", self.sized); t.connect("map", self.raised); t.connect("unmap", self.sized); t.connect_after("size-allocate", self.sized); t.get_style_context().add_class("own")
         tap.connect("button-press-event", self.click); tap.connect("motion-notify-event", self.moved)
-        self.at = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 5); self.at.set_draw_value(False); self.at.set_sensitive(False); self.at.connect("value-changed", self.slid); self.at.get_accessible().set_name("Position"); self.at.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK); self.at.connect("motion-notify-event", self.hover); self.at.connect("leave-notify-event", lambda *_: self.unpeek() and False); self.time, self.whole = Gtk.Label(label="0:00", width_chars=5), Gtk.Label(label="0:00", width_chars=5)
+        self.at = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 5); self.at.set_draw_value(False); self.at.set_sensitive(False); self.at.connect("value-changed", self.slid); self.at.get_accessible().set_name("Position"); self.at.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK); self.at.connect("motion-notify-event", self.hover); self.at.connect("leave-notify-event", lambda *_: self.unpeek() and False); self.at.connect("button-press-event", self.hold, True); self.at.connect("button-release-event", self.hold, False); self.time, self.whole = Gtk.Label(label="0:00", width_chars=5), Gtk.Label(label="0:00", width_chars=5)
         self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5); self.vol.set_draw_value(False); self.vol.set_size_request(130, -1); self.vol.set_value(app.loud[0]); self.vol.connect("value-changed", self.voiced); self.vol.get_accessible().set_name("Volume")
         self.b = {k: self.button(k) for k in ("start", "back", "play", "on", "mute", "full", "close")}; low = Gtk.Box(spacing=8); mid = Gtk.Box(spacing=8); left = Gtk.Box(spacing=8); right = Gtk.Box(spacing=8, halign=Gtk.Align.END); b = self.b
         for box, l in ((left, (b["mute"], self.vol)), (mid, (b["start"], b["back"], b["play"], b["on"])), (right, (b["full"], b["close"]))): [box.pack_start(x, False, False, 0) for x in l]
@@ -4262,8 +4262,10 @@ class Film:
         except (OSError, AttributeError): pass
     def sized(self, w, _a=None):
         """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
-        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(w.get_window().get_xid()), self.own.expose()); return False
-        GLib.idle_add(tell, priority=GLib.PRIORITY_HIGH_IDLE + 30)              # after GTK has moved everything, and drawn
+        k = w.get_frame_clock()
+        if self.told_ or not k: return                                         # once is enough for everything that moves in the meantime
+        def tell(_k): k.disconnect(self.told_); self.told_ = 0; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(w.get_window().get_xid()), self.own.expose())
+        self.told_ = k.connect("after-paint", tell); k.request_phase(Gdk.FrameClockPhase.AFTER_PAINT)      # GTK moves and hides the windows only in its next picture: before that, what they covered would stay
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
         q = w.get_parent_window() if self.own else None; q and (q.ensure_native(), q.raise_())
@@ -4306,11 +4308,18 @@ class Film:
         ok, t = self.p.query_position(self.G.Format.TIME); return t / 1e9 if ok else self.at.get_value()
     def go(self, to):
         if not self.long: return
-        self.over = False; self.b["play"].queue_draw(); self.goal = max(0., min(to, self.long - .3)); self.show(self.goal); self.jump()
+        self.over = False; self.b["play"].queue_draw(); self.goal = max(0., min(to, self.long - .3)); self.show(self.goal); self.rest and GLib.source_remove(self.rest); self.rest = GLib.timeout_add(180, self.rested) if self.held else 0; self.jump()
+    def hold(self, _w, e, on):
+        """While the mouse drags the timeline the small pictures show the way. The film jumps when it rests or lets go: every jump takes a moment."""
+        if e.button == 1: self.held = on; on or self.rest and (GLib.source_remove(self.rest), self.rested())
+        return False
+    def rested(self): self.rest = 0; self.app.film is self and self.jump(); return False
     def jump(self):
-        """One jump at a time: the film goes to the newest place asked for as soon as the last jump is done."""
-        if self.goal is None or self.waiting: return
-        self.waiting = True; self.sought = time.monotonic(); self.last = self.goal; G = self.G; self.p.seek_simple(G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, int(self.goal * 1e9)) or self.landed()
+        """One jump at a time: the film goes to the newest place asked for as soon as the last jump is done. In a thread, as asking for it may take half a second."""
+        if self.goal is None or self.waiting or self.rest: return
+        self.waiting = True; self.sought = time.monotonic(); self.last = self.goal; G, p, to = self.G, self.p, int(self.goal * 1e9)
+        def ask(): p.seek_simple(G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, to) or GLib.idle_add(lambda: self.app.film is self and self.landed() and False)
+        threading.Thread(target=ask, daemon=True).start()
     def landed(self):
         self.waiting = False
         if self.goal is not None and self.goal != self.last: self.jump()
@@ -4371,7 +4380,7 @@ class Film:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
