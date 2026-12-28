@@ -6653,7 +6653,8 @@ class Chimes(threading.Thread):
         caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.ins = []
         for s in p.src: s.link(last); p.ins.append(s.get_static_pad("src").get_peer())
         out = add(next((x for x in ([self.sink] if self.sink else ("autoaudiosink", "pulsesink", "wasapi2sink", "directsoundsink", "osxaudiosink")) if G.ElementFactory.find(x)), "")); tune(out); isinstance(out, G.Bin) and out.connect("element-added", lambda _b, e: tune(e))
-        for e in (add("capsfilter", caps=caps), p.vol, add("audioconvert"), add("audioresample"), out): last.link(e); last = e
+        wait = [add("queue", max_size_time=200 * G.MSECOND, max_size_buffers=0, max_size_bytes=0)] if SYS == "win" and n == self.VOICES else []      # Windows' output takes each piece at the last moment, and of live sound that came out in bits (measured: half of a tone, with 70 holes). With room to wait in, all of it is there
+        for e in (add("capsfilter", caps=caps), p.vol, add("audioconvert"), add("audioresample"), *wait, out): last.link(e); last = e
         p.last = out; return p                                                 # the mixer keeps to the rate of what comes in, or it may settle on that of the output before the sounds have told theirs
     # --- styles
     def change(self, style, bedstyle):
