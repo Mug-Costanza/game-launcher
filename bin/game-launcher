@@ -2077,7 +2077,7 @@ def put_in(f, to, version):
         with open(log, "wb") as o: p = subprocess.Popen(["/bin/bash", f, "--yes", "--no-folders", *([] if timer else ["--no-timer"])], stdin=subprocess.DEVNULL, stdout=o, stderr=o, cwd=HOME, start_new_session=True)      # without a terminal, so nothing can ask there
         try: bad = p.wait(300)
         except subprocess.TimeoutExpired: os.killpg(p.pid, 9); p.wait(); bad = 1
-        if bad: raise Trouble(short_line((open(log, encoding="utf-8", errors="replace").read().strip().splitlines() or ["The setup file stopped."])[-1]))
+        if bad: said = read(log).strip(); raise Trouble("There isn't enough space on the disk." if os.strerror(28) in said else short_line((said.splitlines() or ["The setup file stopped."])[-1]))
         try: now = subprocess.run([INSTALLED, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.strip()
         except (OSError, subprocess.SubprocessError): now = ""
         if number(now) != number(version): raise Trouble("What it installed doesn't work.")
