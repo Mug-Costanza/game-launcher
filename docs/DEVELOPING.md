@@ -1,0 +1,56 @@
+# Developing
+
+For people who want to change All Games or build it themselves. [Back to the front page](../README.md) · [Guide](GUIDE.md)
+
+All Games is made with Python and GTK 3, for Linux Mint (Cinnamon, X11). The version for Windows and macOS is separate, on the `mac-windows` branch.
+
+## From the source
+
+```sh
+gh repo clone Mug-Costanza/game-launcher
+cd game-launcher
+./install.sh
+```
+
+Then open **All Games** from the menu. This puts everything in your own home folder, as `AllGames-Setup` does, and makes a folder for each console in your ROMs folder.
+
+| | |
+|---|---|
+| Needs | `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`; the installer offers to install them |
+| Options | `--yes` doesn't ask, `--no-timer` leaves out the regular look for missing covers, `--no-folders` makes no folders for the consoles |
+| Update | The Update button (see [Updates](GUIDE.md#updates)), or `git pull`, then `./install.sh` again, or open a newer setup file. The version before goes to `~/.local/share/game-launcher/before-update`. Close All Games and open it again |
+| Remove | `./uninstall.sh`; with `--all` also your favorites, play times and themes. Games, ROMs and earlier versions of your saves always stay. Without the source: `./AllGames-Setup --unpack allgames`, then `allgames/uninstall.sh` |
+
+While this repository is private and has no downloads, `./make-setup.sh` makes the setup files yourself; they land in `dist/` and can be copied to another PC. A download or a copy on a USB stick can lose the permission to run as a program: right-click `AllGames-Setup`, Properties, Permissions, and allow it.
+
+## Files
+
+| | |
+|---|---|
+| `bin/game-launcher` | All Games |
+| `bin/game-artwork` | Game Artwork |
+| `logos/` | Logos for 62 systems, found by the system's name or a short form such as SNES or GBA; where they come from is in `logos/SOURCES.txt` |
+| `systemd/` | The timer that looks for missing covers |
+| `install.sh`, `uninstall.sh` | Put it in place and take it away |
+| `package/` | The `.deb`'s description, menu entries and copyright note |
+| `make-setup.sh` | Makes `All-Games.deb` and the one-file setup |
+
+A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them.
+
+## Making a release
+
+All Games offers a release to everyone who has an older version.
+
+1. Raise `VERSION` near the top of `bin/game-launcher`, for example to `1.2.0`, and commit that. It is the only place with the number.
+2. Run `./make-setup.sh`. It makes `All-Games.deb`, `AllGames-Setup` and a `.sha256` file for each in `dist/`.
+3. Make a release with the tag `v` and that number, with the files under exactly those names. The first lines of the notes show in the program:
+
+```sh
+gh release create v1.2.0 dist/All-Games.deb dist/All-Games.deb.sha256 \
+  dist/AllGames-Setup dist/AllGames-Setup.sha256 \
+  --title "All Games 1.2.0" --notes "What is new"
+```
+
+It must be a normal release, not a draft or pre-release, or the download links on the front page lead nowhere. The Windows setup file, `All-Games-windows-setup.exe`, belongs in the same release, since the links always go to the newest one.
+
+Drafts, pre-releases and releases without `AllGames-Setup` are passed over by the program, and of the others the highest number counts. If the tag and `VERSION` differ, the update is undone.
