@@ -172,7 +172,7 @@ def steam_games():
         for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf"):
             t = read(f); i, name = field(t, "appid"), field(t, "name").strip().replace("™", "").replace("®", "")
             if not i.isdigit() or i in seen or NOT_GAMES.search(name) or not int(field(t, "StateFlags") or 0) & 4 or not os.path.isdir(f"{lib}/steamapps/common/{field(t, 'installdir')}"): continue
-            seen.add(i); yield game("steam:" + i, name, "Steam", ["steam", "steam://rungameid/" + i], capsule(i), played=int(field(t, "LastPlayed") or 0))
+            seen.add(i); yield game("steam:" + i, name, "Steam", ["steam", "steam://rungameid/" + i], capsule(i), played=int(field(t, "LastPlayed") or 0), lib=lib)
 def steam_shortcuts():
     """Games that were added to Steam by hand and that nothing else here covers. Steam wants a 64-bit number for these."""
     for f in glob.glob(STEAM + "/userdata/*/config/shortcuts.vdf"):
@@ -180,6 +180,8 @@ def steam_shortcuts():
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0.*?(?:\x02LastPlayTime\0(.{4})|\x08\x08)", b, re.S | re.I):
             i = struct.unpack("<I", m[1])[0]
+            exe = re.search(rb'\x01exe\0"?(/[^"\0]+)', m[0], re.I); exe = os.fsdecode(exe[1]).rstrip() if exe else ""
+            if exe and not os.path.exists(exe) and not os.path.exists(exe.split(" ")[0]): continue      # uninstalled, and Steam doesn't know
             if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", ["steam", f"steam://rungameid/{i << 32 | 0x02000000}"], art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0)
 STORES = {"legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
           "itchio": "itch.io", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
@@ -208,7 +210,9 @@ def heroic_games():
                 if not isinstance(g, dict) or not g.get("app_name") or not g.get("title"): continue
                 i, r = str(g["app_name"]), str(g.get("runner")); inst = g.get("install") if isinstance(g.get("install"), dict) else {}
                 if r == "steam" or inst.get("is_dlc") or i.startswith("gog-redist") or (i not in there[r] if r in there else not g.get("is_installed")) or (r, i) in seen: continue
-                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/"); t = times.get(i); t = t if isinstance(t, dict) else {}
+                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/")
+                if folder.count("/") > 2 and not os.path.exists(folder): continue      # deleted by hand
+                t = times.get(i); t = t if isinstance(t, dict) else {}
                 try: last = int(datetime.datetime.fromisoformat(str(t.get("lastPlayed"))).timestamp())
                 except (ValueError, OverflowError): last = 0
                 art = next((u for u in (g.get("art_square"), g.get("art_cover")) if isinstance(u, str) and u), ""); kept = f"{top}/images-cache/{hashlib.sha256(art.encode()).hexdigest()}"; c = art[7:] if art.startswith("file://") else art if art.startswith("/") else kept
@@ -224,7 +228,9 @@ def lutris_games():
         finally: db.close()
         for i, name, slug, folder, last, hours, service in rows:
             if service in ("steam", "steamwindows", "steamfamily", "xdg", "flathub"): continue      # here already, or not games
-            folder = (folder or "").rstrip("/"); c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
+            folder = (folder or "").rstrip("/")
+            if folder.count("/") > 2 and not os.path.exists(folder): continue      # deleted by hand: Lutris marks these as missing
+            c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
             yield game(f"lutris:{i}", name, STORES.get(service, "PC"), [*run, f"lutris:rungameid/{i}"], c, played=int(last or 0), minutes=int(float(hours or 0) * 60), folder=folder if folder.count("/") > 2 else "")
 
 def pc_games():
@@ -993,7 +999,9 @@ def guess(f):
 def own_games():
     for k, o in own_list().items():
         try:
-            f, how, name = o.get("file") or "", o.get("how"), str(o["name"]); more = shlex.split(o.get("options") or ""); i = "own:" + k
+            f, how, name = o.get("file") or "", o.get("how"), str(o["name"])
+            if how in ("rom", "windows", "program") and f and not os.path.exists(f): continue      # it stays in the list of added games, and shows again when the file is back
+            more = shlex.split(o.get("options") or ""); i = "own:" + k
             if how == "app":
                 a = Gio.DesktopAppInfo.new(o["app"])
                 if a: yield game(i, name, "PC", [*(w for w in shlex.split(a.get_commandline()) if not re.fullmatch(r"%[a-zA-Z]|@@u?", w)), *more], icon=a.get_string("Icon"), at=a.get_string("Path") or HOME)
@@ -1073,6 +1081,26 @@ def get_core(names, stop):
         if d[:5] != b"\x7fELF\2" or d[18:20] != b"\x3e\0": raise Trouble("The download was damaged. Try again.")
         os.makedirs(CORES, exist_ok=True); open(f"{CORES}{f}.new", "wb").write(d); os.replace(f"{CORES}{f}.new", CORES + f); return
     raise Trouble("RetroArch's site doesn't have the part for these games now. Try again later.")
+def away(p):
+    """Whether this place is on a drive that isn't connected."""
+    if p[1:2] == ":": return not os.path.isdir(p[:2] + "/")
+    m = re.match(r"/mnt/[^/]+|/(run/)?media/[^/]+/[^/]+", p); top = m[0] if m else ""
+    try: return bool(top) and not os.path.ismount(top) and not os.listdir(top)
+    except OSError: return True
+def gone(g):
+    """Whether a game was uninstalled since the last look: "gone", "drive" if only its drive isn't connected, "busy" while Steam works on it, or "". Its own store or launcher is asked again."""
+    kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
+    if kind == "rom": here = os.path.exists(at)
+    else:
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "emulator": emulators}.get(kind, pc_games)())
+        except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
+    if here: return ""
+    if at and away(at): return "drive"
+    if kind == "steam":
+        for lib in re.findall(r'"path"\s+"(.*?)"', read(STEAM + "/steamapps/libraryfolders.vdf")):
+            m = f"{lib}/steamapps/appmanifest_{g['id'][6:]}.acf"
+            if os.path.exists(m) and not int(field(read(m), "StateFlags") or 0) & 4: return "busy"
+    return "gone"
 def trouble(g):
     """Why this can't start, in plain words, or None."""
     s = g.get("system"); app = g.get("app")
@@ -1409,16 +1437,20 @@ def tall(g):
     return H if not w or w / h < .8 else max(60, round(W * h / w))
 class Cover(Gtk.DrawingArea):
     """One picture, read only when it is first seen and kept at the size shown."""
-    BOX = W, H; near = False
+    BOX = W, H; near = False; grown = None
     def __init__(self, g, fav, star, high=0):
         super().__init__(); self.g, self.fav, self.star = g, fav, star; self.row = high or H; self.pic = None; self.asked = self.over = False; self.made = Cover.BOX; self.sharp = None; self.fit()
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("draw", self.paint); self.connect("button-press-event", self.press)
     def resize(self):
         """Another size: the picture is stretched until it has been read again."""
-        self.asked = False; self.sharp = None; self.fit(); self.queue_draw()
+        self.asked = False; self.sharp = self.sharp and "wanted"; self.fit(); self.again()
     def fit(self): self.box = Cover.BOX; self.high = round(self.row * self.box[0] / W); self.set_size_request(self.box[0], self.high)      # row: how high its row is at the usual size
-    def hover(self, on): self.over = on; self.queue_draw()
+    def hover(self, on): self.over = on; self.again()
+    def again(self):
+        """Draw it anew, and what of it stands out over its neighbors."""
+        self.queue_draw(); f = self.grown and self.get_ancestor(Gtk.FlowBox); at = f and f.get_parent() and self.translate_coordinates(f.get_parent(), 0, 0)
+        if at: f.get_parent().queue_draw_area(at[0] - 28, at[1] - 38, self.box[0] + 56, self.high + 58)
     def lift(self, high):
         """Its row's height now. One that was hidden while the size changed catches up."""
         old, self.row = self.row, high
@@ -1431,10 +1463,12 @@ class Cover(Gtk.DrawingArea):
         w, h = min(W, self.pic.get_width()), min(self.high, self.pic.get_height()); return (W - w) // 2, self.high - h, w, h
     def press(self, _w, e):
         once = e.type == Gdk.EventType.BUTTON_PRESS
-        x, y, w, _h = self.shape()
-        if e.button == 1 and x + w - 34 < e.x and y <= e.y < y + 34: once and self.star(self); return True
+        if e.button == 1 and self.on_star(e.x, e.y): once and self.star(self); return True
         if e.button == 3: once and self.art(self.g); return True
         return False
+    def on_star(self, X, Y):
+        """Where the star is drawn now: it goes along when the cover grows."""
+        x, y, w, _h = self.shape(); k, up = self.grown or (1, 0); X = (X - x - w / 2) / k + w / 2; Y = (Y - y + up) / k; return w - 34 < X <= w and 0 <= Y < 34
     def ahead(self):
         """Read it before it is seen, so that a held direction doesn't run past empty tiles."""
         if not self.asked and self.g["cover"]: self.asked = "ahead"; self.load(True)
@@ -1446,7 +1480,7 @@ class Cover(Gtk.DrawingArea):
         except GLib.Error: return None
     def got(self, p):
         if not p and self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): p = self.named()      # its cover can't be read
-        self.pic = p; self.made = self.box; self.queue_draw(); return False
+        self.pic = p; self.made = self.box; self.again(); self.sharp == "wanted" and self.sharpen(); return False
     def read(self, box):
         W, H = box
         for f, size in ((self.g["cover"], None), (self.g["icon"], W * 76 // 140)):
@@ -1456,7 +1490,8 @@ class Cover(Gtk.DrawingArea):
                 p, (w, h) = small(f, 512 if H < 340 else 900); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # a normal cover fills the tile, any other keeps its shape
                 return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
-    def paint(self, _w, c):
+    def paint(self, w, c):
+        if w and self.grown: return                                      # raised() draws all of it, over this
         if self.asked is not True: (not self.asked or not self.pic) and GLib.idle_add(self.load); self.asked = True      # what waits to be read ahead goes first now
         W, H = self.box
         if self.pic and self.made != self.box: k = W / self.made[0]; self.made = self.box; self.pic = self.pic.scale_simple(max(1, round(self.pic.get_width() * k)), max(1, round(self.pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
@@ -1473,14 +1508,18 @@ class Cover(Gtk.DrawingArea):
             c.move_to(x1 - 17 - w / 2, y0 + 17 - h / 2); c.set_source_rgb(*((1, .8, .25) if on else (.9, .9, .9))); PangoCairo.show_layout(c, t)
     def sharpen(self):
         """The chosen one is larger than its picture was read for: once it rests, it gets one of its own size."""
-        box = tuple(round(n * (1 + CHOSEN)) for n in self.box); self.g["cover"] and self.sharp is None and self.pic and READER.ask(lambda: self.read(box), lambda p: self.sharp == "asked" and (setattr(self, "sharp", p), self.queue_draw()) and False, True); self.sharp = self.sharp or "asked"
+        if self.sharp not in (None, "wanted") or not self.g["cover"]: return
+        if not self.pic or self.made != self.box: self.sharp = "wanted"; return      # not there yet: got() asks again
+        old = self.box; k = 1 + rise(self.high) / self.high; box = tuple(round(n * k) for n in old); self.sharp = "asked"
+        READER.ask(lambda: self.read(box), lambda p: self.sharp == "asked" and self.box == old and (setattr(self, "sharp", p or "none"), self.again()), True)
     def raised(self, c, v, chosen=0.):
         """Once more, over its neighbors: a little larger, with a shadow and a soft light around it. chosen: how far it has come as the chosen one."""
-        x, y, w, h = self.shape(); k = 1 + max(GROW * v, CHOSEN * chosen); v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y + h * .7); c.scale(k, k); c.translate(-x - w / 2, -y - h * .7)
-        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path()
-        for d in range(1, 11, 2): edge(d, 3); c.set_source_rgba(0, 0, 0, .13 * v); c.fill()
+        x, y, w, h = self.shape(); more = max(GROW * h * v, rise(h) * chosen); k = 1 + more / h; up = more - min(LOW, .3 * more); self.grown = k, up; v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y - up); c.scale(k, k); c.translate(-x - w / 2, -y)
+        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path(); c.rectangle(x + 4, y + 4, w - 8, h - 8)      # only around it: the rest would be work for nothing
+        c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        for d in range(1, 11, 3 if chosen else 2): edge(d, 3 - 3 * chosen); c.set_source_rgba(0, 0, 0, (.13 - .04 * chosen) * v); c.fill()      # soft around the chosen one: its name is right below
         for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
-        self.paint(self, c); self.near = False
+        c.set_fill_rule(cairo.FILL_RULE_WINDING); self.paint(None, c); self.near = False
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
@@ -1697,7 +1736,11 @@ GLIDE = 36.                                                                    #
 PACES = {"list": 40, "grid": 11, "along": 22, "flow": 26, "carousel": 20, "wheel": 24, "stack": 20, "wall": 20, "shelf": 24, "channels": 15, "infinite": 20, "stadium": 20, "spotlight": 20}      # games a second while a direction is held, at the most: every cover can still be recognized. grid: rows, along: games in a row
 def gliding(): return Gtk.Settings.get_default().get_property("gtk-enable-animations")
 HOVER, LEAVE = 33., 21.                                                       # the same for what the mouse is on: 90% after 120 ms, and out again after 190. GROW: how much a cover grows there
-GROW, CHOSEN = .05, .10                                                        # and CHOSEN: how much the chosen one does in Grid
+GROW, CHOSEN, GAIN, LOW = .05, .10, 26., 4.                                     # and CHOSEN: how much the chosen one does in Grid, but no more than GAIN pixels in height, of which LOW go down towards its name
+def rise(h): return min(h * CHOSEN, GAIN)
+def roomy(f, high):
+    """Space above every row of a section, so that a chosen cover that grows stays clear of the name or title above it."""
+    up = rise(high) - LOW; f.set_row_spacing(max(0, round(up - 8))); f.set_margin_top(max(0, round(up - 4)))
 def glide(gap, speed, dt, held=None, w=GLIDE):
     """How far to move in dt seconds towards a goal that is gap away, and the speed then. A spring that doesn't swing over; a new goal only changes the gap, so position and speed go on, and it is the same at any number of pictures a second.
     held: (speed of the goal, one step, seconds since the last one). Then it moves on evenly, about one step behind, instead of from step to step."""
@@ -1726,7 +1769,7 @@ class Gliding:
         return True
 class Hover:
     """What the mouse is on, and how far that has come up or gone back: at[k] from 0 to 1. Whoever draws it calls on() and step()."""
-    def __init__(self): self.k = None; self.at = {}
+    def __init__(self, leave=LEAVE, end=.004): self.k = None; self.at = {}; self.leave, self.end = leave, end      # end: so near to its goal it is there
     def on(self, k):
         """True if this is new."""
         if k == self.k: return False
@@ -1737,8 +1780,8 @@ class Hover:
         """False once all are at rest."""
         busy = False
         for k, (v, speed) in list(self.at.items()):
-            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else LEAVE) if gliding() else (to - v, 0.); v += m
-            if abs(to - v) < .004: v, speed = to, 0.
+            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else self.leave) if gliding() else (to - v, 0.); v += m
+            if abs(to - v) < (self.end if not to else .004): v, speed = to, 0.
             else: busy = True
             self.at[k] = v, speed
             if not v and not to: del self.at[k]
@@ -1788,7 +1831,10 @@ class Spot:
     def __init__(self, w, chosen, kind=""):
         self.w, self.chosen = w, chosen; self.box = [Gliding() for _ in range(4)]; self.look = Gtk.Box(); [self.look.get_style_context().add_class(k) for k in ("spot", kind) if k]; self.clock = Clock(w, self.move); w.connect("draw", self.paint); w.connect("size-allocate", lambda *_: self.where() and self.where() != self.now(True) and self.go(True))
     def where(self):
-        c = self.chosen(); at = c and c.get_mapped() and c.translate_coordinates(self.w, 0, 0); return at and (*at, c.get_allocated_width(), c.get_allocated_height()) or None
+        c = self.chosen(); at = c and c.get_mapped() and c.translate_coordinates(self.w, 0, 0)
+        if not at: return None
+        q = getattr(c, "cover", None); up = round(rise(q.high) - LOW - 2) if q else 0; side = min(5, round(q.box[0] * rise(q.high) / q.high / 2)) if q else 0      # around the cover as large as it becomes
+        return at[0] - side, at[1] - up, c.get_allocated_width() + 2 * side, c.get_allocated_height() + up
     def now(self, goal=False): return tuple(b.goal if goal else b.at for b in self.box)
     def go(self, now=False):
         to = self.where()
@@ -1806,30 +1852,33 @@ class Spot:
 
 class Under:
     """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint)
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
         for q, on in ((old, False), (c, True)):
             if q and q.get_parent(): p = q.get_style_context(); p.add_class("under") if on else p.remove_class("under"); hasattr(q, "cover") and q.cover.hover(on)
         self.clock.go()
-    def choose(self, c): self.pick.on(c) and self.clock.go()
+    def choose(self, c):
+        if not self.pick.on(c): return
+        if not self.w.get_mapped(): [self.dull(q) for q in self.pick.at if q is not c]; self.pick.at = {c: (1., 0.)} if c else {}      # nobody sees it
+        self.clock.go()
     def move(self, dt):
         both = self.hover, self.pick
         for h in both:
-            for c in [c for c in h.at if not c.get_mapped()]: h.at.pop(c); h.k = None if h.k is c else h.k; self.dull(c)
+            for c in [c for c in h.at if not c.get_mapped() and (h is self.hover or c is not h.k)]: h.at.pop(c); h.k = None if h.k is c else h.k; self.dull(c)
         all_ = {*self.hover.at, *self.pick.at}; more = any([h.step(dt) for h in both])
         for q in all_:
             at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0)
-            if at: a, b = (math.ceil(n * CHOSEN / 2) + 18 for n in (q.cover.box[0], q.cover.high * 1.4)); self.w.queue_draw_area(at[0] - a, at[1] - b, q.cover.box[0] + 2 * a, q.cover.high + b + 40)
-            q in self.pick.at or self.dull(q)
+            if at: self.w.queue_draw_area(at[0] - 28, at[1] - 38, q.cover.box[0] + 56, q.cover.high + 78)
+            q in self.pick.at or q in self.hover.at or self.dull(q)
         q = self.pick.k; more or q and hasattr(q, "cover") and q.cover.sharpen(); return more
     def dull(self, q):
-        if hasattr(q, "cover"): q.cover.sharp = None
+        if hasattr(q, "cover"): q.cover.sharp = q.cover.grown = None
     def paint(self, _w, c):
         for q in sorted({**self.hover.at, **self.pick.at}, key=lambda q: (self.pick.of(q), self.hover.of(q))):
             at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v, p = self.hover.of(q), self.pick.of(q)
-            if at and max(v, p) > .001: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
+            if at: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
         return False
 
 class Covers(Gtk.Box):
@@ -2605,9 +2654,9 @@ class Deeds(Gtk.Box):
     """The buttons for the chosen game, who(): in List and in Spotlight."""
     def __init__(self, app, who):
         super().__init__(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); self.all = {}
-        for k, name, do in (("play", "\u25b6  Play", app.start), ("star", "", lambda g: app.favorite()), ("cover", "Cover", app.artwork), ("trailer", "Trailer", app.trailer), ("more", "More", app.game_menu)):
-            b = self.all[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True); b.get_style_context().add_class("go" if k == "play" else "do"); b.set_visible(k != "trailer"); b.connect("clicked", lambda _b, do=do: who() and do(who())); self.pack_start(b, False, False, 0)
-    def mark(self, on): t = "\u2605  Favorite" if on else "\u2606  Favorite"; b = self.all["star"]; b.get_label() != t and b.set_label(t)
+        for k, name, do in (("play", "Play", app.start), ("star", "Favorite", lambda g: app.favorite()), ("cover", "Cover", app.artwork), ("trailer", "Trailer", app.trailer), ("more", "More", app.game_menu)):
+            b = self.all[k] = Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, tooltip_text=None if k == "play" else name); worded(b, "play_arrow", name, 24) if k == "play" else drawn(b, {"star": "star_border", "cover": "image", "trailer": "movie", "more": "more_horiz"}[k], name); b.get_style_context().add_class("go" if k == "play" else "do"); b.set_visible(k != "trailer"); b.connect("clicked", lambda _b, do=do: who() and do(who())); self.pack_start(b, False, False, 0)
+    def mark(self, on): b = self.all["star"]; l = b.face; t = "star" if on else "star_border"; l.pic != t and (setattr(l, "pic", t), l.queue_draw(), b.set_tooltip_text("Take it off your favorites" if on else "Favorite"), told(b, "Favorite, on" if on else "Favorite"))
 class Page(Gtk.Box):
     """The right side of the list, as in Steam's library: a wide picture, the cover, the name, and what is known about the chosen game."""
     def __init__(self, app):
@@ -2901,6 +2950,9 @@ class Hints(Gtk.DrawingArea):
         return x
 def with_glyph(b, hints, side=Gtk.PositionType.LEFT):
     """A button with a controller's button in it; None takes it out again."""
+    if hasattr(b, "inside"):                                                   # one with a drawing of its own: beside that
+        for w in b.inside.get_children(): isinstance(w, Hints) and w.destroy()
+        hints and (hints.set_valign(Gtk.Align.CENTER), hints.show(), b.inside.add(hints), b.inside.reorder_child(hints, 0)); return
     b.set_image(hints); b.set_always_show_image(bool(hints)); b.set_image_position(side); hints and (hints.set_valign(Gtk.Align.CENTER), hints.set_margin_end(5 if side == Gtk.PositionType.LEFT else 0), hints.set_margin_start(5 if side == Gtk.PositionType.RIGHT else 0), hints.show())
 def nearest(w, row):
     """The one in another row that is closest to straight above or below."""
@@ -3085,8 +3137,8 @@ class Extras:
         b = self.painter = Gtk.Button(tooltip_text="The tabs of consoles and Steam have their own colors, and the other tabs your theme", margin_top=6, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: self.consoles()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label="Console colors", xalign=0); l.get_style_context().add_class("loud"); v.add(l); self.other = Gtk.Label(xalign=0); self.other.get_style_context().add_class("note"); v.add(self.other); row.pack_start(v, True, True, 0)
         a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); row.pack_start(a, False, False, 0); row.pack_start(self.rocker(lambda: self.by_console), False, False, 0); menu.attach(b, 0, 3, 3, 1)
         row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 5, 3, 1)
-        for name, text, tip, do in (("filler", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
-            b = Gtk.Button(label=text, hexpand=True); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
+        for name, pic, text, tip, do in (("filler", "fullscreen", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "settings", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
+            b = worded(Gtk.Button(hexpand=True), pic, text); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
     def chapter(self, k):
         """One section's lines: (name, what it is about, its buttons). The buttons that show a choice are kept for lit()."""
         def dot(k):
@@ -3110,6 +3162,7 @@ class Extras:
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
             ("Trailers in the background", "In List and Spotlight, without sound", flip("Trailers in the background", lambda: self.trails, self.switch_trailers)),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
+            ("Full screen", "Without a title bar", flip("Full screen", lambda: self.full, self.full_screen)),
             ("Clock", "At the top right", pick(self.binder, [(k, {"": "Like the system"}.get(k, n), "", lambda k=k: self.set_clock(k)) for k, n in CLOCKS])),
             ("Your own theme", "Starts from the present theme", away("Customize\u2026", self.customize)),
             ("Screensaver", "Your games drift by when you're away", away(dict(RESTS)[self.rest] + "\u2026", self.saver_panel))]
@@ -3129,21 +3182,21 @@ class Extras:
     def settings(self, k=None):
         """The settings, at section k or where they were left. LB and RB, or Tab, go to the next section."""
         self.settle(); p = self.panel; p.home = None; self.chosen_part = k = k or self.chosen_part; names = list(SHEETS); p.shut(); top = []
-        for n in names: b = Gtk.Button(label=SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
+        for n in names: b = worded(Gtk.Button(), {"looks": "palette", "sound": "volume_up", "games": "videogame_asset", "more": "tune"}[n], SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
         rows = self.chapter(k)
         for name, about, l in rows:
             l[0].text, l[0].about = name, about
             for b in l: b.room = 0; b in self.hues.values() and isinstance(b.get_child(), Gtk.DrawingArea) and b.get_style_context().add_class("hue")                                             # as wide as it needs to be
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
         p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
-        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(506 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
+        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(554 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
     def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips)]
     def lit(self):
         """Mark what is chosen."""
         for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
-        q = self.filler.get_style_context(); (q.add_class if self.full else q.remove_class)("on")
+        self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
         q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on")
     def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
     def set_clock(self, k): self.hours = k; self.lit(); self.tell(); self.save()
@@ -3172,7 +3225,7 @@ class Extras:
             mark, y, sig = self.kept; self.kept = None; self.body.disconnect(sig)
             if mark.get_mapped(): a.set_value(top(mark) - min(y, max(0, page - high(mark))))
             return False
-        for f in self.boxes if self.view == "grid" else []: f.set_min_children_per_line(3 if sizes[n] <= W else 1); [w.resize() for c in f.get_children() for w in c.get_child().get_children() if isinstance(w, Cover)]
+        for f in self.boxes if self.view == "grid" else []: f.set_min_children_per_line(3 if sizes[n] <= W else 1); roomy(f, kids(f)[0].cover.row * sizes[n] / W); [w.resize() for c in f.get_children() for w in c.get_child().get_children() if isinstance(w, Cover)]
     def zoom(self, _w, e):
         """Ctrl and the wheel."""
         if not e.state & Gdk.ModifierType.CONTROL_MASK: return False
@@ -4568,6 +4621,20 @@ ICON = {                                                                       #
     "volume_off": "M12 3.98L12 8.2L9.89 6.09ZM4.27 3L21 19.73L19.73 21L17.67 18.94C16.64 19.81 15.42 20.42 14.02 20.77L14.02 18.7C14.8 18.48 15.55 18.09 16.27 17.53L12 13.27L12 20.02L6.98 15L3 15L3 9L7.73 9L3 4.27ZM18.98 12C18.98 10.41 18.52 9 17.6 7.78C16.68 6.56 15.48 5.73 14.02 5.3L14.02 3.23C16.05 3.67 17.72 4.71 19.03 6.35C20.34 7.99 21 9.88 21 12C21 13.47 20.66 14.86 19.97 16.17L18.47 14.62C18.81 13.78 18.98 12.91 18.98 12ZM16.5 12C16.5 12.28 16.48 12.48 16.45 12.61L14.02 10.17L14.02 7.97C14.7 8.31 15.29 8.88 15.77 9.66C16.26 10.44 16.5 11.22 16.5 12Z",
     "fullscreen": "M14.02 5.02L18.98 5.02L18.98 9.98L17.02 9.98L17.02 6.98L14.02 6.98ZM17.02 17.02L17.02 14.02L18.98 14.02L18.98 18.98L14.02 18.98L14.02 17.02ZM5.02 9.98L5.02 5.02L9.98 5.02L9.98 6.98L6.98 6.98L6.98 9.98ZM6.98 14.02L6.98 17.02L9.98 17.02L9.98 18.98L5.02 18.98L5.02 14.02Z",
     "fullscreen_exit": "M15.98 8.02L18.98 8.02L18.98 9.98L14.02 9.98L14.02 5.02L15.98 5.02ZM14.02 18.98L14.02 14.02L18.98 14.02L18.98 15.98L15.98 15.98L15.98 18.98ZM8.02 8.02L8.02 5.02L9.98 5.02L9.98 9.98L5.02 9.98L5.02 8.02ZM5.02 15.98L5.02 14.02L9.98 14.02L9.98 18.98L8.02 18.98L8.02 15.98Z",
+    "refresh": "M17.67 6.33L20.02 3.98L20.02 11.02L12.98 11.02L16.22 7.78C15.03 6.59 13.62 6 12 6C10.34 6 8.93 6.59 7.76 7.76C6.59 8.93 6 10.34 6 12C6 13.66 6.59 15.07 7.76 16.24C8.93 17.41 10.34 18 12 18C13.16 18 14.29 17.61 15.4 16.83C16.51 16.05 17.27 15.11 17.67 14.02L19.73 14.02C19.3 15.77 18.36 17.2 16.92 18.33C15.48 19.45 13.84 20.02 12 20.02C9.81 20.02 7.94 19.23 6.38 17.67C4.81 16.11 4.03 14.22 4.03 12C4.03 9.78 4.81 7.89 6.38 6.33C7.94 4.77 9.81 3.98 12 3.98C12.94 3.98 13.96 4.21 15.07 4.66C16.18 5.12 17.05 5.67 17.67 6.33Z",
+    "add": "M18.98 12.98L12.98 12.98L12.98 18.98L11.02 18.98L11.02 12.98L5.02 12.98L5.02 11.02L11.02 11.02L11.02 5.02L12.98 5.02L12.98 11.02L18.98 11.02Z",
+    "folder_open": "M20.02 18L20.02 8.02L3.98 8.02L3.98 18ZM20.02 6C20.55 6 21.01 6.2 21.4 6.61C21.79 7.02 21.98 7.48 21.98 8.02L21.98 18C21.98 18.53 21.79 19 21.4 19.41C21.01 19.81 20.55 20.02 20.02 20.02L3.98 20.02C3.45 20.02 2.99 19.81 2.6 19.41C2.21 19 2.02 18.53 2.02 18L2.02 6C2.02 5.47 2.21 5 2.6 4.59C2.99 4.19 3.45 3.98 3.98 3.98L9.98 3.98L12 6Z",
+    "image_search": "M13.73 8.27C14.23 8.76 14.83 9 15.52 9C16.2 9 16.79 8.76 17.27 8.27C17.76 7.79 18 7.2 18 6.52C18 5.83 17.76 5.23 17.27 4.73C16.79 4.23 16.2 3.98 15.52 3.98C14.83 3.98 14.23 4.23 13.73 4.73C13.23 5.23 12.98 5.83 12.98 6.52C12.98 7.2 13.23 7.79 13.73 8.27ZM19.31 8.91L22.41 12L21 13.41L17.86 10.31C17.08 10.78 16.28 11.02 15.47 11.02C14.22 11.02 13.16 10.58 12.3 9.7C11.45 8.83 11.02 7.77 11.02 6.52C11.02 5.27 11.45 4.2 12.33 3.33C13.2 2.45 14.27 2.02 15.52 2.02C16.77 2.02 17.83 2.45 18.7 3.33C19.58 4.2 20.02 5.27 20.02 6.52C20.02 7.33 19.78 8.12 19.31 8.91ZM16.5 18L5.48 18L8.25 14.48L10.22 16.83L12.94 13.31ZM18 12.98L20.02 15L20.02 20.02C20.02 20.55 19.81 21.01 19.41 21.4C19 21.79 18.53 21.98 18 21.98L3.98 21.98C3.45 21.98 2.99 21.79 2.6 21.4C2.21 21.01 2.02 20.55 2.02 20.02L2.02 6C2.02 5.47 2.21 5 2.6 4.59C2.99 4.19 3.45 3.98 3.98 3.98L9.52 3.98C9.2 4.64 9.03 5.31 9 6L3.98 6L3.98 20.02L18 20.02Z",
+    "photo_library": "M2.02 6L3.98 6L3.98 20.02L18 20.02L18 21.98L3.98 21.98C3.45 21.98 2.99 21.79 2.6 21.4C2.21 21.01 2.02 20.55 2.02 20.02ZM11.02 12L8.02 15.98L20.02 15.98L15.98 11.02L13.03 14.72ZM21.98 15.98C21.98 16.52 21.79 16.98 21.4 17.39C21.01 17.8 20.55 18 20.02 18L8.02 18C7.48 18 7.02 17.8 6.61 17.39C6.2 16.98 6 16.52 6 15.98L6 3.98C6 3.45 6.2 2.99 6.61 2.6C7.02 2.21 7.48 2.02 8.02 2.02L20.02 2.02C20.55 2.02 21.01 2.21 21.4 2.6C21.79 2.99 21.98 3.45 21.98 3.98Z",
+    "settings": "M9.52 14.48C10.2 15.17 11.03 15.52 12 15.52C12.97 15.52 13.8 15.17 14.48 14.48C15.17 13.8 15.52 12.97 15.52 12C15.52 11.03 15.17 10.2 14.48 9.52C13.8 8.83 12.97 8.48 12 8.48C11.03 8.48 10.2 8.83 9.52 9.52C8.83 10.2 8.48 11.03 8.48 12C8.48 12.97 8.83 13.8 9.52 14.48ZM19.45 12.98L21.56 14.62C21.78 14.78 21.81 15 21.66 15.28L19.64 18.75C19.52 18.97 19.31 19.03 19.03 18.94L16.55 17.95C15.89 18.42 15.33 18.75 14.86 18.94L14.48 21.56C14.42 21.84 14.27 21.98 14.02 21.98L9.98 21.98C9.73 21.98 9.58 21.84 9.52 21.56L9.14 18.94C8.55 18.69 7.98 18.36 7.45 17.95L4.97 18.94C4.69 19.03 4.48 18.97 4.36 18.75L2.34 15.28C2.19 15 2.22 14.78 2.44 14.62L4.55 12.98C4.52 12.77 4.5 12.44 4.5 12C4.5 11.56 4.52 11.23 4.55 11.02L2.44 9.38C2.22 9.22 2.19 9 2.34 8.72L4.36 5.25C4.48 5.03 4.69 4.97 4.97 5.06L7.45 6.05C8.11 5.58 8.67 5.25 9.14 5.06L9.52 2.44C9.58 2.16 9.73 2.02 9.98 2.02L14.02 2.02C14.27 2.02 14.42 2.16 14.48 2.44L14.86 5.06C15.45 5.31 16.02 5.64 16.55 6.05L19.03 5.06C19.31 4.97 19.52 5.03 19.64 5.25L21.66 8.72C21.81 9 21.78 9.22 21.56 9.38L19.45 11.02C19.48 11.23 19.5 11.56 19.5 12C19.5 12.44 19.48 12.77 19.45 12.98Z",
+    "palette": "M12 2.02C10.62 2.02 9.34 2.27 8.13 2.79C6.93 3.3 5.87 4.02 4.95 4.95C4.02 5.87 3.3 6.93 2.79 8.13C2.27 9.34 2.02 10.62 2.02 12C2.02 13.38 2.27 14.66 2.79 15.87C3.3 17.07 4.02 18.13 4.95 19.05C5.87 19.98 6.93 20.7 8.13 21.21C9.34 21.73 10.62 21.98 12 21.98C12.69 21.98 13.27 21.74 13.76 21.26C14.24 20.77 14.48 20.19 14.48 19.5C14.48 18.88 14.28 18.31 13.88 17.81C13.78 17.72 13.73 17.61 13.73 17.48C13.73 17.36 13.78 17.25 13.88 17.16C13.97 17.06 14.09 17.02 14.25 17.02L15.98 17.02C17.11 17.02 18.12 16.74 19.03 16.2C19.94 15.65 20.66 14.92 21.19 14.02C21.72 13.11 21.98 12.11 21.98 11.02C21.98 9.77 21.73 8.59 21.21 7.5C20.7 6.41 19.98 5.45 19.05 4.64C18.13 3.83 17.07 3.19 15.87 2.72C14.66 2.25 13.38 2.02 12 2.02ZM17.48 12.98C17.08 12.98 16.73 12.84 16.43 12.56C16.13 12.28 15.98 11.92 15.98 11.48C15.98 11.08 16.13 10.73 16.43 10.43C16.73 10.13 17.08 9.98 17.48 9.98C17.92 9.98 18.28 10.13 18.56 10.43C18.84 10.73 18.98 11.08 18.98 11.48C18.98 11.92 18.84 12.28 18.56 12.56C18.28 12.84 17.92 12.98 17.48 12.98ZM14.48 9C14.08 9 13.73 8.85 13.43 8.55C13.13 8.26 12.98 7.91 12.98 7.5C12.98 7.09 13.13 6.74 13.43 6.45C13.73 6.15 14.08 6 14.48 6C14.92 6 15.28 6.15 15.56 6.45C15.84 6.74 15.98 7.09 15.98 7.5C15.98 7.91 15.84 8.26 15.56 8.55C15.28 8.85 14.92 9 14.48 9ZM5.02 11.48C5.02 11.08 5.16 10.73 5.44 10.43C5.72 10.13 6.08 9.98 6.52 9.98C6.92 9.98 7.27 10.13 7.57 10.43C7.87 10.73 8.02 11.08 8.02 11.48C8.02 11.92 7.87 12.28 7.57 12.56C7.27 12.84 6.92 12.98 6.52 12.98C6.08 12.98 5.72 12.84 5.44 12.56C5.16 12.28 5.02 11.92 5.02 11.48ZM11.02 7.5C11.02 7.91 10.87 8.26 10.57 8.55C10.27 8.85 9.92 9 9.52 9C9.08 9 8.72 8.85 8.44 8.55C8.16 8.26 8.02 7.91 8.02 7.5C8.02 7.09 8.16 6.74 8.44 6.45C8.72 6.15 9.08 6 9.52 6C9.92 6 10.27 6.15 10.57 6.45C10.87 6.74 11.02 7.09 11.02 7.5Z",
+    "videogame_asset": "M18.42 11.58C18.7 11.86 19.06 12 19.5 12C19.94 12 20.3 11.86 20.58 11.58C20.86 11.3 21 10.94 21 10.5C21 10.06 20.86 9.7 20.58 9.42C20.3 9.14 19.94 9 19.5 9C19.06 9 18.7 9.14 18.42 9.42C18.14 9.7 18 10.06 18 10.5C18 10.94 18.14 11.3 18.42 11.58ZM14.46 14.58C14.76 14.86 15.11 15 15.52 15C15.92 15 16.27 14.86 16.57 14.58C16.87 14.3 17.02 13.94 17.02 13.5C17.02 13.06 16.87 12.7 16.57 12.42C16.27 12.14 15.92 12 15.52 12C15.11 12 14.76 12.14 14.46 12.42C14.16 12.7 14.02 13.06 14.02 13.5C14.02 13.94 14.16 14.3 14.46 14.58ZM11.02 12.98L11.02 11.02L8.02 11.02L8.02 8.02L6 8.02L6 11.02L3 11.02L3 12.98L6 12.98L6 15.98L8.02 15.98L8.02 12.98ZM21 6C21.53 6 22 6.2 22.41 6.61C22.81 7.02 23.02 7.48 23.02 8.02L23.02 15.98C23.02 16.52 22.81 16.98 22.41 17.39C22 17.8 21.53 18 21 18L3 18C2.47 18 2 17.8 1.59 17.39C1.19 16.98 0.98 16.52 0.98 15.98L0.98 8.02C0.98 7.48 1.19 7.02 1.59 6.61C2 6.2 2.47 6 3 6Z",
+    "tune": "M15 9L15 3L17.02 3L17.02 5.02L21 5.02L21 6.98L17.02 6.98L17.02 9ZM21 12.98L11.02 12.98L11.02 11.02L21 11.02ZM6.98 9L9 9L9 15L6.98 15L6.98 12.98L3 12.98L3 11.02L6.98 11.02ZM12.98 21L11.02 21L11.02 15L12.98 15L12.98 17.02L21 17.02L21 18.98L12.98 18.98ZM3 5.02L12.98 5.02L12.98 6.98L3 6.98ZM3 17.02L9 17.02L9 18.98L3 18.98Z",
+    "movie": "M18 3.98L21.98 3.98L21.98 18C21.98 18.53 21.79 19 21.4 19.41C21.01 19.81 20.55 20.02 20.02 20.02L3.98 20.02C3.45 20.02 2.99 19.81 2.6 19.41C2.21 19 2.02 18.53 2.02 18L2.02 6C2.02 5.47 2.21 5 2.6 4.59C2.99 4.19 3.45 3.98 3.98 3.98L5.02 3.98L6.98 8.02L9.98 8.02L8.02 3.98L9.98 3.98L12 8.02L15 8.02L12.98 3.98L15 3.98L17.02 8.02L20.02 8.02Z",
+    "more_horiz": "M10.59 10.59C11 10.19 11.47 9.98 12 9.98C12.53 9.98 13 10.19 13.41 10.59C13.81 11 14.02 11.47 14.02 12C14.02 12.53 13.81 13 13.41 13.41C13 13.81 12.53 14.02 12 14.02C11.47 14.02 11 13.81 10.59 13.41C10.19 13 9.98 12.53 9.98 12C9.98 11.47 10.19 11 10.59 10.59ZM16.59 10.59C17 10.19 17.47 9.98 18 9.98C18.53 9.98 19 10.19 19.41 10.59C19.81 11 20.02 11.47 20.02 12C20.02 12.53 19.81 13 19.41 13.41C19 13.81 18.53 14.02 18 14.02C17.47 14.02 17 13.81 16.59 13.41C16.19 13 15.98 12.53 15.98 12C15.98 11.47 16.19 11 16.59 10.59ZM4.59 10.59C5 10.19 5.47 9.98 6 9.98C6.53 9.98 7 10.19 7.41 10.59C7.81 11 8.02 11.47 8.02 12C8.02 12.53 7.81 13 7.41 13.41C7 13.81 6.53 14.02 6 14.02C5.47 14.02 5 13.81 4.59 13.41C4.19 13 3.98 12.53 3.98 12C3.98 11.47 4.19 11 4.59 10.59Z",
+    "star": "M12 17.25L5.81 21L7.45 13.97L2.02 9.23L9.19 8.62L12 2.02L14.81 8.62L21.98 9.23L16.55 13.97L18.19 21Z",
+    "star_border": "M12 15.42L15.75 17.67L14.77 13.41L18.09 10.5L13.69 10.12L12 6.09L10.31 10.12L5.91 10.5L9.23 13.41L8.25 17.67ZM21.98 9.23L16.55 13.97L18.19 21L12 17.25L5.81 21L7.45 13.97L2.02 9.23L9.19 8.62L12 2.02L14.81 8.62Z",
+    "image": "M8.48 13.5L5.02 18L18.98 18L14.48 12L11.02 16.5ZM21 18.98C21 19.52 20.8 19.98 20.39 20.39C19.98 20.8 19.52 21 18.98 21L5.02 21C4.48 21 4.02 20.8 3.61 20.39C3.2 19.98 3 19.52 3 18.98L3 5.02C3 4.48 3.2 4.02 3.61 3.61C4.02 3.2 4.48 3 5.02 3L18.98 3C19.52 3 19.98 3.2 20.39 3.61C20.8 4.02 21 4.48 21 5.02Z",
     "close": "M18.98 6.42L13.41 12L18.98 17.58L17.58 18.98L12 13.41L6.42 18.98L5.02 17.58L10.59 12L5.02 6.42L6.42 5.02L12 10.59L17.58 5.02Z",
 }
 def icon(c, name, size):
@@ -4575,6 +4642,17 @@ def icon(c, name, size):
     c.save(); c.scale(size / 24, size / 24); c.translate(-12, -12); c.new_path()
     for m in re.finditer(r"([MLCZ])([^MLCZ]*)", ICON[name]): getattr(c, {"M": "move_to", "L": "line_to", "C": "curve_to", "Z": "close_path"}[m[1]])(*map(float, m[2].split()))
     c.fill(); c.restore()
+def emblem(name, size=20):
+    """One of them in a button: a label without text, so that it always has the color that the button's words would have."""
+    def draw(w, c): x = w.get_style_context(); k = x.get_color(x.get_state()); c.set_source_rgba(k.red, k.green, k.blue, k.alpha); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, w.pic, size)
+    l = Gtk.Label(visible=True); l.pic = name; l.set_size_request(size, size); l.connect("draw", draw); return l
+def told(b, name): b.called = name; b.get_accessible().set_name(name); return b      # what a button without words is called, for screen readers and the line at the bottom
+def drawn(b, name, called, size=22):
+    """Only a glyph."""
+    b.inside = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER, visible=True); b.face = emblem(name, size); b.inside.add(b.face); b.add(b.inside); return told(b, called)
+def worded(b, name, text, size=18):
+    """A glyph and the word beside it."""
+    box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, visible=True); b.word = Gtk.Label(label=text, visible=True); b.inside = box; box.add(emblem(name, size)); box.add(b.word); b.add(box); return told(b, text)
 class Peek:
     """Small pictures from all over a film, for its timeline. A second, silent player in the lowest quality reads them ahead, one after the other, and the one asked for first."""
     WIDE = 224
@@ -5670,6 +5748,8 @@ class Sounds:
             if self.hushed: c.move_to(11.5, 5.5); c.line_to(16.5, 10.5); c.move_to(16.5, 5.5); c.line_to(11.5, 10.5); c.stroke()
             else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
         b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
+        def out(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, "fullscreen_exit", 24)
+        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: "Leave full screen" + self.paren("full")); b.get_accessible().set_name("Leave full screen"); b.set_visible(self.full)      # there as long as there is no title bar
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
     def dated(self): return 960 + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker
     def date_fits(self): hasattr(self, "date") and self.date.get_visible() and self.top.get_allocated_width() < self.dated() and self.date.hide()      # at once, or the window would grow first
@@ -5921,13 +6001,13 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def place(self, g):
         """Where the window is and what it shows, for when it comes back."""
         big, at = self.windowed if self.full and self.windowed else (self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]); return json.dumps({"group": self.group, "game": g["id"], "big": big, "filter": self.sift, "pad": self.kind if self.hand == "pad" else "", "at": at})
-    windowed = None
+    windowed = leaver = None
     def full_screen(self):
         """All of the screen, without a title bar or a panel, or back to the window. It stays so for the next start."""
         self.full = not self.full
         if self.full: self.windowed = self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]; self.win.fullscreen()
         else: self.win.unfullscreen()
-        self.save(); self.lit(); self.say(f"Full screen. {self.of('full') or 'The view menu'} goes back to the window" if self.full else "", 3 if self.full else 1)
+        self.save(); self.lit(); self.say(f"Full screen. {'Esc' if self.hand != 'pad' else 'The button at the top right'} goes back to the window" if self.full else "", 5 if self.full else 1)
     def new_state(self, _w, e):                                              # the window manager's own keys can do it too
         if e.changed_mask & Gdk.WindowState.FULLSCREEN and not (self.film and self.film.full) and self.full != bool(e.new_window_state & Gdk.WindowState.FULLSCREEN) and self.settled: self.full = not self.full; self.save(); self.lit()
         self.settled = self.settled or not self.full or bool(e.new_window_state & Gdk.WindowState.FULLSCREEN); return False
@@ -5955,10 +6035,10 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); mast.connect("draw", self.band, "mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
-        b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
-        self.adder = b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
-        b = Gtk.Button(label="ROMs", can_focus=False); self.tip(b, lambda: "Open the ROMs folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
-        self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False); self.tip(b, lambda: "Choose covers yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}
+        b = told(Gtk.Button(tooltip_text="Refresh: look for new games"), "Refresh"); b.add(emblem("refresh", 22)); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
+        self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
+        b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
+        self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
@@ -6010,7 +6090,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             threading.Thread(target=keep_seen, args=(g,), daemon=True).start(); self.look_feats(0 if self.feats_seen else 2); self.feats_seen = True
             if self.unsure:                                                  # what was asked for while last time's list was showing
                 self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
-                if w: self.start(now) if now else self.say("That game isn't here any more.", 6)
+                if w: self.start(now) if now else self.vanished(self.wished_for, gone(self.wished_for) or "gone")
         def artwork():
             try: out = subprocess.run([ARTWORK, "--auto"], capture_output=True, text=True, timeout=180).stdout
             except (OSError, subprocess.SubprocessError): return
@@ -6365,7 +6445,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def reveal(self, c):
         if self.mark is c and c.get_mapped():
             ro = self.lroll if self.view == "list" else self.roll; sc = ro.sw; at = c.translate_coordinates(sc.get_child().get_child(), 0, 0); high = c.get_allocated_height(); now = time.monotonic() < self.fresh_until
-            if at and high > 1: e = Gtk.get_current_event(); more = 0 if e and e.type == Gdk.EventType.BUTTON_PRESS else min(high * (3 if self.view == "list" else .4), (sc.get_allocated_height() - high) / 2); y = at[1] - max(0, more); ro.show(0 if y < 50 else y, at[1] + high + max(0, more), now); self.spot().where() != self.spot().now(True) and self.spot().go(now)      # and a bit of what comes next
+            if at and high > 1: e = Gtk.get_current_event(); more = (rise(c.cover.high) if hasattr(c, "cover") else 0) if e and e.type == Gdk.EventType.BUTTON_PRESS else min(high * (3 if self.view == "list" else .4), (sc.get_allocated_height() - high) / 2); y = at[1] - max(0, more); ro.show(0 if y < 50 else y, at[1] + high + max(0, more), now); self.spot().where() != self.spot().now(True) and self.spot().go(now)      # and a bit of what comes next
         return False
     def most(self, way): return PACES["along" if self.view == "grid" and way in ("left", "right") else self.view]
     def go(self, way, n=1, wrap=False):
@@ -6441,7 +6521,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for x, on in ((self.bar, False), (w, True)):
             if x: c = x.get_style_context(); c.add_class("aim") if on else c.remove_class("aim")
         if w in self.void.on: y = w.translate_coordinates(self.void.box, 0, 0); y and self.void.get_vadjustment().clamp_page(y[1] - (999 if w is self.void.on[0] else 10), y[1] + w.get_allocated_height() + 10)
-        self.bar = w; self.typed.set_text(self.at_rest() if not w else "Enter to choose, Esc to go back"); self.hint(); return True
+        self.bar = w; self.typed.set_text(self.at_rest() if not w else (w.called + ": " if hasattr(w, "called") and not hasattr(w, "word") else "") + "Enter to choose, Esc to go back"); self.hint(); return True
     def rise(self, go, again=False):
         """Do a step up. If there was nothing above, and the key isn't just being held, go on into the header."""
         was = self.here_id(); go()
@@ -6563,9 +6643,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 if not wanted.get(title, (0, 0))[1]: continue
                 l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); has = show_logo(i, title, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
                 f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
-                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
+                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
-            high = max(map(tall, games), default=H); f.set_min_children_per_line(3 if Cover.BOX[0] <= W else 1)
+            high = max(map(tall, games), default=H); f.set_min_children_per_line(3 if Cover.BOX[0] <= W else 1); roomy(f, high * Cover.BOX[0] / W)
             for n, g in enumerate(games):
                 c = cells.get(g["id"])
                 if c and c.g == g: c.g = c.cover.g = g; c.cover.over = False; c.cover.lift(high); c.rank = n; c.show(); continue
@@ -6600,6 +6680,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         items = self.flat(); i = items.index(self.mark) if self.mark in items else 0; n = 20000000 // (Cover.BOX[0] * Cover.BOX[1]); [items[j].cover.ahead() for j in sorted(range(len(items)), key=lambda j: abs(j - i))[:n]]
     @listens
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
+    def overhang(self, f, e):
+        """The chosen cover reaches past its own cell: its star, and a double click there, are still its own."""
+        c = self.mark; q = getattr(c, "cover", None)
+        if not q or not q.grown or e.button != 1 or e.window is not f.get_window() or c.get_parent() is not f: return False
+        x, y = f.translate_coordinates(q, int(e.x), int(e.y)); once = e.type == Gdk.EventType.BUTTON_PRESS
+        if q.on_star(x, y): once and self.toggle(q); return True
+        x0, y0, w, _h = q.shape(); k, up = q.grown; hit = abs(x - x0 - w / 2) < w * k / 2 and y0 - up <= y < 0
+        hit and e.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and self.start(c.g); return hit
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
         i = self.boxes.index(f) + {Gtk.DirectionType.DOWN: 1, Gtk.DirectionType.UP: -1}.get(way, 99)
@@ -6647,7 +6735,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if held and c in ("Return", "Escape"): return True
         if c == "Escape":
             if had or g or self.settle(): return True
-            self.clear() if self.search.get_text() else self.unsift() if self.sift else w.close(); return True
+            self.clear() if self.search.get_text() else self.unsift() if self.sift else self.full_screen() if self.full else w.close(); return True
         if g: a = self.acts.get("g " + chord(k, ctrl, shift), "")
         elif c == "g": self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
         elif c in ("Left", "Right", "Up", "Down"): a = "on-" + c.lower()
@@ -6680,10 +6768,12 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
-        if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
+        if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
+            how = gone(g)
+            if how: GLib.idle_add(self.vanished, g, how); return
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
             early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
@@ -6719,6 +6809,19 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 except OSError as e: print("no card:", e, file=sys.stderr)
                 self.stay(g, job, kind, ident, before)
         threading.Thread(target=work, daemon=True).start()
+    def vanished(self, g, how):
+        """It was asked for, but it isn't installed any more: say so, and take it off the list. Favorites and play times stay for when it comes back."""
+        self.starting = False; self.job = None; self.chime("cant"); name = g["name"]; kind = g["id"].split(":")[0]; close = ("OK", self.panel.close); self.note.hide() if hasattr(self.note, "hide") else None; self.settle()
+        if how == "busy": self.big_sheet(f"{name} isn't ready yet", "Steam is still installing or updating it. Try again when Steam is done.", "", close); return False
+        if how == "drive": self.big_sheet(f"The drive with {name} isn't connected", "Connect the drive, then start the game again.", "", close); return False
+        again = {"steam": ("Install it again", "Steam", lambda: ["steam", "steam://install/" + g["id"][6:]]), "heroic": ("Open Heroic", "Heroic", lambda: starter("heroic", "com.heroicgameslauncher.hgl")), "lutris": ("Open Lutris", "Lutris", lambda: starter("lutris", "net.lutris.Lutris"))}.get(kind)
+        def reopen():
+            self.panel.close(); cmd = again[2]()
+            try: spawn(cmd) if cmd else self.say(f"{again[1]} isn't installed.", 5)
+            except OSError as e: self.say(f"{again[1]} couldn't open: {e.strerror}.", 5)
+        if kind == "rom" or g.get("file"): self.big_sheet(f"{name} isn't there any more", "Its file was moved or deleted, so All Games took the game off the list. It comes back by itself when the file is back.", "", close)
+        else: self.big_sheet(f"{name} isn't installed any more", "All Games took it off the list. It comes back by itself when you install it again.", "", close, *([(again[0], reopen)] if again else []))
+        self.refresh(); return False
     def cancel_start(self):
         self.calm = time.monotonic() + 1.5; self.say(f"Canceling {self.starting}\u2026")
         try: os.makedirs(DATA, exist_ok=True); open(DATA + "/stop", "w").write(str(self.job["since"]))
