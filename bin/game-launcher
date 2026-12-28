@@ -285,7 +285,7 @@ MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d,
     ("wonderswan", "wonderswan", "WonderSwan", "Bandai - WonderSwan", ".ws" + ZIP, "mednafen_wswan", ""), ("3do", "3do", "3DO", "The 3DO Company - 3DO", DISC + " .iso", "opera", ""), ("cdi", "cdimono1 cdi", "CD-i", "Philips - CD-i", DISC, "same_cdi", ""), ("intv", "intellivision", "Intellivision", "Mattel - Intellivision", ".int .rom .bin" + ZIP, "freeintv", ""),
     ("coleco", "colecovision coleco", "ColecoVision", "Coleco - ColecoVision", ".col .rom" + ZIP, "gearcoleco bluemsx", ""), ("vectrex", "vectrex", "Vectrex", "GCE - Vectrex", ".vec .bin" + ZIP, "vecx", ""), ("odyssey2", "odyssey2", "Magnavox Odyssey 2", "Magnavox - Odyssey2", ".bin" + ZIP, "o2em", ""), ("channelf", "channelf", "Channel F", "Fairchild - Channel F", ".chf .bin" + ZIP, "freechaf", ""),
     ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""),
-    ("pico8", "pico8 pico-8", "PICO-8", "", ".p8 .p8.png", "retro8 fake08", ""))}
+    ("pico8", "pico8 pico-8", "PICO-8", "", ".p8 .p8.png", "retro8 fake08", ""), ("dos", "dos msdos ms-dos pc-dos dosbox", "DOS", "DOS", ".m3u .dosz .zip .cue .chd .iso .img .ima .vhd", "dosbox_pure", ""))}
 for k, (d, n, _box, e, _cores, own) in MORE.items():
     app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [])
 def own_roms():
@@ -359,6 +359,9 @@ def rom_folders():
         d = next((os.path.basename(x) for x in have[s]), None)
         if not d: d = s; os.mkdir(f"{top}/{d}"); new.append(d)
         lines.append(f"{d:<12} {title:<24} {' '.join(ends)}")
+    pc = next((x for x in look_in(top)[0] if squash(x) in PC_NAMES), None)
+    if not pc: pc = "PC"; os.mkdir(f"{top}/{pc}"); new.append(pc)
+    lines.append(f"{pc:<12} {'PC':<24} a folder for each game, for Windows or Linux")
     note = top + "/Which folder is which.txt"
     if not os.path.exists(note):
         with open(note, "w", encoding="utf-8", newline="\r\n") as o: o.write("Copy your games into the folder of their console, and All Games shows them.\n\n" + "\n".join(sorted(lines, key=lambda l: l[13:].casefold())) + "\n")
@@ -384,10 +387,26 @@ def games_in(d, s, deep=0):
     for n in files: yield n, f"{d}/{n}", disc(n)
     for n in dirs:
         if not beside(n) and not (s == "wiiu" and n == "From Steam Deck"): yield from folder_games(f"{d}/{n}", s, n, deep + 1)
+NOT_THE_GAME = re.compile(r"(set-?up|install|uninst|config|setsound|sndset|sound|ipxsetup|sersetup|dos4gw|cwsdpmi|univbe|unzip|pkunzip|readme|help|order|catalog|register|deice|loadpats|editor|convert|patch|update|test|mouse|vesa)", re.I)
+def dos_program(p, files, n):
+    """What starts the DOS game in a folder called n, or None. Those have several programs: the one called like the folder goes first, setup and tools never do."""
+    l = [f for f in files if f.lower().endswith((".exe", ".com", ".bat")) and not NOT_THE_GAME.match(f)]; name = squash(nice(n)); short = "".join(w[0] for w in re.findall(r"[a-z0-9]+", nice(n).casefold()))
+    def for_windows(f):
+        try:
+            with open(f"{p}/{f}", "rb") as o: h = o.read(64); o.seek(int.from_bytes(h[60:64], "little")); return h[:2] == b"MZ" and len(h) == 64 and o.read(4) == b"PE\0\0"
+        except OSError: return True
+    def rank(f):
+        b = squash(f.rsplit(".", 1)[0]); like = 0 if b == name else 1 if len(b) > 1 and (name.startswith(b) or b.startswith(name)) else 2 if b == short else 3 if len(b) > 2 and b in name else 4
+        try: return like, {"b": 0, "e": 1, "c": 2}[f.rsplit(".", 1)[1][0].lower()] if like < 4 else 1, -os.path.getsize(f"{p}/{f}"), f
+        except OSError: return 5, 0, 0, f
+    return next((f for f in sorted(l, key=rank) if not for_windows(f)), None)
 def folder_games(p, s, n, deep):
     """The same for a folder in there: one game, called like the folder, or several."""
     if s == "ps3" and os.path.exists(p + "/PS3_GAME/USRDIR/EBOOT.BIN"): yield n, p, disc(n); return
     dirs, files = look_in(p)
+    if s == "dos":
+        f = dos_program(p, files, n)
+        if f: yield n, f"{p}/{f}", 1; return
     if s == "wiiu" and ("code" in dirs or not any("code" in look_in(f"{p}/{x}")[0] for x in dirs)):
         f = wiiu_file(p)
         if f: yield n, f, disc(n); return
@@ -409,7 +428,7 @@ def folder_games(p, s, n, deep):
         part = re.fullmatch(r"(?:disc|disk|cd)[\s_-]*(\d)", x, re.I)
         for name, f, number in folder_games(f"{p}/{x}", s, x, deep + 1): yield (n, f, int(part[1])) if part else (name, f, number)
 LOOSE = {e: s for s, l in dict(nes=".nes .unf .unif", fds=".fds", snes=".sfc .smc", gb=".gb", gbc=".gbc", gba=".gba", n64=".z64 .n64 .v64", nds=".nds", n3ds=".3ds .cci .cxi .3dsx", gc=".gcm", wii=".wbfs .wad", wiiu=".wux .wud .wua", switch=".nsp .xci .nro", genesis=".smd .gen .68k", sms=".sms", gg=".gg",
-    sega32x=".32x", dreamcast=".gdi .cdi", pce=".pce", atari2600=".a26", atari5200=".a52", atari7800=".a78", lynx=".lnx", jaguar=".j64", ngpc=".ngc", ngp=".ngp", wonderswan=".ws", vb=".vb", c64=".d64", amiga=".adf", pico8=".p8 .p8.png").items() for e in l.split()}      # endings that only one console has
+    sega32x=".32x", dreamcast=".gdi .cdi", pce=".pce", atari2600=".a26", atari5200=".a52", atari7800=".a78", lynx=".lnx", jaguar=".j64", ngpc=".ngc", ngp=".ngp", wonderswan=".ws", vb=".vb", c64=".d64", amiga=".adf", pico8=".p8 .p8.png", dos=".dosz").items() for e in l.split()}      # endings that only one console has
 @functools.lru_cache(4096)
 def disc_kind(f, _changed):
     """The console of a disc image, from what is written at its start, or None."""
@@ -436,13 +455,13 @@ def loose_games(top):
                 except OSError: pass
             if s: yield s, n, f"{d}/{n}", disc(n)
         for n in dirs:
-            if left[0] > 0 and deep < 3 and not beside(n) and (deep or not console_of(n)): yield from look(f"{d}/{n}", deep + 1)
+            if left[0] > 0 and deep < 3 and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
     yield from look(top, 0)
 def rom_games():
     places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
-        for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)] + [x[1:] for x in loose if x[0] == s]:
+        for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)] + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
             found.setdefault(((nice(n) + own_tags(n)).casefold(), number), (n, f))                  # the first place wins: the 2 TB drive
         for (key, number), (n, f) in found.items():
             if number > 1 and (key, 1) in found: continue                                   # later discs belong to disc 1
@@ -996,6 +1015,63 @@ def guess(f):
     if re.fullmatch(r"(game|launch(er)?|start|play|run|main|app|client|setup|install(er)?|autorun|nw)([ _-]?\w{0,6})?", n, re.I): n = os.path.basename(os.path.dirname(f)) or n
     n = re.sub(r"([ _.-]*(win(dows)?|linux|x)?[ _-]?(32|64|x86_64|x86|amd64|shipping)(bit)?)+$", "", re.sub(r"^setup[ _-]+", "", nice(n + ".xyz"), flags=re.I), flags=re.I)
     n = re.sub(r"[_.]+", " ", re.sub(r"[ _-]v?\d+(\.\d+)+.*$", "", n)); return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n).strip() if " " not in n.strip() else n.strip()
+PC_NAMES = {"pc", "pcgames", "windows", "windowsgames", "linux", "linuxgames", "computer"}      # what the folder for a computer's own games can be called, in the ROMs folder
+NOT_A_PC_GAME = re.compile(r"(set-?up|install|unins|config|settings|redist|vc_?redist|dxsetup|directx|dotnet|oalinst|physx|ue\dprereq|ueprereq|crash|unitycrash|bugreport|report|cef|subprocess|notification_helper|touchup|cleanup|update|patch|language|editor|server|dedicated|benchmark|python|java|node|7z|unzip|ffmpeg|xdelta|readme|register|eula|activation)", re.I)
+NOT_IN_THERE = {"redist", "commonredist", "directx", "support", "installer", "installers", "prerequisites", "tools", "jre", "jdk", "mono", "monobleedingedge", "dotnet", "crashreporter", "extras", "docs", "lib", "lib64", "libs", "plugins"}
+def file_kind(f):
+    """What a program is for: "windows", "linux", "dos", or None if it is none."""
+    low = f.lower()
+    if low.endswith(NATIVE): return "linux"
+    if low.endswith(".bat"): return "windows"
+    try:
+        with open(f, "rb") as o:
+            h = o.read(64)
+            if h[:4] == b"\x7fELF": return "linux" if not re.search(r"\.so(\.|$)", low) else None
+            if h[:2] != b"MZ" or not low.endswith(".exe"): return "dos" if low.endswith(".com") else None
+            o.seek(int.from_bytes(h[60:64], "little")); return "windows" if len(h) == 64 and o.read(4) == b"PE\0\0" else "dos"
+    except OSError: return None
+def pc_program(d, n):
+    """(file, kind) that starts the game in this folder, or None. The one called like the folder goes first, then the nearest and largest one; setup, crash reports and the like never do."""
+    name = squash(n); short = "".join(w[0] for w in re.findall(r"[a-z0-9]+", n.casefold())); best = None; level = [d]; left = 3000
+    for deep in range(5):
+        below = []
+        for at in level:
+            dirs, files = look_in(at); below += [f"{at}/{x}" for x in dirs if squash(x) not in NOT_IN_THERE and not x.lower().endswith(("_data", ".app"))]; left -= len(files) + len(dirs)
+            for x in files:
+                low = x.lower()
+                if not (low.endswith((".exe", ".bat", ".com", *NATIVE)) or "." not in x) or NOT_A_PC_GAME.match(x): continue
+                kind = file_kind(f"{at}/{x}")
+                if not kind: continue
+                b = squash(re.sub(r"([ _.-]*(win(dows)?|linux|x)?[ _-]?(32|64|x86_64|x86|amd64|shipping))+$", "", x.rsplit(".", 1)[0] if "." in x else x, flags=re.I)); like = 0 if b == name else 1 if len(b) > 2 and (name.startswith(b) or b.startswith(name)) else 2 if b == short or len(b) > 3 and b in name else 4 if re.match(r"launch", x, re.I) else 3
+                try: size = os.path.getsize(f"{at}/{x}")
+                except OSError: continue
+                mine = (like, deep, {"linux": 0, "windows": 1, "dos": 2}[kind], low.endswith(".bat"), -size, x); best = min(best, (mine, f"{at}/{x}", kind)) if best else (mine, f"{at}/{x}", kind)
+        if best and best[0][0] < 3 or best and deep > 1 or left < 0: break
+        level = below[:200]
+    return best and best[1:]
+def pc_folder():
+    """[(name, file, kind, its place)] in the folder for a computer's own games: each folder in there is one game, and so is a program beside them."""
+    if time.monotonic() - pc_folder.at < 3: return pc_folder.last
+    out = []
+    for top in roms():
+        for d in (x for x in look_in(top)[0] if squash(x) in PC_NAMES):
+            dirs, files = look_in(f"{top}/{d}")
+            for n in dirs:
+                if beside(n) or squash(n) in NOT_IN_THERE: continue
+                name = re.sub(r"[ _.-]v?\d+(\.\d+)+.*$", "", nice(n + ".xyz")); name = (re.sub(r"[_.]+", " ", name) if " " not in name else name.replace("_", " ")).strip() or n; got = pc_program(f"{top}/{d}/{n}", name)
+                if got: out.append((name, *got, f"{top}/{d}/{n}/"))
+            for n in files:
+                k = not NOT_A_PC_GAME.match(n) and n.lower().endswith((".exe", ".com", *NATIVE)) and file_kind(f"{top}/{d}/{n}")
+                if k: out.append((guess(f"{top}/{d}/{n}"), f"{top}/{d}/{n}", k, f"{top}/{d}/{n}"))
+    pc_folder.at, pc_folder.last = time.monotonic(), out; return out
+pc_folder.at = -99.; pc_folder.last = []
+def pc_folder_games():
+    """Those, without the ones that were also added by hand. A DOS game in there is one of DOS."""
+    mine = tuple(str(o.get("file") or "") for o in own_list().values()); had = set()
+    for name, f, kind, place in pc_folder():
+        k = squash(name) or hashlib.sha1(name.encode()).hexdigest()[:10]
+        if kind == "dos" or k in had or any(x.startswith(place) for x in mine): continue      # another program of it was chosen with Add game
+        had.add(k); yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f))
 def own_games():
     for k, o in own_list().items():
         try:
@@ -1026,7 +1102,7 @@ def keep_seen(games):
     except (OSError, TypeError, ValueError) as e: print("games.json:", repr(e), file=sys.stderr)
 def scan():
     out = []
-    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, own_games, rom_games, emulators):
+    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, own_games, pc_folder_games, rom_games, emulators):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
@@ -1092,7 +1168,7 @@ def gone(g):
     kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
     if kind == "rom": here = os.path.exists(at)
     else:
-        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "emulator": emulators}.get(kind, pc_games)())
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "emulator": emulators}.get(kind, pc_games)())
         except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
     if here: return ""
     if at and away(at): return "drive"
@@ -1106,6 +1182,11 @@ def trouble(g):
     s = g.get("system"); app = g.get("app")
     if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name'] if s != 'xbox360' else 'Xenia'} isn't installed any more."
     if g["id"].startswith("own:") and any("PREFIX=" in c or "DATA_PATH=" in c for c in g["cmd"][:3]): os.makedirs(f"{DATA}/windows/{g['id'][4:]}", exist_ok=True)
+    if g["id"].startswith("pc:"):
+        if any("PREFIX=" in c or "DATA_PATH=" in c for c in g["cmd"][:3]): os.makedirs(f"{DATA}/windows/pc-{g['id'][3:]}", exist_ok=True)
+        elif not os.access(g["file"], os.X_OK):                                 # copied or unpacked without the right to run
+            try: os.chmod(g["file"], os.stat(g["file"]).st_mode | 0o100)
+            except OSError: return f"{g['name']} isn't allowed to run where it is."
     if g["id"].startswith("own:") and g.get("file") and not os.path.exists(g["file"]): return f"{g['name']} isn't where it was. Press Add game and choose its file again."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
     if s in MORE and app == RETRO and not core(s): return f"RetroArch needs one more part for {g['group']} games. Open RetroArch (under Emulators), choose Online Updater, then Core Downloader, then the line with \"{MORE[s][4][0]}\"."
@@ -1300,7 +1381,7 @@ CONSOLES = {k: v.split() for k, v in dict(
     atari2600="#1a110a #5c3a1e #ffa04a", atari5200="#16171a #4d5159 #8fabf5", atari7800="#141316 #2f4a78 #ff8a60 #e0d647", lynx="#232428 #6b4a08 #ffcc00 #ff8a7a", jaguar="#09090b #8c1016 #ffd100",
     pce="#0e0e0f #8f3c08 #ff9440", pcecd="#0c0d0c #1f5a2c #ff8a4a", neogeo="#0a0e18 #1f407e #f4c552", neogeocd="#121013 #57182a #f4c552", ngp="#d3dee9 #86cdea #00625c", ngpc="#170538 #00645e #5ccbff #ff8f96", wonderswan="#eff3f4 #aadcd4 #b0001a",
     threedo="#0c0c10 #1717a6 #ffe41b #ff8a80", cdi="#10151b #33475a #ff7468", intv="#1c110b #603f17 #ecc05a", coleco="#111215 #3d414a #f5a0b5 #fce72c", vectrex="#020406 #1b2a31 #c4f2ff - #dff6ff", odyssey2="#dddbd4 #d3c09a #864400", channelf="#26221d #5e5340 #ff7a68",
-    c64="#30257a #4b3fae #b7f08a #ffe27a #c3bcff", amiga="#0a4488 #06285a #ffae5c", msx="#1a1ca0 #4540ec #7af0f8", arcade="#0d0719 #4c1674 #ffe23c #ff8fd8", pico8="#1d2b53 #7e2553 #ff77a8 #ffec27 #fff1e8 #14203f", steam="#232830 #3e4f69 #1a9fff - #dfe2e8 #2d333c").items()}
+    c64="#30257a #4b3fae #b7f08a #ffe27a #c3bcff", amiga="#0a4488 #06285a #ffae5c", msx="#1a1ca0 #4540ec #7af0f8", dos="#0000a8 #0a0a5a #ffff55 #55ffff #c8c8ff", arcade="#0d0719 #4c1674 #ffe23c #ff8fd8", pico8="#1d2b53 #7e2553 #ff77a8 #ffec27 #fff1e8 #14203f", steam="#232830 #3e4f69 #1a9fff - #dfe2e8 #2d333c").items()}
 CONSOLES["3do"] = CONSOLES.pop("threedo"); TITLES = {"Steam": "steam", **{v[0]: k for k, v in SYSTEMS.items() if k in CONSOLES}}      # the tabs with colors of their own
 STEAM_LOOK = " .mast, .mast flowbox { background: #171d24; } .mast button.on { background: none; border-radius: 0; box-shadow: inset 0 -3px 0 #1a9fff; } .mast button.on label { color: #1a9fff; } .mast button.on.aim { box-shadow: inset 0 0 0 2px #1a9fff; } .go { background: linear-gradient(to right, #4dc732, #1bb24d); border-radius: 3px; } .go label { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); }"      # measured in Steam's own window: darker top and bottom, the open page in blue, the green button
 def hot_look(back, ink): w = "window:not(.still) "; return f" {w}button.go:hover, {w}.mast flowboxchild button.on:hover {{ background: {back}; }} {w}button.go:hover label, {w}.mast flowboxchild button.on:hover label {{ color: {ink}; }} button.go.aim {{ background: {back}; box-shadow: inset 0 0 0 3px {ink}; }} .mast button.on.aim {{ box-shadow: inset 0 0 0 3px {ink}; }}"      # under the mouse, and under the controller's mark
@@ -3180,7 +3261,7 @@ class Extras:
             ("Screensaver", "Your games drift by when you're away", away(dict(RESTS)[self.rest] + "\u2026", self.saver_panel))]
         if k == "sound": return self.sound_lines(pick, flip, away)
         if k == "games": top = rom_folder().replace(HOME, "~"); return [("Sort by", "In every view", pick(self.orders, [(k, n, "", lambda k=k: self.arrange(k)) for k, n in ORDERS])),
-            ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], away("Change\u2026", self.roms_panel)),
+            ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], [button("Open", "Shows it in your files", lambda: (self.panel.close(), self.open_roms())), *away("Change\u2026", self.roms_panel)]),
             ("Save syncing", "Emulator saves on your other computers", away("Set up\u2026", self.saves_panel)),
             ("Achievements", "RetroAchievements, for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)),
             ("Look up details online", "Descriptions, genres, years and trailers, once per game", flip("Look up details online", lambda: self.online, self.switch_details))]
@@ -4537,7 +4618,7 @@ ask.next = 0.; ask.go = lambda: True
 PLAYED_ON = {k: set(v.split()) for k, v in dict(                               # Wikidata's numbers for each console: a game counts only if it came out for the one it is here for
     pc="Q1406 Q388 Q14116 Q47604", nes="Q172742 Q491640 Q135321", famicom="Q172742 Q491640 Q135321", fds="Q172742 Q491640 Q135321", snes="Q183259", sfc="Q183259", gb="Q186437 Q203992", gbc="Q203992 Q186437", gba="Q188642", vb="Q164651", nds="Q170323", n3ds="Q203597", switch="Q19610114", n64="Q184839", gc="Q182172", wii="Q8079", wiiu="Q56942",
     ps1="Q10677", ps2="Q10680", ps3="Q10683", psp="Q170325", xbox="Q132020", xbox360="Q48263", sg1000="Q1136956", sms="Q209868", genesis="Q10676", gg="Q751719", segacd="Q1047516", sega32x="Q1063978", saturn="Q200912", dreamcast="Q184198", atari2600="Q206261", atari5200="Q743222", atari7800="Q753600", lynx="Q753657", jaguar="Q650601",
-    pce="Q1057377", pcecd="Q1057377", neogeo="Q1054350 Q192851", neogeocd="Q2703883 Q1054350", ngp="Q1977455", ngpc="Q1977455", wonderswan="Q1065792", cdi="Q1023103", intv="Q1061441", coleco="Q1046862", vectrex="Q767631", odyssey2="Q576932", channelf="Q1053294", c64="Q99775", amiga="Q100047", msx="Q853547", arcade="Q192851").items()} | {"3do": {"Q229429"}}
+    pce="Q1057377", pcecd="Q1057377", neogeo="Q1054350 Q192851", neogeocd="Q2703883 Q1054350", ngp="Q1977455", ngpc="Q1977455", wonderswan="Q1065792", cdi="Q1023103", intv="Q1061441", coleco="Q1046862", vectrex="Q767631", odyssey2="Q576932", channelf="Q1053294", c64="Q99775", amiga="Q100047", dos="Q170434 Q47604", msx="Q853547", arcade="Q192851").items()} | {"3do": {"Q229429"}}
 A_GAME = {"Q7889", "Q865493", "Q4393107", "Q3331189", "Q16070115", "Q209163", "Q116634"}      # a game, a mod, a remake, an edition, a compilation, an expansion, an online game; not a series
 def same(t):
     """A title as it is compared: without capitals, accents, signs and a leading The."""
@@ -6281,10 +6362,10 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         threading.Thread(target=work, daemon=True).start()
     def open_roms(self, sure=False):
         """Show the ROMs folder in the file manager; with a console's tab open, that console's folder. Folders that are missing are made first."""
-        s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder()
+        s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder(); pc = self.group == "PC"
         if not sure and not os.path.isdir(top) and unasked(): self.seek_roms(lambda: self.open_roms(True)); return
         try:
-            rom_folders(); d = next(iter(rom_places(top)[s]), top) if s else top
+            rom_folders(); d = next(iter(rom_places(top)[s]), top) if s else next((f"{top}/{x}" for x in look_in(top)[0] if squash(x) in PC_NAMES), top) if pc else top
             spawn(["xdg-open", d]); self.say(f"Opening {d.replace(HOME, '~')}", 3)
         except OSError as e: self.say(f"The ROMs folder {top.replace(HOME, '~')} can't be opened: {e.strerror}.", 9)
     def seek_roms(self, none=None):
