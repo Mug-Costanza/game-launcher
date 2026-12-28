@@ -4,13 +4,17 @@ One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other s
 
 - **Eleven views**: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium. `v`, Ctrl+1 to 9, or `gi` and `gs` for the last two. Cover Flow, Carousel, Wheel, Wall, Infinite Wall and Stadium go around: after the last game comes the first again. Infinite Wall has no end up and down either; with fewer than 42 games it shows each once instead. `z`, the Tilt button, or the right stick pushed sideways shows the Infinite Wall from the side; that is remembered.
 - **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, system, play time and saves. Right goes over to its buttons, and left comes back. Every row has its system's logo, and so do the headings in Grid.
+- **About each game**: List shows the year it first came out, its genres, how many can play, who made it and a short description. `A`, or About this game in a game's own menu, shows the whole text in any view. Steam's and Heroic's own files on this computer go first; what is missing is asked from Steam's store, [Wikidata](https://www.wikidata.org) and [Wikipedia](https://en.wikipedia.org), once for each game, in the background. Only the game's title or Steam number is sent. A game that can't be told apart for certain gets no description rather than a wrong one. **Details online** in the view menu turns the asking off.
+- **Trailers**: Steam games that have one get a Trailer button, in List if there is room and in About this game. It plays inside the window, only when you press it, and needs GStreamer with its GTK 3, HLS and H.264 parts; without them there is no button.
+- **Filters**: the funnel beside the search box, or `F`: by genre, by decade, and played or not played, together with the open tab and the search. While one is on, the funnel says which, and the cross beside it or Esc takes it off.
+- **Your own collections**: Collections in a game's own menu, or `C`. Make as many as you like, and put a game in or take it out with one press. Each one with games in it is a tab next to Favorites; a right-click on the tab renames or deletes it.
 - **Twenty-five themes**, dark and light, and From Cover, which takes its colors from the chosen game. `t` for the next, `T` for the one before.
 - **Accent color**: below the themes in the view menu: eight colors, the theme's own, or any other with Custom. It replaces only the highlight color, stays when you change the theme, and is made lighter or darker where it would be hard to read.
 - **Console colors**: a switch under Settings in the view menu, off at first. The tab of a console wears that console's own color scheme (GameCube indigo, the Wii's white and light blue, Game Boy green, for all 53 systems), and the Steam tab wears Steam's. All, Recent, Favorites and every other tab keep the theme and accent from the view menu, which you can change at any time, also while a console is open. Shortcuts can give the switch a key.
 - **Cover size**: five sizes for Grid, in the view menu, or with Ctrl + and Ctrl -, Ctrl 0 for the usual one, or Ctrl and the mouse wheel.
 - **Sorting**: by name, system, last played or play time, in every view: in the view menu, at the top of List, or `S` for the next. Letter jumps then go to the next system or stretch of time.
 - **Clock**: 12-hour or 24-hour like the system, or always one of them, in the view menu.
-- **A game's own menu**: a right-click, `i`, the More button in List, or the controller's menu button (Start). It has Play, favorite, cover, launch options and Hide.
+- **A game's own menu**: a right-click, `i`, the More button in List, or the controller's menu button (Start). It has Play, favorite, collections, about this game, cover, launch options and Hide.
 - **Hidden games** are out of every view, the search and the random pick. While there are any, a Hidden tab at the end shows them; their menu has **Unhide this game**.
 - **Launch options** for each game, as in Steam: `-windowed`, or `VAR=1 wrapper %command% -windowed`. For emulator games, arguments go to the emulator. Steam starts its own games, so only arguments work for those here; Open in Steam leads to the rest. For Heroic's and Lutris's games they are set in Heroic and Lutris. The launcher never changes those programs' files.
 - **Your own shortcuts**: Shortcuts in the view menu, or Enter in the help (`?`), lists every action with its keys. Choose a key and press another one, add a second one, or remove it. Two keys after each other work with `g` first, as in `gt`. If a key is taken, it says by what and offers to swap. One action or all of them can be reset. Arrows, Page Up and Down, Home, End, Enter and Esc always work, and so does typing in the search box. The help and the tooltips show your keys. A controller can open the list, remove and reset; a new key needs a keyboard.
@@ -83,6 +87,10 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 | `make-setup.sh` | Makes the one-file setup |
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them.
+
+## Where the details come from
+
+Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers, are only shown on your computer, and come from an address that Steam's own store uses, which could change. The answers are kept in `~/.local/share/game-launcher/details.json`, and none of them are part of this repository.
 
 ## Making a release
 
