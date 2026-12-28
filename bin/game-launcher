@@ -349,7 +349,9 @@ class Sync:
             if g["id"] == "project06": return "/Project06/" in p
             if s in ("gc", "wii"): return f"/{app}/" in p and any(x in p for x in self.PLACES[s])
             return any(x in p for x in self.PLACES[s]) if s in self.PLACES else bool(app) and f"/.var/app/{app}/" in p
-        f = [v for p, v in self.folders.items() if ours(p)]
+        return self.told([v for p, v in self.folders.items() if ours(p)])
+    def told(self, f):
+        """The state of these folders."""
         if not f: return ""
         if any(v["bad"] for v in f): return "Saves can't sync, look in Syncthing"
         if any(v["paused"] for v in f): return "Save sync is paused"
@@ -735,6 +737,68 @@ class Cloud:
         except NoSync as e: return f"{str(e)[0].upper()}{str(e)[1:]}."
         except OSError as e: return f"It can't be put back: {e.strerror}."
         finally: self.free()
+class Saves(Sync):
+    """What the launcher says about saves, whichever way they are synced: Syncthing as before, or the cloud drive. And the sharing of a folder with Syncthing, when the user asks for it."""
+    def __init__(self): super().__init__(); self.c = saves_choice({}); self.sets = save_sets(); self.cloud = Cloud(self.c); self.now = self.cloud.status(); self.busy = False
+    def choose(self, c): self.c = self.cloud.c = c
+    def look(self):
+        old = self.busy, self.now; new = super().look()
+        if self.c["way"] == "cloud":
+            self.now = self.cloud.status(); self.busy = False
+            try:
+                with open(SAVED + "/lock") as f:                             # somebody has it while something is copied
+                    try: fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    except OSError: self.busy = True
+            except OSError: pass
+            self.moving |= self.busy
+        return new or old != (self.busy, self.now)
+    def of(self, g): who = emulator_of(g); return [s for s in self.sets.values() if s["who"] == who and (not s["only"] or not g.get("system") or g["system"] in s["only"])]
+    def say(self, g):
+        if self.c["way"] == "off": return ""
+        mine = self.of(g); left = [s for s in mine if s["key"] not in self.c["skip"]]
+        if mine and not left: return ""
+        if self.c["way"] != "cloud" or not mine: return super().say(g)
+        l = [self.now["sets"].get(s["key"], {}) for s in left if os.path.isdir(s["at"]) and (self.c["states"] or not s["state"])]; why = next((d["why"] for d in l if d.get("why")), "")
+        if self.busy and self.now["doing"] == mine[0]["who"]: return "Syncing saves with the cloud"
+        if not any(l): return super().say(g) or "Saves not in the cloud yet"
+        if any(d.get("undecided") for d in l): return "Saves differ from the cloud's, see Save syncing"
+        return f"Saves not synced: {why}" if why else "Some saves aren't in the cloud yet" if any(d.get("left") for d in l) else "Saves synced with the cloud"
+    def found(self): return [s for s in self.sets.values() if os.path.isdir(s["at"])]
+    def sharing(self, s): r = os.path.realpath(s["at"]); return [v for p, v in self.folders.items() if touching(r, [os.path.realpath(p)])]
+    def way(self): return self.c["way"] or ("syncthing" if any(map(self.sharing, self.found())) else "off")
+    def tell_set(self, s):
+        """The state of one folder, for the panel."""
+        if s["key"] in self.c["skip"]: return "Left out"
+        way = self.way(); f = self.sharing(s)
+        if way == "off": return ""
+        if way == "syncthing": x = self.told(f).removeprefix("Saves "); return x[:1].upper() + x[1:] if f else "Not shared"
+        if f or touching(os.path.realpath(s["at"]), syncthing_paths()): return "Syncthing has this one"
+        if s["state"] and not self.c["states"]: return "Save states are off"
+        d = self.now["sets"].get(s["key"], {}); return f"{d['undecided']} differ" if d.get("undecided") else f"Not synced: {d['why']}" if d.get("why") else "Waiting to be sent" if d.get("left") else "Synced" + (f" {ago(d['at']).removeprefix('Played ')}" if type(d.get("at")) is int and d["at"] else "") if d else "Not yet"
+    # --- Syncthing
+    def syncthing(self): return "" if not has_syncthing() and not syncthing_text() else "off" if self.why or not getattr(self, "at", "") else "on"      # not here, not running, or running
+    def devices(self):
+        """[(id, name)] of the others, without those that only get encrypted copies."""
+        me = self.ask("system/status")["myID"]; return [(d["deviceID"], d["name"] or d["deviceID"][:7]) for d in self.ask("config/devices") if d["deviceID"] != me and not d.get("untrusted")]
+    def places(self, sets):
+        """{folder: [its sets]}: save states can be in the same folder as saves."""
+        out = {}; [out.setdefault(os.path.realpath(s["at"]), []).append(s) for s in sets]; return out
+    def share(self, sets, device):
+        """Share these folders with that device. Only new folders are added; one that Syncthing has already, or one inside or around it, is never touched. Returns what couldn't be done, or nothing."""
+        me = self.ask("system/status")["myID"]; bad = []
+        for root, group in self.places(sets).items():
+            there = self.ask("config/folders"); id_ = "all-games-" + group[0]["key"].removesuffix("-states"); name = f"{group[0]['who']} {group[0]['name'].lower() if group[0]['state'] else group[0]['name']}"
+            if group[0]["state"] and root != os.path.realpath(self.sets.get(id_[10:], {"at": ""})["at"]): id_ += "-states"
+            if any(f["id"] == id_ for f in there) or touching(root, [os.path.realpath(os.path.expanduser(f["path"])) for f in there]) or not os.path.isdir(root): bad.append(name + " (Syncthing has it, or part of it, already)"); continue
+            rules = ["// Made by All Games: only saves are synced, no keys, logins or system files", "(?d)**" + PART, *("!/" + p for s in group for p in s["what"]), "*"]; f = root + "/.stignore"
+            if os.path.lexists(f) and (os.path.islink(f) or read(f).split("\n")[:1] != rules[:1]): bad.append(name + " (it has a .stignore of its own)"); continue
+            open(f + ".new", "w").write("\n".join(rules) + "\n"); os.replace(f + ".new", f)      # before Syncthing sees the folder, so that it never lists anything else
+            try: usual = self.ask("config/defaults/folder")
+            except (OSError, ValueError): usual = {}
+            new = {**usual, "id": id_, "label": name, "path": root, "type": "sendreceive", "paused": False, "devices": [{"deviceID": me}, {"deviceID": device}], "versioning": {"type": "staggered", "params": {"maxAge": str(90 * DAY)}, "cleanupIntervalS": 3600, "fsPath": "", "fsType": "basic"}}
+            self.open(urllib.request.Request(f"http://{self.at}/rest/config/folders", json.dumps(new).encode(), {"X-API-Key": self.key, "Content-Type": "application/json"}), timeout=10).close()
+            if not any(f["id"] == id_ for f in self.ask("config/folders")): bad.append(name)
+        return bad
 
 # --- games added by hand (the Add game button), kept in own.json: {number: {name, how, file or app, system, with, options}}
 OWN_FILE = DATA + "/own.json"; WINDOWS = (".exe", ".msi", ".bat"); NATIVE = (".appimage", ".sh", ".x86_64", ".x86", ".run", ".bin.x86_64")
@@ -2632,7 +2696,7 @@ class Updates:
 
 class Launcher(Gtk.Application, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
