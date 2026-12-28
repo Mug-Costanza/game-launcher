@@ -959,7 +959,7 @@ popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12p
 window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:hover { background: #3c3f45; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
-.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
+.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide button:hover { background: #343a44; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
@@ -2285,7 +2285,9 @@ class Panel(Gtk.EventBox):
         if entry: self.keyboard(box)
         self.foot = Gtk.Stack(margin_top=8, hhomogeneous=False); self.keys = Gtk.Label(label="Enter to save, Esc to go back" if entry else "Enter to choose, Esc to go back", xalign=0); self.pads = Hints([(("play",), "Choose"), (("back",), "Back")])
         for w in (self.keys, self.pads): w.get_style_context().add_class("note"); w.set_halign(Gtk.Align.START); self.foot.add(w)
-        box.add(self.foot); self.card.add(box); self.place(box, at); self.card.show_all(); self.show(); self.look(); entry and (entry.grab_focus(), entry.set_position(-1)); at or self.aim(first or entry or self.rows[0][0]); self.app.hint()
+        for b in sum(self.rows, []):
+            if isinstance(b, Gtk.Button) and not entry: b.add_events(Gdk.EventMask.POINTER_MOTION_MASK); b.connect("motion-notify-event", self.under)
+        self.spot = self.app.mouse.place(); box.add(self.foot); self.card.add(box); self.place(box, at); self.card.show_all(); self.show(); self.look(); entry and (entry.grab_focus(), entry.set_position(-1)); at or self.aim(first or entry or self.rows[0][0]); self.app.hint()
     def place(self, box, at):
         """Beside the mouse, but wholly inside the window; else in the middle."""
         c = self.card; align = Gtk.Align.START if at else Gtk.Align.CENTER; c.set_halign(align); c.set_valign(align); box.show_all(); size = box.get_preferred_size()[1]; W_, H_ = self.app.win.get_size()
@@ -2300,10 +2302,15 @@ class Panel(Gtk.EventBox):
     def tell(self, text): self.note.set_text(text); self.note.set_visible(bool(text))
     def in_sight(self, w):
         if self.list and w and w.is_ancestor(self.list) and w.get_mapped(): y = w.translate_coordinates(self.list.inside, 0, 0)[1]; self.list.get_vadjustment().clamp_page(0 if y < 60 else y - 40, y + w.get_allocated_height() + 40)
-    def aim(self, w):
+    def under(self, b, _e):
+        """The mouse marks what it is on, as keys and a controller do. Not a mouse that rests while the list moves below it."""
+        at = self.app.mouse.place()
+        if at != self.spot and b.get_sensitive() and not self.grab: self.spot = at; self.on is b or self.aim(b, False)
+        return False
+    def aim(self, w, sight=True):
         for x, on in ((self.on, False), (w, True)):
             if x: q = x.get_style_context(); q.add_class("aim") if on else q.remove_class("aim")
-        self.on = w; self.in_sight(w)
+        self.on = w; sight and self.in_sight(w)
     def steer(self, a):
         if self.reel and self.reel.steer(a): return
         rows = [r for r in ([w for w in row if w.get_mapped() and w.get_sensitive()] for row in self.rows + (self.board.rows if self.board else [])) if r]; y = next((n for n, r in enumerate(rows) if self.on in r), None); step = {"left": -1, "right": 1, "up": -1, "down": 1}.get(a)
