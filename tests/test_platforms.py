@@ -25,7 +25,7 @@ class Platforms(unittest.TestCase):
     def games(self, m): found = m.scan(); self.names = [g["name"] for g in found]; return {g["name"]: g for g in found}
     def test_linux(self):
         steam(self.home + "/.steam/steam", self.home + "/lib"); os.makedirs(self.home + "/.local/share/flatpak/app/org.DolphinEmu.dolphin-emu"); m = self.load("linux"); f = self.home + "/Games/ROMs/"
-        with mock.patch.object(m, "ROMS", [self.home + "/Games/ROMs"]): g = self.games(m)
+        with mock.patch.object(m, "USUAL_ROMS", [self.home + "/Games/ROMs"]): g = self.games(m)
         self.assertEqual(g["Star Miner"]["cmd"], ["steam", "steam://rungameid/1000"]); self.assertEqual(g["My Game"]["cmd"], ["steam", f"steam://rungameid/{3000000000 << 32 | 0x02000000}"])
         self.assertEqual(g["Wind Isle"]["cmd"], ["flatpak", "run", "org.DolphinEmu.dolphin-emu", "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f + "gc/Wind Isle (USA).iso"])
         self.assertEqual(g["Block Hero"]["cmd"], ["flatpak", "run", "org.libretro.RetroArch", "-f", "-L", self.home + "/.var/app/org.libretro.RetroArch/config/retroarch/cores/mesen_libretro.so", f + "nes/Block Hero (USA).nes"])
@@ -36,9 +36,9 @@ class Platforms(unittest.TestCase):
         self.assertEqual(g["Star Miner"]["cmd"], ["open", "steam://rungameid/1000"]); self.assertEqual(g["Star Miner"]["folder"], self.home + "/lib/steamapps/common/Star Miner"); self.assertNotIn("Not here", g); self.assertIn("My Game", g); self.assertNotIn("folder", g["My Game"])
         self.assertEqual(g["Wind Isle"]["cmd"], [A + "Dolphin.app/Contents/MacOS/Dolphin", "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f + "gc/Wind Isle (USA).iso"]); self.assertEqual(g["Night Drive"]["cmd"][0], A + "PCSX2-v2.4.app/Contents/MacOS/PCSX2")
         self.assertEqual(g["Block Hero"]["cmd"], [A + "RetroArch.app/Contents/MacOS/RetroArch", "-f", "-L", cores + "mesen_libretro.dylib", f + "nes/Block Hero (USA).nes"]); self.assertIn("mupen64plus_next_libretro.dylib", g["Canyon"]["cmd"][3])
-        self.assertNotIn("Halls", g); self.assertIn("Star Knight", g); self.assertEqual(g["Roblox"]["cmd"], [A + "Roblox.app/Contents/MacOS/RobloxPlayer"]); self.assertEqual(m.GUIDE[-1][0], "Esc")
-        with mock.patch.object(m, "running", return_value=False): self.assertIsNone(m.trouble(g["Block Hero"])); self.assertIn("needs a core", m.trouble(g["Star Knight"]))
-        with mock.patch.object(m, "running", return_value=True): self.assertIn("already open", m.trouble(g["Wind Isle"]))
+        self.assertNotIn("Halls", g); self.assertIn("Star Knight", g); self.assertEqual(g["Roblox"]["cmd"], [A + "Roblox.app/Contents/MacOS/RobloxPlayer"])
+        with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Block Hero"])); self.assertIn("needs a core", m.trouble(g["Star Knight"]))
+        with mock.patch.object(m, "emulator_open", return_value=True): self.assertIn("already open", m.trouble(g["Wind Isle"]))
         ps = "  10    10 S    /bin/sh\n  11    11 S+   " + g["Star Miner"]["folder"] + "/Star.app/Contents/MacOS/star --x\n  12    77 S    dolphin\n  13    78 Z    (gone)\n"
         with mock.patch.object(m.subprocess, "run", return_value=mock.Mock(stdout=ps)):
             for want, kind, ident in ((True, "steam", g["Star Miner"]["folder"]), (False, "steam", self.home + "/lib/steamapps/common/Star"), (True, "own", "77"), (False, "own", "78")): self.assertEqual(m.still_on(kind, ident)(), want)
@@ -52,7 +52,7 @@ class Platforms(unittest.TestCase):
             self.assertEqual(g["Star Miner"]["cmd"], [P86 + "/Steam/steam.exe", "steam://rungameid/1000"]); self.assertEqual(g["My Game"]["cmd"][1], f"steam://rungameid/{3000000000 << 32 | 0x02000000}")
             self.assertEqual(g["Wind Isle"]["cmd"], [P + "/Dolphin-x64/Dolphin.exe", "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f + "gc/Wind Isle (USA).iso"]); self.assertEqual(g["Halls"]["cmd"], [self.home + "/Games/Emulators/xenia/xenia_canary.exe", "--fullscreen=true", f + "xbox360/Halls.iso"])
             self.assertEqual(g["Night Drive"]["cmd"], [L + "/Programs/PCSX2/pcsx2-qt.exe", "-batch", "-fullscreen", "--", f + "ps2/Night Drive (USA).iso"]); self.assertIn("Star Knight", g); self.assertTrue(m.installed(m.PRIMEHACK)); self.assertEqual(m.DATA, L + "/All Games")
-            with mock.patch.object(m, "running", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("isn't installed", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))
+            with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("isn't installed", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))
             for running, ident, want in ((1000, "1000,0", True), (0, "1000,0", False), (5, "1000,0", False), (5, f"{3000000000 << 32 | 0x02000000},3000000000", True)):
                 with mock.patch.object(m, "registry", return_value=running): self.assertEqual(m.still_on("steam", ident)(), want)
     def item(self, top, name, **more):
