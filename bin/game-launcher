@@ -1385,12 +1385,12 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); ENDLESS = ("infinite", "stadium"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.pace_of = {}
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
         for text, way, side in (("\u2039", -1, Gtk.Align.START), ("\u203a", 1, Gtk.Align.END)): b = Gtk.Button(label=text, can_focus=False, halign=side, valign=Gtk.Align.CENTER, no_show_all=True); b.get_style_context().add_class("arrow"); b.connect("clicked", lambda _b, way=way: self.nav("right" if way > 0 else "left", 4)); self.arrows.append(b); self.over.add_overlay(b)
-        self.beside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.over.add_overlay(self.beside); self.over.set_overlay_pass_through(self.beside, True)
+        self.beside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, no_show_all=True); self.over.add_overlay(self.beside); self.over.set_overlay_pass_through(self.beside, True); self.over.connect("get-child-position", self.beside_at)
         self.cap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.line = row = Gtk.Box(spacing=2, halign=Gtk.Align.CENTER, margin_top=6); self.title = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, xalign=0); self.title.get_style_context().add_class("title"); row.pack_start(self.title, False, True, 0)
         self.star = Gtk.Button(label="\u2606", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Favorite (m)"); self.star.get_style_context().add_class("star"); self.star.connect("clicked", lambda *_: self.here() and (star(self.here()), self.caption())); row.pack_start(self.star, False, False, 0); self.leaner = Gtk.Button(label="Tilt", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True); self.leaner.get_style_context().add_class("do"); row.pack_start(self.leaner, False, False, 0); self.cap.pack_start(row, False, False, 0)
         self.facts = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_bottom=8); self.facts.set_size_request(-1, 20); self.mark = Gtk.Image(xalign=0, no_show_all=True); self.mark.get_style_context().add_class("logo"); self.facts.pack_start(self.mark, False, False, 0)
@@ -1399,6 +1399,9 @@ class Covers(Gtk.Box):
     def use_gl(self):
         a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
+    def beside_at(self, over, w, at):
+        if w is not self.beside: return False
+        a = over.get_allocation(); h = min(a.height, self.cap.get_preferred_height_for_width(max(1, a.width - sum(self.margins or (0, 0))))[1]); at.x, at.y, at.width, at.height = 0, (a.height - h) // 2, a.width, h; return True
     def ready(self, a):
         a.make_current()
         try:
@@ -1418,7 +1421,8 @@ class Covers(Gtk.Box):
         self.leaner.set_visible(self.mode == "infinite" and bool(ids)); self.cam = self.cam_aim()
         side = self.mode == "wheel"
         if side != self.side:                                                # the wheel has its text beside the big cover, the others below
-            self.side = side; self.margins = None; self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, False, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
+            self.side = side; self.margins = None; self.beside.set_visible(side);      # hidden where it is empty, else only as high as its text: GTK mixes all that lies under it into the picture itself, which took 20 ms each time
+            self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, False, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
             self.title.set_ellipsize(Pango.EllipsizeMode.NONE if side else Pango.EllipsizeMode.END); self.title.set_line_wrap(side); self.title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); [(l.get_style_context().add_class if side else l.get_style_context().remove_class)("big") for l in (self.title, self.under)]; self.under.set_xalign(0 if side else .5); self.facts.set_halign(Gtk.Align.START if side else Gtk.Align.CENTER); self.facts.set_orientation(Gtk.Orientation.VERTICAL if side else Gtk.Orientation.HORIZONTAL)
         self.measure(); self.wish(); self.caption(); self.go()
     def measure(self): self.area and self.area.get_allocated_width() > 1 and self.frame()      # how many fit is known before the first pictures are asked for
@@ -1468,8 +1472,8 @@ class Covers(Gtk.Box):
         seat = lambda: {"pos": self.aim if self.mode in self.LINE else 0., "cam": 0. if self.mode in self.LINE else self.cam_aim(), "sink": self.sink_aim()} if self.games else {}
         old = seat(); self.steps(way, n, wrap); now = time.monotonic(); gap = max(.004, now - self.stepped); on = gap < .15; self.stepped = now; self.quick = self.quick or on; lap = self.ring()
         for k, x in seat().items():
-            d = x - old[k]; d = short(d, lap) if lap and k != "sink" else d; v, _ = self.pace_of.get(k, (0., 0.)); same = on and 0 < abs(d) <= 4
-            self.pace_of[k] = (v + (d / gap - v) * .25 if v * d > 0 else d / gap, abs(d)) if same else (0., 0.)
+            d = x - old[k]; d = short(d, lap) if lap and k != "sink" else d; v, z = self.pace_of.get(k, (0., 0.)); same = on and 0 < abs(d) <= 16
+            self.pace_of[k] = ((v + (d / gap - v) * .25, z + (abs(d) - z) * .25) if v * d > 0 else (d / gap, abs(d))) if same else (0., 0.)
     def chase(self, k, gap, dt, real):
         """How far to move now towards a place that is this far away. Usually softly. While it moves on step by step, evenly at its speed and about a step behind: softly it would be out of sight at 40 steps a second."""
         v, d = self.pace_of.get(k, (0., 0.)) if self.quick else (0., 0.); g = abs(gap)
@@ -1918,6 +1922,9 @@ class Covers(Gtk.Box):
         if not self.gl: return False
         start = time.perf_counter()
         for k in sorted(self.pics, key=lambda k: k not in self.first):        # what is on screen all at once; the rest a few milliseconds a frame, so it doesn't stutter
+            if self.quick and self.little(k) != k and self.little(k) in self.born:      # a large one that is probably passed before it is seen: ten a second are enough
+                if start - self.large < .1: continue
+                self.large = start
             if time.perf_counter() - start > (.06 if k in self.first and not self.spin and self.little(k) not in self.born else .005): GLib.idle_add(lambda: self.go() and False); break
             self.tex[k] = self.gl.upload(self.pics.pop(k)); self.born[k] = self.last or time.monotonic(); GLib.idle_add(lambda: self.go() and False)      # to fade it in
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(LOOK.get("tile", 0x2a2d33) << 8 | 255); self.tex[""] = self.gl.upload(b)
@@ -2042,7 +2049,7 @@ class Page(Gtk.Box):
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view+", 0x13b: "options", 0x13d: "menu", 0x13e: "theme+"}      # and the right stick, pushed sideways: "tilt"
-    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.run = self.pulled = 0; self.pulling = None; self.watch = None; self.root = "/dev/input"; self.decks = {}; self.raw = "/dev/hidraw*"; self.last = ("", 0); self.again = False; self.kind = ""; self.steady = lambda: False; self.stir = lambda: None
+    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.run = self.pulled = 0; self.times = 1; self.pulling = None; self.watch = None; self.root = "/dev/input"; self.decks = {}; self.raw = "/dev/hidraw*"; self.last = ("", 0); self.again = False; self.kind = ""; self.steady = lambda: False; self.stir = lambda: None
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
         elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]; [self.leave(p) for p in list(self.decks)]
@@ -2140,11 +2147,16 @@ class Pad:
         def again(): self.pulled = GLib.timeout_add(170, again); self.act(what); return False
         if what: self.act(what); self.pulled = GLib.timeout_add(450, again)
     def hold(self, way):
-        """A held direction repeats, after a pause, like a key, and faster and faster among the games: from 14 to about 40 a second, and then two games at a time."""
+        """A held direction repeats, after a pause, like a key, and faster and faster among the games: from 14 to about 40 a second, and then two games at a time. It goes by the time that has passed: when a slow picture held it up, it takes the steps that were due at once (times)."""
         if way == self.held: return
-        self.held = way; self.timer and GLib.source_remove(self.timer); self.timer = self.run = 0; wait = [72.]
-        def again(): wait[0] = 75. if self.steady() else max(24., wait[0] * .9); self.run += 1; self.timer = GLib.timeout_add(int(wait[0]), again); self.again = True; self.act(self.held); self.again = False; return False
-        if way: self.act(way); self.timer = GLib.timeout_add(300, again)
+        self.held = way; self.timer and GLib.source_remove(self.timer); self.timer = self.run = 0; wait = 72.; due = time.monotonic() + .3
+        def later(): self.timer = GLib.timeout_add(max(1, round((due - time.monotonic()) * 1000)), again, priority=GLib.PRIORITY_DEFAULT + 10)      # after the controller's news: once let go, nothing more is due
+        def again():
+            nonlocal wait, due
+            now = time.monotonic(); n = 0
+            while not n or due <= now and n < 8 and not self.steady(): wait = 75. if self.steady() else max(24., wait * .9); due += wait / 1000; n += 1
+            due = max(due, now + (wait / 1000 if self.steady() else .005)); self.run += n; later(); self.again = True; self.times = n; self.act(way); self.again = False; self.times = 1; return False
+        if way: self.act(way); self.held == way and later()
 
 # What a key can do: a name for it, what it says in the list, and its usual keys. The key handler, the help, the tooltips and the hints all read this.
 # A key is written as GTK names it, with Ctrl+ or Shift+ before it; "g t" is g and then t. Arrows, Enter, Esc, Home, End and Page Up and Down are fixed.
@@ -2553,10 +2565,7 @@ class Keys:
         if a == "up": self.rise(lambda: self.go(a, n), held)
         elif a in ("left", "down", "right", "start", "end"): self.go(a, n)
         elif a == "on-up": self.rise(lambda: self.go("up", n, True), held)
-        elif a in ("on-left", "on-right"):
-            if self.view == "grid": items = self.flat(); items and self.number((items.index(self.mark) if self.mark in items else 0) + (n if a == "on-right" else -n))
-            else: self.go(a[3:], n, True)
-        elif a == "on-down": self.go("down", n, True)
+        elif a in ("on-left", "on-down", "on-right"): self.go(a[3:], n, True)
         elif a in ("first", "last"): self.number(had - 1) if had else self.number(0) if a == "first" else self.go("last")
         elif a[:-1] in ("half", "page"): self.go(a[:-1], m)
         elif a[:-1] == "letter": self.letter(m)                              # a bigger step than left and right
@@ -4766,6 +4775,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         if way in ("left", "up"): way, n = {"left": "right", "up": "down"}[way], -n
         if way in ("first", "last"): j = 0 if way == "first" else last
         elif self.view == "list": j = i if way in ("start", "end") else i + n
+        elif way == "right": j = i + n                                         # past the end of a row, or of a section, comes the next one
         else:
             lines = []; spot = None
             for f in self.boxes:
@@ -4777,7 +4787,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
                     if c is items[i]: spot = (len(lines) - 1, len(lines[-1]) - 1)
             r, c = spot; line = lines[r]
             if way == "down": line = lines[max(0, min(r + n, len(lines) - 1))]; j = items.index(line[min(c, len(line) - 1)])
-            else: j = items.index(line[{"start": 0, "end": len(line) - 1}.get(way, max(0, min(c + n, len(line) - 1)))])
+            else: j = items.index(line[0 if way == "start" else -1])
         self.put(items[max(0, min(j, last))])
     def number(self, n):
         items = len(self.shelf.games) if self.view in MOVING else len(self.flat()); n = max(0, min(n, items - 1))
@@ -4881,7 +4891,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         if a == "options" and not self.menu.get_visible(): self.typing() and self.normal(); self.game_menu(); return
         if a == "menu": self.settle(); (self.menu.popdown(), self.normal()) if self.menu.get_visible() else self.menu.popup(); return
         if self.menu.get_visible(): self.menu_key({"play": "Return"}.get(a, a.capitalize())); return
-        self.typing() and self.normal(); stopped = self.settle(); n = 2 if self.pad.again and self.pad.run > 24 and (self.view == "list" or self.view in Covers.LINE) else 1      # one row at a time in Grid and the walls
+        self.typing() and self.normal(); stopped = self.settle(); n = self.pad.times * (2 if self.pad.again and self.pad.run > 24 and (self.view == "list" or self.view in Covers.LINE) else 1)      # one row at a time in Grid and the walls
         if a == "play": stopped or self.play()
         elif a == "up": self.rise(lambda: self.go(a, n, True), self.pad.again)
         elif a in ("left", "right", "down"): self.go(a, n, True)
