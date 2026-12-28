@@ -156,6 +156,11 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 - **DOS**: put a game in the folder `dos`, as a `.zip` or as its folder. RetroArch plays it.
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 
+### Friends
+
+- **Friends button**: the two people at the top, or `P`, open your friends list in Steam. All Games has no chat of its own; it only opens Steam's. The button is there if Steam is installed, and **Steam friends button** in Settings, under **Games**, takes it away.
+- **Discord**: switch on **Show on Discord what you play** in the same place, and while a game runs that you started here, your Discord shows its name, its system and how long it has been running. It goes away when the game closes. It is off at first, because others see it. Discord has to be running on this computer; if it isn't, nothing happens. All Games tells Discord nothing else about you or your files, and never tells it about hidden games. The switch only shows in versions of All Games that are registered with Discord.
+
 ### A game's own menu
 
 A right-click, `i`, or Start on a controller opens it: play, favorite, collections, about this game, cover, achievements, launch options and hide.
@@ -228,6 +233,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `M` | Mute the menu sounds and the background, or bring them back |
 | `F11` | Full screen on or off; it stays so for the next start. Also in the view menu and in Settings. `Esc` and the button at the top right leave it |
 | `f` | Open the ROMs folder |
+| `P` | Your friends list in Steam |
 
 | Xbox controller | |
 |---|---|
