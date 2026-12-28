@@ -35,6 +35,8 @@ While this repository is private and has no downloads, `./make-setup.sh` makes t
 | `package/` | The `.deb`'s description, menu entries and copyright note |
 | `make-setup.sh` | Makes `All-Games.deb` and the one-file setup |
 
+The first line of `bin/game-launcher` keeps the program's compiled code in `~/.cache/game-launcher/code`, which makes every start after the first a quarter of a second faster; it must stay shorter than 256 characters. The menu sounds and backgrounds are worked out by helper processes, `game-launcher --sound`, the first time a style is used.
+
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them. What else makes it recognizable, such as its Play button, is in `LOOKS`, and the consoles in `WORN` are themes too.
 
 ## Making a release
