@@ -1782,9 +1782,10 @@ class Covers(Gtk.Box):
         if m == "shelf": q["z"] += .10 * v
         else:
             q["scale"] *= 1 + GROW * v; q["y"] -= h * GROW * v * (0 if q["mirror"] else .5); q["turn"] *= 1 - .16 * v
+            if m == "flow": q["y"] += .035 * v                             # it rises where it stands
             if m == "stack": q["x"] += (.035 if i > self.pos else -.035) * v; q["y"] += .015 * v      # they lie on each other: it looks out a little further
         q["light"] += max(0., 1 - q["light"]) * .75 * v; q["glow"] = max(q["glow"], .4 * v)
-        if m != "stack": q["order"] += 5 * v + 1                             # over its neighbors
+        if m not in ("stack", "flow", "stadium"): q["order"] += 5 * v + 1    # over its neighbors; not where covers overlap anyway, or they would jump through each other
         now = inside(self.quad(q, view, size)); k = (1 - q["z"] / 2.6) * 2; q["x"] += k * (max(0., now[0] - was[0]) - max(0., now[1] - was[1])) / size[0] / view[0]; q["y"] -= k * (max(0., now[2] - was[2]) - max(0., now[3] - was[3])) / size[1] / view[1]      # and not cut off by the window if it wasn't before
         return True
     def item(self, i, k, x, z=0., y=None, turn=0., scale=1., light=1., roll=0., alpha=1., kind=0, glow=0., mirror=False, order=0., s=None, rad=.022):
