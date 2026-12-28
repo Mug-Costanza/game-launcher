@@ -2081,8 +2081,8 @@ class Page(Gtk.Box):
         for w in (over, self.low): w.show_all()
         self.show()
     def spots(self, W_, H_):
-        """Where things go: the cover's room (left, top, width, height), the text's left side and the top of the buttons, halfway down."""
-        high = max(60, min(H_ - 56, 760, W_ * .34 * 1.5)); wide = high / 1.5; return max(28, min(W_ - wide - 28, 700)), (H_ - high) / 2, wide, high, 28, H_ / 2      # the buttons right beside the list: a short way for the mouse
+        """Where things go: the cover's room (left, top, width, height), which leaves the buttons theirs, the text's left side and the top of the buttons, halfway down."""
+        high = max(90, min(H_ - 56, 760, W_ * .34 * 1.5, (W_ - 72 - self.row.get_preferred_width()[1]) * 1.5)); wide = high / 1.5; return max(28, min(W_ - wide - 28, 700)), (H_ - high) / 2, wide, high, 28, H_ / 2      # the buttons right beside the list: a short way for the mouse
     def lay(self, over, w, box):
         need = w.get_preferred_size()[1]; W_, H_ = over.get_allocated_width(), over.get_allocated_height(); *_, x, y = self.spots(W_, H_); box.x, box.y, box.width, box.height = int(min(x, max(0, W_ - need.width - 12))), int(y), need.width, need.height; return True
     def show_game(self, g):
@@ -2118,7 +2118,7 @@ class Page(Gtk.Box):
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
-        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g))
+        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g), self.app.text)
         if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
         c.set_source_surface(self.sheet[1]); c.paint()
     def compose(self, c, W_, H_, scale=1):
@@ -2454,6 +2454,7 @@ class Panel(Gtk.EventBox):
         for w in sum(b.rows, []): w.get_style_context().add_class("osk"); w.show()
 
 ORDERS = (("name", "Name"), ("group", "System"), ("when", "Last played"), ("time", "Play time")); SIZES = (("Small", 100), ("Medium", W), ("Large", 180), ("Larger", 230), ("Largest", 290))
+TEXTS = (90, "Small"), (100, "Normal"), (115, "Large"), (130, "Extra large")      # percent of the system's own size
 CLOCKS = ("", "system"), ("24", "24-hour"), ("12", "12-hour")
 class Extras:
     """The accent color, cover sizes, hidden games, sorting, launch options and the controller's hints: the parts of the window that belong to those."""
@@ -2461,7 +2462,7 @@ class Extras:
         """What the state file says about these. Older files don't have them, and whatever makes no sense is left out."""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); self.by_console = s.get("consoles") is True; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
+        self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); self.by_console = s.get("consoles") is True; self.text = s.get("text") if s.get("text") in dict(TEXTS) else 100; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
         p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.trying = False; self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
@@ -2515,7 +2516,7 @@ class Extras:
         self.panel.open("Accent color", [*rows, [yes, no]], " ", after=after, wide=420); mix()
     # --- below the themes in the view menu: accent, cover size, sorting
     def extras(self, menu):
-        self.hues, self.sizes, self.orders, self.binder = {}, {}, {}, {}
+        self.hues, self.sizes, self.orders, self.letters, self.binder = {}, {}, {}, {}, {}
         def dot(k):
             def draw(w, c): c.arc(9, 9, 8, 0, 6.2832); c.set_source_rgb(*rgb(self.hot((THEMES.get(self.theme, ("", ""))[1] or PLAIN).split(), k))); c.fill_preserve(); c.set_source_rgba(.5, .5, .5, .8); c.set_line_width(1); c.stroke()
             a = Gtk.DrawingArea(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER); a.set_size_request(18, 18); a.connect("draw", draw); return a
@@ -2526,7 +2527,7 @@ class Extras:
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("clock", "", "The clock: 12-hour or 24-hour like the system, or always one of them", self.set_clock), ("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Text size", self.letters, [(k, n, f"All text in All Games: {k}%", lambda k=k: self.text_size(k)) for k, n in TEXTS]); line(9, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(10, "Settings", self.binder, [("clock", "", "The clock: 12-hour or 24-hour like the system, or always one of them", self.set_clock), ("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
         def knob(w, c):                                                      # a switch, in the theme's colors
             on = self.by_console; h = 20; c.translate(1, (w.get_allocated_height() - h) / 2); c.arc(h / 2, h / 2, h / 2, 1.5708, 4.7124); c.arc(38 - h / 2, h / 2, h / 2, -1.5708, 1.5708); c.close_path(); ink = LOOK.get("ink", (.87, .88, .9))
             c.set_source_rgba(*ink, .95 if on else .28); c.fill(); c.arc(38 - h / 2 if on else h / 2, h / 2, 7, 0, 6.2832); c.set_source_rgb(*(LOOK.get("hole", (.09, .094, .106)) if on else ink)); c.fill()
@@ -2540,11 +2541,18 @@ class Extras:
     def lit(self):
         """Mark what is chosen."""
         self.binder["clock"].get_child().set_text("Clock: " + dict(CLOCKS)[self.hours])
-        for store, now in ((self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort)):
+        for store, now in ((self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on")
-    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.orders, self.binder))]
+    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.letters, self.orders, self.binder))]
     def set_clock(self): k = list(dict(CLOCKS)); self.hours = k[(k.index(self.hours) + 1) % len(k)]; self.lit(); self.tell(); self.save()
+    # --- how large the text is
+    def text_size(self, k): self.text = k; self.spell(); self.lit(); self.save()
+    def spell(self):
+        """Every size is in points, so the resolution that GTK reckons with makes all of the text larger or smaller. Only in this program."""
+        q = Gtk.Settings.get_default(); self.dpi = getattr(self, "dpi", 0) or max(0, q.get_property("gtk-xft-dpi")) or 96 * 1024; now = self.dpi * self.text // 100
+        PangoCairo.FontMap.get_default().set_resolution(96 * self.text / 100)     # for what is drawn without a widget
+        if q.get_property("gtk-xft-dpi") != now: q.set_property("gtk-xft-dpi", now); self.win and self.win.get_child() and self.win.queue_resize()
     # --- how large covers are in Grid
     def cover_size(self, step=0, to=None):
         """step: 1 larger, -1 smaller, 0 as it was made. The chosen game stays where it is on the screen, or what is in the middle if that one is out of sight."""
@@ -2947,7 +2955,7 @@ class Updates:
         os.environ["GAME_LAUNCHER_BACK"] = self.place(self.here() or {"id": self.cur}); self.again = True; self.win.close()
     # --- in the view menu, above Settings
     def extras(self, menu):
-        super().extras(menu); menu.insert_row(9); row = Gtk.Box(spacing=1, margin_top=2); menu.attach(row, 0, 9, 3, 1); l = Gtk.Label(label="Version " + VERSION, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); self.news = {}
+        super().extras(menu); menu.insert_row(10); row = Gtk.Box(spacing=1, margin_top=2); menu.attach(row, 0, 10, 3, 1); l = Gtk.Label(label="Version " + VERSION, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); self.news = {}
         def switch(): self.updates = not self.updates; self.save(); self.lit(); self.updating or self.offer(self.remembered() if self.updates else None); self.updates and self.ours() and self.check_updates()
         for k, text, tip, do in (("on", "Look for updates", "Ask GitHub once a day for a newer version. Nothing is installed by itself", switch), ("now", "Check now", "Ask GitHub now", lambda: (self.menu.popdown(), self.check_updates(True)))): b = self.news[k] = Gtk.Button(label=text, tooltip_text=tip); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
     def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
@@ -4602,7 +4610,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -4612,7 +4620,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); w.connect("map", lambda *_: self.mouse.show())
     def build(self):
-        css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
+        self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
