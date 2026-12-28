@@ -1358,11 +1358,12 @@ class GL:
     FRAG = """uniform sampler2D pic; uniform vec4 size; uniform vec4 look; uniform vec4 more; uniform float rad; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
-      if (more.y > 3.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - .74 * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach
+      if (more.y > 3.5 && more.y < 4.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
+      if (more.y > 4.5) { c = mix(texture(pic, vec2(.5)).rgb * look.x, dusk, .7 * (1. - smoothstep(-1., .05, spot.y))) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // one color instead, darker only toward the row
       if (more.y > 2.5) { a = smoothstep(0., .22, -box((uv - .5) * s, s, .12)) * look.w; o = vec4(0., 0., 0., a); return; }
       if (more.y > 1.5) { vec4 t = texture(pic, .5 + m * size.zw); a = t.a * look.w; o = vec4(t.rgb * look.x * a, a); return; }
       c = texture(pic, .5 + m * size.zw).rgb; if (more.y > .5) { c *= (1. - smoothstep(.55, 1.04, abs(spot.x))) * smoothstep(-1.04, .1, spot.y) * (1. - smoothstep(.55, 1.06, spot.y)) * (1. - .72 * smoothstep(-.55, .45, spot.x * more.z)); o = vec4(c * look.x * look.w, look.w); return; }      // a wide picture: into the black at the window's edges, and darker behind the words
-      c = mix(back * wait, c, look.y) * look.x; c = mix(c, hot, more.z * clamp(.5 + (d + .026 * s.y) / f, 0., 1.)); if (mirror > .5) c = mix(back, c, .34 * pow(max(0., 1. - uv.y * size.y * 1.9), 1.6));
+      c = mix(back * wait, c, look.y) * look.x; c = mix(c, hot, more.z * clamp(.5 + (d + .026 * s.y) / f, 0., 1.)); c = mix(c, dusk, more.w * more.z * clamp(.5 + (d + .007 * s.y) / f, 0., 1.)); if (mirror > .5) c = mix(back, c, .34 * pow(max(0., 1. - uv.y * size.y * 1.9), 1.6));
       a *= look.w; if (a < .004) discard; o = vec4(c * a, a); }"""
     BACKV = "out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }"
     BACKF = """uniform float line; uniform vec3 back; uniform vec3 shine; uniform float scan; in vec2 p; out vec4 o;
@@ -1413,7 +1414,7 @@ class GL:
         self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *(hot or LOOK.get("hot", (.36, .72, 1)))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.Uniform3f(at["dusk"], *dusk()[0]); self.ActiveTexture(0x84C0)
         if deep: self.DepthMask(1); self.ClearDepth(1.); self.Clear(0x100); self.Enable(0x0B71); self.DepthFunc(0x0203)
         for q in items:
-            k = q["k"]; t = tex.get(k); w, h, cu, cv = q["s"]; self.BindTexture(0x0DE1, tex[""] if t is None else t); self.Uniform4f(at["place"], q["x"], q["z"], q["turn"], q["scale"]); self.Uniform4f(at["size"], w, h, cu, cv); self.Uniform4f(at["look"], q["light"], q["seen"], q["y"], q["alpha"]); self.Uniform4f(at["more"], q["roll"], q["kind"], q["glow"], 1.); self.Uniform1f(at["rad"], q["rad"])
+            k = q["k"]; t = tex.get(k); w, h, cu, cv = q["s"]; self.BindTexture(0x0DE1, tex[""] if t is None else t); self.Uniform4f(at["place"], q["x"], q["z"], q["turn"], q["scale"]); self.Uniform4f(at["size"], w, h, cu, cv); self.Uniform4f(at["look"], q["light"], q["seen"], q["y"], q["alpha"]); self.Uniform4f(at["more"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.)); self.Uniform1f(at["rad"], q["rad"])
             for m in ((1, 0) if q["mirror"] else (0,)): self.Uniform1f(at["mirror"], m); self.DrawArrays(5, 0, 4)
         self.BindVertexArray(0); self.UseProgram(0); self.BindTexture(0x0DE1, 0); self.Disable(0x0BE2); self.Disable(0x0B71)
 
@@ -1423,8 +1424,33 @@ def dusk():
 @functools.lru_cache(64)
 def on_picture(dark, ink, hot):
     """Those, as dark and as light as it takes: the picture below can be white."""
-    h = lambda c: "#" + "".join(f"{round(max(0, min(v, 1)) * 255):02x}" for v in c); part = lambda c, to, by, least: next((x for x in (blend(h(c), to, k / 20) for k in range(20)) if contrast(x, by) >= least), to)
+    h = hexed; part = lambda c, to, by, least: next((x for x in (blend(h(c), to, k / 20) for k in range(20)) if contrast(x, by) >= least), to)
     d = part(dark, "#000000", h(ink), 13); i = part(ink, "#ffffff", d, 13); return rgb(d), rgb(i), rgb(part(hot, "#ffffff", d, 5))
+ONE_HUE = True                                                                  # a cover's color: True is the average of only its main hue, False of all of it, which comes out brown for most covers of many colors
+def mean_color(p, one=None):
+    """One color for all of a cover: the average, where lively pixels count more, and nearly black, white and clear ones hardly. A gray cover stays gray."""
+    p = p.scale_simple(24, 36, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); all_ = []; some = []; hues = [0.] * 24
+    for y in range(36):
+        for x in range(24):
+            at = y * row + x * n; r, g, b = c = [v / 255 for v in d[at:at + 3]]; hi, lo = max(c), min(c); seen = d[at + 3] / 255 if n == 4 else 1; all_.append((r, g, b, (.05 + hi - lo) * (.05 + .95 * min(1, hi / .3)) * (.05 + .95 * min(1, (1 - lo) / .2)) * seen, hi - lo))
+            if (ONE_HUE if one is None else one) and hi - lo > .05 and seen > .5: _, A, B = eyed(r, g, b); q = math.hypot(A, B)
+            else: q = 0
+            if q > .045: h = int(math.atan2(B, A) / math.tau % 1 * 24) % 24; some.append((r, g, b, q, hi - lo, h)); hues[h] += 1 if 6 <= y < 32 and 2 <= x < 22 else .3      # the edges have the console's banner and the age rating
+    if len(some) > 100: k = max(range(24), key=lambda i: sum(hues[(i + j) % 24] * (3 - abs(j)) for j in range(-2, 3))); all_ = [q for q in some if abs(short(q[5] - k, 24)) < 3]      # the hue that fills most of it, and its neighbors; else too little of it has a color
+    W = sum(q[3] for q in all_) or 1; *c, C = (sum(q[i] * q[3] for q in all_) / W for i in (0, 1, 2, 4)); m = sum(c) / 3; own = max(c) - min(c); k = min(2, 1 + .6 * (C / own - 1)) if own > .01 else 1; c = [max(0, min(1, m + (v - m) * k)) for v in c]      # mixing makes it duller than its parts: it gets some of that back
+    while light(hexed(c)) < .025: c = [min(1, v * 1.04 + .002) for v in c]      # not blacker than the window
+    return tuple(c)
+def eyed(r, g, b):
+    """A color as the eye sees it (OKLab): how light, and two numbers for its hue and how lively it is."""
+    r, g, b = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in (r, g, b)); l, m, s = ((x * r + y * g + z * b) ** (1 / 3) for x, y, z in ((.41222, .53633, .05145), (.2119, .6807, .1074), (.0883, .28172, .62998)))
+    return .21045 * l + .79362 * m - .00407 * s, 1.978 * l - 2.42859 * m + .45059 * s, .0259 * l + .78277 * m - .80867 * s
+def hexed(c): return "#" + "".join(f"{round(max(0, min(v, 1)) * 255):02x}" for v in c)
+@functools.lru_cache(4096)
+def cover_color(f, changed): return mean_color(small(f, 512)[0])
+@functools.lru_cache(1024)
+def deepened(c, dark, ink, hot):
+    """How much of that color is left where Spotlight's words can be read on it: a deeper shade of the same. And whether the frame around the chosen cover needs a dark edge to be seen on that."""
+    k = next((k / 50 for k in range(50, 0, -1) for b in [hexed([v * k / 50 for v in c])] if contrast(blend(hexed(ink), b, .06), b) >= 4.8), 0.); return k, contrast(hexed([v * k + (d - v * k) * .2 for v, d in zip(c, dark)]), hexed(hot)) < 3.1
 def main_color(p):
     """The strongest color of a picture: the best filled of 125 color boxes, lively colors counting more."""
     p = p.scale_simple(20, 30, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); boxes = {}
@@ -1601,7 +1627,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.fits = 0;
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0;
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1623,8 +1649,8 @@ class Covers(Gtk.Box):
         g = self.here() if self.mode == "spotlight" and not self.spin else None; t = self.tools
         if not t: return
         if g:
-            t.mark(self.is_fav(g)); self.tally.tell(g); w = self.over.get_allocated_width(); there = {k: k != "trailer" or self.can_show(g) for k in t.all if k != "tally" or self.tally.get_visible()}; need = {k: t.all[k].get_preferred_width()[1] + 12 + 24 * (k == "tally") for k in there}; room = w - 2 * self.room(w, 1)[0] + 12
-            for k in ("trailer", "cover", "tally"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
+            t.mark(self.is_fav(g)); self.tally.tell(g); w = self.over.get_allocated_width(); there = {k: k != "trailer" or self.can_show(g) for k in t.all if k != "tally" or self.tally.get_visible()}; need = {k: t.all[k].get_preferred_width()[1] + 12 + 24 * (k == "tally") for k in there}; room = self.words_wide(w) + 12
+            for k in ("cover", "trailer", "tally"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
             for k, on in there.items(): t.all[k].get_visible() != on and t.all[k].set_visible(on)
         t.set_visible(bool(g))
     def beside_at(self, over, w, at):
@@ -1902,11 +1928,28 @@ class Covers(Gtk.Box):
         k = self.name(g)
         if k not in self.shapes: w, h = picture_size(g["cover"], g.get("stamp", 0)) if g["cover"] else (0, 0); self.shapes[k] = min(2.2, max(.4, w / h)) if w and h else 2 / 3
         return self.shapes[k]
+    def words_wide(self, w): return min(w - 2 * self.room(w, 1)[0], max(560, round(w * .58)))      # the name, the facts and the buttons stay within this, so that a large cover beside them never touches them
+    def bare(self, g):
+        """Whether it has no wide picture: then its cover is shown large, too."""
+        k = self.wide(g)
+        if k not in self.lacks: self.lacks[k] = not hero(g)
+        return self.lacks[k]
+    def large_at(self, w, h, g):
+        """In pixels: the middle, the top, the width and the height of that cover, or None where there is no room. In its real shape, and hardly larger than its picture is."""
+        pad, big, little, _, low = self.room(w, h); edge = max(16, round(h * .045)); room = w - 2 * pad - self.words_wide(w) - round(max(20, pad * .6)); high = h - low - (little if self.ring() else big) - 2 * edge; a = self.ratio(g)      # few games: the chosen one can be below it
+        W_, H_ = picture_size(g["cover"], g.get("stamp", 0)) if g["cover"] else (600, 900); sharp = min(1, 900 / max(W_, H_, 1)) * H_ * 1.25 / self.get_scale_factor() if W_ and H_ else 900
+        H_ = min(high, room / a, h * .68, sharp); return (w - pad - a * H_ / 2, edge + (high - H_) / 2, a * H_, H_) if H_ >= max(110, h * .16) else None
     def at_spotlight(self, w, h):
         pad, big, little, _, low = self.room(w, h); out = []; now = self.last or time.monotonic(); gap = max(8, round(little * .1)); N = len(self.games); self.reach(int((w - pad) / (little * .6 + gap)) + 2); X = lambda x: (x - w / 2) / h
         if self.told and self.scenes and self.told[2] == self.scenes[-1][1]["id"]: self.scenes[-1][3] = 1 - 2 * self.told[1] / h      # where its words begin: the darkness reaches up to there, for each picture as its own name needs it
+        edge = 0.
         for n, (k, g, t, top) in enumerate(self.scenes):
-            if k in self.tex: a = self.shape[k][0]; s = max(1, w / h / a); out.append(self.item(None, k, 0, y=(1 - s) * .65, scale=s, alpha=self.eased((now - t) / .35), kind=4, glow=top, s=(a, 1, 1, 1), order=-99 + n))
+            over = 0.
+            for *_, since, high in self.scenes[n + 1:]: over = max(over, self.eased((now - since) / .16)); top += max(0, high - top) * over      # as fast as the new words come, which may be longer and reach higher
+            come = self.eased((now - t) / .35); deep, thin = deepened(self.plain[k], *dusk()) if k in self.plain else (1, False); edge += (thin - edge) * come
+            if k in self.tex: a = self.shape[k][0]; s = max(1, w / h / a); out.append(self.item(None, k, 0, y=(1 - s) * .65, scale=s, light=deep, alpha=come, kind=5 if k in self.plain else 4, glow=top, s=(a, 1, 1, 1), order=-99 + n)); out[-1]["edge"] = over
+            at = k in self.tex and self.bare(g) and self.name(g) in self.tex and self.large_at(w, h, g)
+            if at: x, y, W_, H_ = at; q = self.item(None, self.name(g), X(x), y=1 - (y + H_) / h, scale=H_ / h, alpha=come, order=-98.5 + n, s=(W_ / H_, 1, 1, 1), rad=.018); out += [self.shadow(q, -98.6 + n, .75), q]
         for n, (k, x, y, W_, H_, t) in enumerate(self.words): k in self.tex and out.append(self.item(None, k, X(x + W_ / 2), y=1 - (y + H_) / h, alpha=(self.eased((now - t) / .16) if n == len(self.words) - 1 else 1 - self.eased((now - self.words[-1][5]) / .16)), kind=2, s=(W_ / h, H_ / h, 1, 1), order=-9 + n))
         def size(i): n = self.eased(1 - abs(i - self.pos)); a = self.ratio(self.games[i % N]); s = (little + (big - little) * n) * min(1, 1.5 / a); return n, a, s, a * s + gap
         ring = self.ring(); at = math.floor(self.pos); lo, hi = self.lap() if ring else (-1, N); x = pad - (self.pos - at) * size(at)[3] if N else 0; first = max(0, math.floor(lo) + 1) if not ring else math.floor(lo) + 1; end = math.ceil(hi) - 1
@@ -1916,23 +1959,24 @@ class Covers(Gtk.Box):
             n, a, s, step = size(i)
             if x >= w: break
             if x + step > 0:
-                g = self.games[i % N]; q = self.item(i % N, "u:" + self.name(g), X(x + a * s / 2), y=low / h, scale=s / h, light=.8 + .2 * n, alpha=self.fade(i), glow=n, order=n, s=(a, 1, 1, 1), rad=.03); n > .02 and out.append(self.shadow(q, n - .001, .7 * n)); out.append(q)
+                g = self.games[i % N]; q = self.item(i % N, "u:" + self.name(g), X(x + a * s / 2), y=low / h, scale=s / h, light=.8 + .2 * n, alpha=self.fade(i), glow=n, order=n, s=(a, 1, 1, 1), rad=.03); q["edge"] = edge; n > .02 and out.append(self.shadow(q, n - .001, .7 * n)); out.append(q)
             x += step
         return out, h, .5, 0., False
     def eased(self, x): x = max(0., min(1., x)); return x * x * (3 - 2 * x)
-    def wide(self, i): g = self.games[i]; return f"w:{g['id']}@{self.name(g)}", g
+    def wide(self, g): return f"w:{g['id']}@{self.name(g)}"
+    def scene(self, g): return [(self.wide(g), g), *([(self.name(g), g)] if self.bare(g) else [])]      # the pictures it takes
     def scenery(self, now):
         """The chosen game's picture comes over the one before as soon as it is there. True while something fades."""
-        k, g = self.wide(self.target()) if self.games else (None, None); S = self.scenes
+        g = self.here(); k = g and self.wide(g); S = self.scenes
         if not self.games: S.clear()
-        elif k in self.tex and not self.quick and not self.spin and (not S or S[-1][0] != k) and len(S) < 3: S.append([k, g, now, S[-1][3] if S else -.2])
+        elif all(x in self.tex for x, _ in self.scene(g)) and not self.quick and not self.spin and (not S or S[-1][0] != k) and len(S) < 3: S.append([k, g, now, S[-1][3] if S else -.2])
         while len(S) > 1 and now - S[1][2] > .35: S.pop(0)
         return bool(S and now - S[-1][2] < .4 or self.words and now - self.words[-1][5] < .2 or self.strip or any(p[:2] == "w:" for p in self.pics))
     def say(self, w, h):
         """The name, and below it the system's logo and what is known, as one picture: words of their own would have GTK mix all of the window again."""
         g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and g["group"], w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), t.all["more"].get_child().get_pango_context().get_font_description().get_family() if t else None)
         if self.told and self.told[0] == key: return
-        new = not self.told or self.told[0][0] != key[0]; room = min(w - 2 * pad, max(560, round(w * .62))); foot -= high + round(max(12, h * .022)); k = "words:%d" % (int(self.words[-1][0][6:]) + 1 if self.words else 0); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); font = Pango.FontDescription(key[-1] or "Sans")
+        new = not self.told or self.told[0][0] != key[0]; room = self.words_wide(w); foot -= high + round(max(12, h * .022)); k = "words:%d" % (int(self.words[-1][0][6:]) + 1 if self.words else 0); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); font = Pango.FontDescription(key[-1] or "Sans")
         def line(text, size, bold, wide, lines=1):
             l = PangoCairo.create_layout(probe); PangoCairo.context_set_font_options(l.get_context(), gray); l.set_text(text, -1); f = font.copy(); f.set_size(int(size * Pango.SCALE)); f.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); l.set_font_description(f); l.set_width(int(wide * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-lines); l.set_ellipsize(Pango.EllipsizeMode.END); return l
         size = 40 if h > 1000 else 32 if h > 640 else 26; small_ = 13 if h > 1000 else 12 if h > 640 else 11; tall_ = line("X", small_, False, room).get_pixel_size()[1]; mark = logo(g["group"], round(tall_ * 1.25 * z)) if key[2] else None; mw = mark.get_width() / z + 16 if mark else 0
@@ -2170,7 +2214,7 @@ class Covers(Gtk.Box):
         if m in self.LINE:
             lo, hi = (min(t, math.floor(self.pos)), max(t, math.floor(self.pos))) if self.spin else (t, t); n = self.span + more
             if m == "spotlight":
-                near = ([] if self.quick and not more else [t] if not far else by(t - 3, t + 4) if more else by(t - 1, t + 3)) if N and not self.spin else []; return key("u:", by(lo - 3 - more, hi + n + 1)) + [self.wide(i) for i in near] + [(k, g) for k, g, *_ in self.scenes]
+                near = ([] if self.quick and not more else [t] if not far else by(t - 3, t + 4) if more else by(t - 1, t + 3)) if N and not self.spin else []; return key("u:", by(lo - 3 - more, hi + n + 1)) + [x for g in [self.games[i] for i in near] + [x[1] for x in self.scenes] for x in self.scene(g)]
             if m == "stack": return key("", by(lo - 4 - more, hi + 8 + more))
             if m == "wheel": return key("", by(t - 1 - more // 3, t + 2 + more // 3)) + key("s:", by(lo - n, hi + n + 1))
             return key("", by(lo - n, hi + n + 1))
@@ -2207,11 +2251,11 @@ class Covers(Gtk.Box):
                 else: k, g = self.want.pop(0); self.reading.add(k)
             if k is None: time.sleep(.03); continue
             if rest: time.sleep(.012)
-            p = None; size = (0, 0); most = {"s:": 512, "b:": 90, "u:": 512, "t:": 256, "q:": 256}.get(k[:2], 900)
+            p = col = None; size = (0, 0); most = {"s:": 512, "b:": 90, "u:": 512, "t:": 256, "q:": 256}.get(k[:2], 900)
             if k[:2] == "w:":
                 try: f = hero(g); p = GdkPixbuf.Pixbuf.new_from_file(f) if f and GdkPixbuf.Pixbuf.get_file_info(f)[1] <= 2880 else GdkPixbuf.Pixbuf.new_from_file_at_scale(f, 2880, -1, True) if f else None
                 except (GLib.Error, TypeError): pass
-                try: p = p or g["cover"] and soft(small(g["cover"], 512)[0])
+                try: col = None if p or not g["cover"] else cover_color(g["cover"], g.get("stamp", 0))
                 except (GLib.Error, TypeError, OSError): pass
             elif g["cover"]:
                 try:
@@ -2224,17 +2268,19 @@ class Covers(Gtk.Box):
                         if most != 256: self.kept[name] = p, size
                         while len(self.kept) > 48: self.kept.pop(next(iter(self.kept)))
                 except (GLib.Error, TypeError, OSError): pass
-            col = main_color(p) if p and k[:2] == "b:" else None             # here, not in the window's own thread
+            if p and k[:2] == "b:": col = main_color(p)                      # here, not in the window's own thread
             GLib.idle_add(self.loaded, g, k, p, size, col, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing, which may never pause
     def loaded(self, g, k, p, size, col=None):
         self.reading.discard(k)
         if self.get_mapped() and k not in self.born and k not in self.pics:
             s = fit(*size) if p and size[0] else (2 / 3, 1, 1, 1)
             if k[:2] in ("t:", "u:") and p and size[0]: a = size[0] / size[1]; s = (min(self.BOX, a), min(1, self.BOX / a), 1, 1)      # its real shape, all of it
-            if k[:2] == "w:": self.pics[k] = p = p or soft(text_tile(g)); self.shape[k] = (p.get_width() / p.get_height(), 1, 1, 1)
+            if k[:2] == "w:": 
+                if not p: self.plain[k] = col = col or mean_color(text_tile(g)); p = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 16, 9); p.fill(int(hexed(col)[1:], 16) << 8 | 255)      # no wide picture: one color from the cover
+                self.pics[k] = p; self.shape[k] = (p.get_width() / p.get_height(), 1, 1, 1)
             elif k[:2] == "b:": self.pics[k] = spine(g, p, s[1], col); self.shape[k] = (self.SW, s[1], 1, 1)
             else:
-                self.pics[k] = p or text_tile(g); self.shape[k] = s
+                self.pics[k] = p or (text_tile(g, 600, 900) if self.mode == "spotlight" and k == self.name(g) else text_tile(g)); self.shape[k] = s
                 if k[:2] == "q:": [self.shape.setdefault(q + k[2:], s) for q in ("", "s:")]
             self.go()
         return False
@@ -2242,7 +2288,7 @@ class Covers(Gtk.Box):
         """Another view is showing: give the memory back."""
         with self.lock: self.want = []; self.first = set(); self.kept.clear()
         if self.gl and self.tex and self.area.get_realized(): self.area.make_current(); self.strip and self.strip[1].close(); [self.gl.forget(t) for t in self.tex.values()]
-        self.strip = self.told = None; self.scenes = []; self.words = []; self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.hover = Hover(); self.mouse = None; self.quick = False; self.pos = self.aim = float(self.target())
+        self.strip = self.told = None; self.scenes = []; self.words = []; self.lacks = {}; self.plain = {}; self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.hover = Hover(); self.mouse = None; self.quick = False; self.pos = self.aim = float(self.target())
     # --- drawing
     def render(self, a, _c):
         if not self.gl: return False
@@ -2267,7 +2313,7 @@ class Covers(Gtk.Box):
         self.pics.clear(); items, view, _, size = self.frame(); c.set_source_rgb(*GL.BACK); c.paint()
         for q in items:
             if q["kind"] == 3: continue
-            if q["kind"] == 4: self.backed(c, q, size); continue
+            if q["kind"] > 3: self.backed(c, q, size); continue
             P = self.quad(q, view, size); p = self.tex.get(q["k"]) if q["k"] else None; cu, cv = q["s"][2:]
             if max(a[0] for a in P) < 0 or min(a[0] for a in P) > size[0] or abs(P[1][0] - P[0][0]) < 1: continue
             for m in ((1, 0) if q["mirror"] else (0,)):
@@ -2280,15 +2326,16 @@ class Covers(Gtk.Box):
                     if m: y0, y3 = 2 * y3 - y0, y3; y1 = y0
                     pw, ph = p.get_width() * cu, p.get_height() * cv; c.transform(cairo.Matrix((x1 - x0) / pw, (y1 - y0) / pw, (x3 - x0) / ph, (y3 - y0) / ph, x0, y0)); c.rectangle(0, 0, pw, ph); c.clip(); Gdk.cairo_set_source_pixbuf(c, p, -p.get_width() * (1 - cu) / 2, -p.get_height() * (1 - cv) / 2); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.paint_with_alpha(min(1, shade))
                 c.restore()
-            if q["glow"] > .05: c.move_to(*P[0]); [c.line_to(*a) for a in P[1:]]; c.close_path(); c.set_source_rgba(*(dusk()[2] if self.mode == "spotlight" else LOOK.get("hot", (.36, .72, 1))), q["glow"]); c.set_line_width(3); c.stroke()
+            if q["glow"] > .05: c.move_to(*P[0]); [c.line_to(*a) for a in P[1:]]; c.close_path(); c.set_source_rgba(*(dusk()[2] if self.mode == "spotlight" else LOOK.get("hot", (.36, .72, 1))), q["glow"]); c.set_line_width(3); c.stroke_preserve(); c.set_source_rgba(*dusk()[0], q["glow"] * q.get("edge", 0)); c.set_line_width(1); c.stroke()
         return True
 
     def backed(self, c, q, size):
         """Spotlight's picture without OpenGL: put together once for each game and size."""
-        w, h = size[:2]; dark = dusk()[0]; key = q["k"], w, h, dark, q["glow"]; self.sheets = {k: v for k, v in getattr(self, "sheets", {}).items() if k[0] in self.tex}
+        w, h = size[:2]; dark = dusk()[0]; key = q["k"], w, h, dark, q["glow"], q["light"]; self.sheets = {k: v for k, v in getattr(self, "sheets", {}).items() if k[0] in self.tex}
         if key not in self.sheets:
-            p = self.tex[q["k"]]; s = self.sheets[key] = c.get_target().create_similar(cairo.CONTENT_COLOR, w, h); d = cairo.Context(s); z = q["scale"] * h / p.get_height(); d.translate(w / 2 - p.get_width() * z / 2, (1 - q["y"] - q["scale"]) * h); d.scale(z, z); Gdk.cairo_set_source_pixbuf(d, p, 0, 0); d.get_source().set_filter(cairo.FILTER_BILINEAR); d.get_source().set_extend(cairo.EXTEND_PAD); d.paint(); d.identity_matrix(); y = (1 - q["glow"]) / 2 * h
-            for (x0, y0, x1, y1), stops in (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
+            p = self.tex[q["k"]]; s = self.sheets[key] = c.get_target().create_similar(cairo.CONTENT_COLOR, w, h); d = cairo.Context(s); z = q["scale"] * h / p.get_height(); d.translate(w / 2 - p.get_width() * z / 2, (1 - q["y"] - q["scale"]) * h); d.scale(z, z); Gdk.cairo_set_source_pixbuf(d, p, 0, 0); d.get_source().set_filter(cairo.FILTER_BILINEAR); d.get_source().set_extend(cairo.EXTEND_PAD); d.paint(); d.identity_matrix(); y = (1 - q["glow"]) / 2 * h; flat = q["kind"] == 5
+            if flat: d.set_source_rgba(0, 0, 0, 1 - q["light"]); d.paint()
+            for (x0, y0, x1, y1), stops in (((0, h * .475, 0, h), ((0, 0), (.25, .11), (.5, .35), (.75, .59), (1, .7))),) if flat else (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
                 l = cairo.LinearGradient(x0, y0, x1, y1); [l.add_color_stop_rgba(at, *dark, a) for at, a in stops]; d.set_source(l); d.paint()
         c.set_source_surface(self.sheets[key]); c.paint_with_alpha(q["alpha"])
 

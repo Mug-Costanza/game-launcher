@@ -41,7 +41,7 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` f
 
 <p align="center"><img src="list.webp" width="800" alt="The view List: Portal 2 is chosen, with a wide picture, its cover, buttons, the year, genres and a short description, and below when it was last played and 7 of 13 achievements"></p>
 
-**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get a soft one from the colors of their cover.
+**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get a soft one from the colors of their cover, and the cover itself large on the right.
 
 **The Infinite Wall** has no end up or down either, and `z` or the right stick tilts it. With fewer than 42 games it shows each one once instead.
 
