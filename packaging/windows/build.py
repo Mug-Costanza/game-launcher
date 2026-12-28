@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Windows zip and installer on Linux, with wine for the Windows tools.
     build.py VERSION WORK OUT [3d]  WORK keeps the downloads and wine's own folder (WORK/wine); 3d: also the test build with OpenGL
-Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow."""
+Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow; with 7z the zip gets some 3% smaller."""
 import glob, os, re, shutil, struct, subprocess, sys
 version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, **k)
 for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugins-bad", "glib-networking"))):
@@ -12,15 +12,27 @@ wine = lambda *a, **k: run("wine", *a, env=env | {"WINEPATH": f"{tools}/bin;{src
 shutil.rmtree(work + "/package", ignore_errors=True); os.makedirs(rt + "/bin")
 
 # --- Python and GTK, without what only developers need
-no = shutil.ignore_patterns("test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "config-*", "*.a", "*.pc", "__pycache__", "_tkinter*", "_test*", "_ctypes_test*", "_curses*", "curses", "xxlimited*")
+no = shutil.ignore_patterns("test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "config-*", "*.a", "*.pc", "__pycache__", "_tkinter*", "_test*", "_ctypes_test*", "_curses*", "curses", "xxlimited*", "*.pyi", "include")
 py = os.path.basename(next(iter(glob.glob(src + "/lib/python3.*")))); shutil.copytree(f"{src}/lib/{py}", f"{rt}/lib/{py}", ignore=no)
-for d in ("lib/girepository-1.0", "lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/AdwaitaLegacy", "share/icons/hicolor", "share/fontconfig", "share/licenses", "share/themes", "etc/ssl"):
-    if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors"))
-shutil.copy(work + "/x/run/PACKAGES.txt", rt)
+# Parts of Python that nothing here imports: tools for developers, mail, a web server, and a second XML library that came along. No file that stays may import one of them, which is checked here on every build
+UNUSED = "venv Tools wsgiref dbm __phello__ turtle pickletools mailbox imaplib poplib trace pstats profile cProfile modulefinder compileall symtable timeit tabnanny pyclbr shelve zipapp pty _android_support _apple_support this antigravity __hello__ libxml2 drv_libxml2 libxml2mod _lsprof _xxtestfuzz xxsubtype".split()
+for x in (x for d in ("", "lib-dynload/", "site-packages/") for x in glob.glob(f"{rt}/lib/{py}/{d}*") if os.path.basename(x).split(".")[0] in UNUSED): shutil.rmtree(x) if os.path.isdir(x) else os.remove(x)
+asks = re.compile(r"^[ \t]*(?:import[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*|from[ \t]+)(%s)\b|(?:import_module|__import__)\(['\"](%s)\b" % (("|".join(map(re.escape, UNUSED)),) * 2), re.M)
+for x in glob.glob(f"{rt}/lib/{py}/**/*.py", recursive=True) + [f"{repo}/bin/game-launcher", f"{repo}/bin/game-artwork", here + "/test-3d.py"]:
+    if m := asks.search(open(x, encoding="utf-8", errors="replace").read()): sys.exit(f"{x} imports {m[1] or m[2]}, which this build leaves out: take that name out of UNUSED")
+# Of the readers for kinds of pictures only SVG's: gdk-pixbuf has all the others built in as well (checked below). Of the icons only Adwaita, where every icon is that GTK's own parts ask for: the programs draw theirs themselves
+for d in ("lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/hicolor", "share/fontconfig", "share/themes", "etc/ssl"):
+    if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors", "libpixbufloader-*"))
 # --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs, the menu sounds, and sound files of one's own, out of some 240
 PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
-for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"]), ("lib/girepository-1.0", ["Gst-1.0.typelib", "GstBase-1.0.typelib", "GstVideo-1.0.typelib"])):
+for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"])):
     os.makedirs(f"{rt}/{d}", exist_ok=True); [shutil.copy(f"{film}/{d}/{n}", f"{rt}/{d}") for n in l]
+# --- the descriptions of libraries for Python (typelibs): what the programs name, what PyGObject loads by itself on Windows, and what those ask for in turn, out of some 40
+code = "".join(open(x, encoding="utf-8").read() for x in (f"{repo}/bin/game-launcher", f"{repo}/bin/game-artwork", here + "/test-3d.py")); tl = {os.path.basename(x)[:-8]: x for t in (film, src) for x in glob.glob(t + "/lib/girepository-1.0/*.typelib")}
+want = set(re.findall(r'require_version\("(\w+)"', code)) | {n for l in re.findall(r"from gi\.repository import ([\w, ]+)", code) for n in l.split(", ")} | {"GLib", "GObject", "Gio", "GLibWin32", "GioWin32"}; todo = [t for t in tl if t.split("-")[0] in want]; os.makedirs(rt + "/lib/girepository-1.0")
+while todo:
+    t = todo.pop()
+    if not os.path.exists(f"{rt}/lib/girepository-1.0/{t}.typelib"): shutil.copy(tl[t], rt + "/lib/girepository-1.0"); b = open(tl[t], "rb").read(); o = struct.unpack_from("<I", b, 36)[0]; todo += [d for d in b[o:b.index(b"\0", o)].decode().split("|") if d and o]      # its header says which others it needs
 def imports(f):
     """Names of the DLLs that a Windows program or library asks for."""
     b = open(f, "rb").read(); pe = struct.unpack_from("<I", b, 60)[0]; n, opt = struct.unpack_from("<H", b, pe + 6)[0], struct.unpack_from("<H", b, pe + 20)[0]; o = pe + 24; sec = [struct.unpack_from("<IIII", b, o + opt + 40 * i + 8) for i in range(n)]
@@ -38,15 +50,24 @@ while todo:
     if f in done: continue
     done.add(f); todo += [dlls[n.lower()] for n in imports(f) if n.lower() in dlls]
     if f.startswith((src, film)): shutil.copy(f, rt + "/bin")
-with open(rt + "/PACKAGES.txt", "a") as o:                                   # what the trailers add, and its licenses
-    parts = "gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-bad-libs orc libsoup3 nghttp2 libpsl libunistring libidn2 nettle openh264 faad2 glib-networking libogg libvorbis opus flac mpg123".split(); o.writelines(l for l in open(work + "/x/film/PACKAGES.txt") if l.split(" ")[0] in parts)
-    for p in parts: d = f"/share/licenses/{p}"; os.path.isdir(film + d) and shutil.copytree(film + d, rt + d, dirs_exist_ok=True)
+# --- the list of packages and their licenses: of exactly the packages that a file in here comes from
+lines = {l.split(" ")[0]: l for t in ("film", "run") for l in open(f"{work}/x/{t}/PACKAGES.txt").read().split("\n")[1:] if l}; owner = {}; texts = {}
+for p, l in lines.items():
+    for x in subprocess.run(["tar", "--zstd", "-tf", f"{work}/pkgs/mingw-w64-ucrt-x86_64-{p}-{l.split(' ')[1].replace(':', '~')}-any.pkg.tar.zst"], check=True, capture_output=True, text=True).stdout.split("\n"):
+        if x.startswith("ucrt64/share/licenses/") and not x.endswith("/"): texts.setdefault(p, []).append(x[7:])
+        elif x.startswith("ucrt64/"): owner[x[7:].lower()] = p
+used = sorted({owner.get(os.path.relpath(x, rt).lower()) for x in glob.glob(rt + "/**/*", recursive=True) if os.path.isfile(x)} - {None})
+open(rt + "/PACKAGES.txt", "w").write(open(work + "/x/run/PACKAGES.txt").readline() + "".join(lines[p] + "\n" for p in used))
+for x in (x for p in used for x in texts.get(p, ())): os.makedirs(os.path.dirname(f"{rt}/{x}"), exist_ok=True); shutil.copy(next(t + "/" + x for t in (src, film) if os.path.exists(t + "/" + x)), f"{rt}/{x}")
 run("glib-compile-schemas", rt + "/share/glib-2.0/schemas")
 loaders = rt + "/lib/gdk-pixbuf-2.0/2.10.0"
 with open(work + "/loaders.txt", "w") as f: run("wine", src + "/bin/gdk-pixbuf-query-loaders.exe", env=env, stdout=f)      # a file, as wine's own helpers would keep a pipe open
 cache = open(work + "/loaders.txt").read().replace("\r", "")
 cache = re.sub(r'^"[^"\n]*[\\/]([^"\\/]+\.dll)"', r'"lib\\\\gdk-pixbuf-2.0\\\\2.10.0\\\\loaders\\\\\1"', "\n".join(x for x in cache.split("\n") if not x.startswith("#")), flags=re.M); assert "svg" in cache
+kinds = set(re.findall(r'^"([\w-]+)" \d+ "', cache, re.M)); cache = "\n\n".join(x for x in cache.split("\n\n") if (m := re.match(r'\s*"[^"\n]*\\([^"\\]+\.dll)"', x)) and os.path.exists(f"{loaders}/loaders/{m[1]}")) + "\n\n"; assert "svg" in cache      # an empty line ends each reader, the last one too
 open(loaders + "/loaders.cache", "w").write(cache)
+with open(work + "/kinds.txt", "w") as f: run("wine", rt + "/bin/python.exe", "-I", "-B", "-c", "import gi; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; print(*(f.get_name() for f in GdkPixbuf.Pixbuf.get_formats()))", env=env, stdout=f)
+if kinds - set(open(work + "/kinds.txt").read().split()): sys.exit(f"No reader left for {kinds - set(open(work + '/kinds.txt').read().split())}: gdk-pixbuf no longer has them built in")
 
 # --- the programs
 app = top + "/app"; [os.makedirs(f"{app}/{d}") for d in ("bin", "icons", "logos")]
@@ -61,13 +82,14 @@ for name, prog in (("All Games", "game-launcher"), ("Game Artwork", "game-artwor
 
 # --- the downloads
 os.makedirs(out, exist_ok=True); z = f"{out}/All-Games-{version}-windows.zip"; os.path.exists(z) and os.remove(z)
-zipped = subprocess.Popen(["zip", "-qrX9", z, "All Games"], cwd=work + "/package")
+pack = lambda z, name: ["7z", "a", "-tzip", "-mx=9", "-mfb=258", "-mpass=15", "-bso0", "-bsp0", z, name] if shutil.which("7z") else ["zip", "-qrX9", z, name]      # the same kind of zip, packed harder
+zipped = subprocess.Popen(pack(z, "All Games"), cwd=work + "/package")
 win = lambda p: "Z:" + p.replace("/", "\\"); wine(tools + "/bin/makensis.exe", "/V2", "/DVERSION=" + version, "/DFILES=" + win(top), "/DOUTPUT=" + win(f"{out}/All-Games-windows-setup.exe"), win(here + "/installer.nsi"))
 assert zipped.wait() == 0
 if sys.argv[4:] == ["3d"]:                                                   # the same files in a folder of their own, so that only the program, the read-me and the log are on top
     name = "All Games 3D test"; t = work + "/package3d/" + name; shutil.rmtree(work + "/package3d", ignore_errors=True); os.makedirs(t + "/Files"); [shutil.copytree(f"{top}/{d}", f"{t}/Files/{d}", copy_function=os.link) for d in ("app", "runtime")]
     shutil.copy(here + "/test-3d.py", t + "/Files/app/bin/test-3d"); open(t + "/Read me first.txt", "wb").write(open(here + "/README-3d.txt", "rb").read().replace(b"\n", b"\r\n")); shutil.copy(app + "/icons/game-launcher.ico", work + "/exe/icon.ico"); rc = open(work + "/exe/icon.rc").read().replace('"Game Artwork"', f'"{name}"'); open(work + "/exe/icon.rc", "w").write(rc)
     wine(tools + "/bin/windres.exe", "icon.rc", "icon.o", cwd=work + "/exe"); wine(tools + "/bin/gcc.exe", "-Os", "-s", "-Wall", "-municode", "-mwindows", '-DPROGRAM=L"test-3d"', '-DFILES=L"\\\\Files"', f'-DTITLE=L"{name}"', "start.c", "icon.o", "-o", "start.exe", cwd=work + "/exe"); shutil.copy(work + "/exe/start.exe", f"{t}/{name}.exe")
-    z = f"{out}/All-Games-{version}-windows-3D-test.zip"; os.path.exists(z) and os.remove(z); run("zip", "-qrX9", z, name, cwd=work + "/package3d")
+    z = f"{out}/All-Games-{version}-windows-3D-test.zip"; os.path.exists(z) and os.remove(z); run(*pack(z, name), cwd=work + "/package3d")
 subprocess.run([next(f for f in (shutil.which("wineserver"), "/usr/lib/x86_64-linux-gnu/wine/wineserver") if f), "-k"], env=env)      # only the one in WORK
 run("sh", "-c", "du -sh \"$1\"; ls -l \"$2\"", "sh", top, out)

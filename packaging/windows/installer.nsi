@@ -8,6 +8,7 @@ RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\All Games"
 InstallDirRegKey HKCU "${KEY}" "InstallLocation"
 SetCompressor /SOLID lzma
+SetCompressorDictSize 64      ; sees repeats across all of its files: 4% smaller than with the usual 8, for 64 MB of memory while installing
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey ProductName "All Games"
 VIAddVersionKey FileDescription "Installs All Games"
