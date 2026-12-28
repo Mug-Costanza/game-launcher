@@ -1252,7 +1252,7 @@ CSS = b"""
 window, scrolledwindow, viewport { background: #17181b; } .grid, flowbox, list { background: none; } .spot { background: #343a44; border-radius: 12px; } .spot.row { border-radius: 8px; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
 button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; transition: background-color 200ms ease-out, box-shadow 200ms ease-out; } button:hover, button.aim.under { transition: background-color 130ms ease-out, box-shadow 130ms ease-out; } button.aim { transition: none; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
 list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
-flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: background-color 200ms ease-out; } flowboxchild:hover { background: none; } flowboxchild.under { background: #202226; transition: background-color 130ms ease-out; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
+flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: background-color 200ms ease-out; } flowboxchild:hover { background: none; } .low { background: #202226; border-radius: 12px; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
 list, list row { background: none; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: background-color 200ms ease-out; } list row:hover { background: none; } list row.under { background: #202226; transition: background-color 130ms ease-out; } list row:focus { background: none; } list row:selected { background: #343a44; }
@@ -1366,7 +1366,7 @@ def under_mouse(p, fill=None, steam=False):
     row = "rgba(255,255,255,.12)" if see else next(x for x in (blend(solid(p)[0], h, k / 40) for k in range(41)) if contrast(x, solid(p)[0]) >= min(1.25, (1 + contrast(solid(p)[2], solid(p)[0])) / 2))      # a row is large: less is enough, and it stays behind the chosen one
     if see: h = "rgba(255,255,255,.30)"; on = on if fill else "rgba(255,255,255,.28)"
     q = lambda *l, c, more="": ", ".join(w + x for x in l) + f" {{ background: {c}; {more}}} "
-    return (q("list row.under", "flowboxchild.under", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
+    return (q("list row.under", ".low", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
         + f"{w}button:hover label {{ color: {ink}; }} {w}.star.on:hover label, {w}button:hover .key {{ color: {solid(p)[8]}; }} " + ("" if not steam else f"{w}.mast button.on:hover label {{ color: #1a9fff; }} {w}.go:hover {{ background: linear-gradient(to right, #6fe653, #35d46b); }} ")
         + f"button.open, .mast button.open, {w}button.open:hover, {w}.mast button.open:hover {{ background: {h}; box-shadow: inset 0 0 0 2px {solid(p)[4]}; }} button.open label {{ color: {ink}; }} button.open .key {{ color: {solid(p)[8]}; }} "
         + "window.editor button:hover { background: #4a4e56; } window.editor button.on:hover { background: #28517a; } window.editor button:hover label { color: #ffffff; }")
@@ -1937,6 +1937,10 @@ class Roller:
         d = e.get_scroll_deltas()[2] if smooth else {Gdk.ScrollDirection.UP: -1, Gdk.ScrollDirection.DOWN: 1}.get(e.direction, 0)
         if d: self.to(self.goal() + d * self.a.get_page_size() ** (2 / 3))
         return bool(d)
+def behind(c, at, chosen=False):
+    """What the highlight behind a game in Grid covers: its picture, whatever shape that has, and its name. chosen: around the picture as large as it becomes."""
+    q = c.cover; name = q.get_parent().get_children()[1]; x, y, w, h = q.shape(); X, Y = q.translate_coordinates(c, 0, 0); up, side = (rise(h) - 2, min(5, w * rise(h) / h / 2)) if chosen else (0, 0)
+    W = max(w + 2 * side, min(name.get_layout().get_pixel_size()[0], q.box[0])) + 12; top = Y + y - 6 - up; return round(at[0] + X + x + w / 2 - W / 2), round(at[1] + top), round(W), round(c.get_allocated_height() - top)
 class Spot:
     """The highlight of the chosen game in Grid and List: drawn under the games, and it glides from one to the next."""
     def __init__(self, w, chosen, kind=""):
@@ -1944,8 +1948,7 @@ class Spot:
     def where(self):
         c = self.chosen(); at = c and c.get_mapped() and c.translate_coordinates(self.w, 0, 0)
         if not at: return None
-        q = getattr(c, "cover", None); up = round(rise(q.high) - LOW - 2) if q else 0; side = min(5, round(q.box[0] * rise(q.high) / q.high / 2)) if q else 0      # around the cover as large as it becomes
-        return at[0] - side, at[1] - up, c.get_allocated_width() + 2 * side, c.get_allocated_height() + up
+        return behind(c, at, True) if hasattr(c, "cover") else (*at, c.get_allocated_width(), c.get_allocated_height())
     def now(self, goal=False): return tuple(b.goal if goal else b.at for b in self.box)
     def go(self, now=False):
         to = self.where()
@@ -1957,13 +1960,14 @@ class Spot:
     def dirty(self): x, y, w, h = self.now(); self.w.queue_draw_area(math.floor(x) - 1, math.floor(y) - 1, math.ceil(w) + 3, math.ceil(h) + 3)
     def move(self, dt): self.dirty(); more = [b.step(dt) for b in self.box]; self.dirty(); return any(more)
     def paint(self, _w, c):
-        g = self.chosen()
+        g = self.chosen(); there = self.where()
+        if there and there != self.now(True): GLib.idle_add(lambda: self.go() and False)      # its picture came, and has another shape
         if g and g.get_toplevel().get_focus() is g: Gtk.render_background(self.look.get_style_context(), c, *self.now())
         return False
 
 class Under:
     """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); self.low = Gtk.Box(); self.low.get_style_context().add_class("low"); w.connect("draw", self.below); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
@@ -1981,11 +1985,17 @@ class Under:
         all_ = {*self.hover.at, *self.pick.at}; more = any([h.step(dt) for h in both])
         for q in all_:
             at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0)
-            if at: self.w.queue_draw_area(at[0] - 28, at[1] - 38, q.cover.box[0] + 56, q.cover.high + 78)
+            if at: self.w.queue_draw_area(at[0] - 28, at[1] - 38, q.cover.box[0] + 56, max(q.cover.high + 78, q.get_allocated_height() + 40))
             q in self.pick.at or q in self.hover.at or self.dull(q)
         q = self.pick.k; more or q and hasattr(q, "cover") and q.cover.sharpen(); return more
     def dull(self, q):
         if hasattr(q, "cover"): q.cover.sharp = q.cover.grown = None
+    def below(self, _w, c):
+        """In Grid, behind the one under the mouse."""
+        for q in self.hover.at:
+            v = self.hover.of(q); at = hasattr(q, "cover") and v > 0 and self.pick.k is not q and q.get_mapped() and q.translate_coordinates(self.w, 0, 0)
+            if at: c.push_group(); Gtk.render_background(self.low.get_style_context(), c, *behind(q, at)); c.pop_group_to_source(); c.paint_with_alpha(min(1., v))
+        return False
     def paint(self, _w, c):
         for q in sorted({**self.hover.at, **self.pick.at}, key=lambda q: (self.pick.of(q), self.hover.of(q))):
             at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v, p = self.hover.of(q), self.pick.of(q)
