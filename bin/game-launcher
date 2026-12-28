@@ -5816,7 +5816,24 @@ def reckon(kind, style, items, apart=False, stop=lambda: False):
     for x in items[n:]:
         if stop(): return
         yield (ring if kind == "ring" else air)(style, *x)
-OWNNAMES = (*RINGS["deep"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
+OWNNAMES = (*RINGS["deep"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3", ".m4a", ".aac", ".wma", ".aif", ".aiff", ".mka", ".ac3", ".amr", ".ape", ".wv", ".mp2", ".caf", ".au"
+OWNSAID = {"move": ("Moving", "A step to another game or button"), "tab": ("Another tab or view", "When you go to one"), "open": ("Choosing", "Or when something opens"), "back": ("Going back", "Or when something closes"), "favorite": ("New favorite", "When a game becomes one"), "unfavorite": ("No favorite anymore", "When you take it back"), "start": ("Starting a game", "When you press Play"), "cant": ("The end", "Of a list, or what can't be done"), "background": ("Background", "Plays over and over")}
+def is_sound(f): return os.path.splitext(f)[1].lower() in OWNTYPES and os.path.isfile(f)
+def own_titles():
+    """{name: what the file was called before it was copied}"""
+    d = load(DATA + "/sounds/titles.json"); return {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
+def put_away(f):
+    """To the trash; where there is none, it stays under a name that isn't used."""
+    try: Gio.File.new_for_path(f).trash(None)
+    except GLib.Error: os.replace(f, f + ".old")
+def keep_sound(name, f):
+    """Copy a sound file to where the user's own are, for this use. f empty: back to the usual sound."""
+    d = DATA + "/sounds"; os.makedirs(d, exist_ok=True); was = own_sounds().get(name); titles = own_titles(); titles.pop(name, None)
+    if f and was and os.path.exists(f) and os.path.samefile(f, was): return
+    if f: new = f"{d}/{name}{os.path.splitext(f)[1].lower()}"; shutil.copyfile(f, new + ".new"); titles[name] = os.path.basename(f)
+    was and put_away(was)
+    if f: os.replace(new + ".new", new)
+    json.dump(titles, open(d + "/titles.json.new", "w")); os.replace(d + "/titles.json.new", d + "/titles.json")
 def own_sounds():
     """{name: file} of the user's own sounds."""
     try: l = sorted(os.listdir(DATA + "/sounds"))
@@ -5826,7 +5843,7 @@ def own_folder():
     """That folder, with a list of the names in it."""
     d = DATA + "/sounds"; os.makedirs(d, exist_ok=True); what = {"move": "a step to another game or button", "tab": "another tab or view", "open": "choosing something, or something opens", "back": "something closes", "favorite": "a game becomes a favorite", "unfavorite": "and isn't one anymore", "start": "a game starts", "cant": "the end of a list, or something that can't be done", "background": "plays all the time, over and over"}
     if not os.path.exists(d + "/names.txt"):
-        with open(d + "/names.txt", "w") as o: o.write("Your own sounds for All Games\n\nPut sound files with these names here (.wav, .ogg, .flac or .mp3), then choose Your own in All Games: Settings, Sound, Kind of sound.\nYou don't need all of them: for the others you hear the usual ones.\n\n" + "".join(f"{n:<12}{what[n]}\n" for n in OWNNAMES) + "\nFor example: move.wav. Menu sounds end after 3 seconds, the background starts over after at most 2 minutes, and very loud files are made softer.\n")
+        with open(d + "/names.txt", "w") as o: o.write("Your own sounds for All Games\n\nThe easy way is in All Games: Settings, Sound, Kind of sound, Use your own sounds. Drop a file on a line there.\n\nOr put sound files with these names here yourself (.wav, .ogg, .flac, .mp3 and most others), then choose Your own in Kind of sound.\nYou don't need all of them: for the others you hear the usual ones.\n\n" + "".join(f"{n:<12}{what[n]}\n" for n in OWNNAMES) + "\nFor example: move.wav. Menu sounds end after 3 seconds, the background starts over after at most 2 minutes, and very loud files are made softer.\n")
     return d
 def decoded(G, f, rate, most):
     """A sound file as 16-bit stereo, most seconds of it, or None if it can't be read. Called in a thread: a file can take its time."""
@@ -6028,11 +6045,11 @@ class Sounds:
     """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. Both are off at first, and then nothing of this runs."""
     CLOSERS = {"Close", "Cancel", "Done", "Back", "Not now", "Keep mine", "Leave it as it was"}
     def recall(self):
-        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = False; self.wished = -99.; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.louds = {}; self.hushers = []
+        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = False; self.wished = -99.; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.louds = {}; self.hushers = []; self.own_rows = {}
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
         def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True, "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
-        self.noises = {k: was(k) for k in STYLES}; self.hushed = s.get("muted") is True and self.wanted_any(); self.connect("shutdown", lambda *_: self.hush())
+        self.noises = {k: was(k) for k in STYLES}; self.hushed = s.get("muted") is True and self.wanted_any(); self.afar = s.get("afar") is True; self.connect("shutdown", lambda *_: self.hush())
     # --- the mute: one for all of it, and beside that nothing changes
     def wanted_any(self): return any(d["on"] for d in self.noises.values())
     def heard(self, k): return self.noises[k]["on"] and not self.hushed
@@ -6122,27 +6139,29 @@ class Sounds:
             def after(): was, self.instant = self.instant, None; self.chimes and self.spoke == spoke and self.answer(was, mouse=True); return False
             GLib.timeout_add(1, after)
         return True
-    # --- the background: only over the launcher itself, while its window is in front
+    # --- the background: only over the launcher itself, while its window is in front, unless the user wants it to go on
+    def there(self): return self.heard("ambience") and (self.afar or self.win.is_active())
+    def switch_afar(self): self.afar = not self.afar; self.save(); self.lit(); self.weather()
     def weather(self):
         """Is it time for the background? It leaves for a game, a trailer and the screensaver, and comes back by itself."""
         if not self.chimes: return False
-        front = self.heard("ambience") and self.win.is_active(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
+        front = self.there(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
         if gain != self.aired: self.chimes.air(gain, .6 if quick else 3. if self.saver.on else .5 if self.aired else 2.5); self.aired = gain
         if front and not self.watching: self.watching = GLib.timeout_add(400, self.watched)
         return False
     def watched(self):
-        self.weather(); more = bool(self.chimes and self.heard("ambience") and self.win.is_active())
+        self.weather(); more = bool(self.chimes and self.there())
         if not more: self.watching = 0
         return more
     # --- the panel
-    def switch(self, k, **new):
+    def switch(self, k, example="open", **new):
         """k: sounds or ambience. Whatever is new is heard at once, so choosing something takes the mute off."""
         d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = time.monotonic(); self.hushed = self.hushed and not new.get("on") and self.wanted_any(); self.save(); self.mute_lit(); self.lit(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
-        if k == "sounds" and d["on"]: self.rung.pop("open", None); self.chime("open")
+        if k == "sounds" and d["on"]: self.rung.pop(example, None); self.chime(example)
     def sound_lines(self, pick, flip, away):
         """The section Sound of the settings: what most people need is loud or soft, and off."""
         self.louds = {}; loud = lambda k: pick(self.louds.setdefault(k, {}), [("", "Off", "", lambda: self.switch(k, on=False)), *((n, t, "", lambda n=n: self.switch(k, on=True, loud=n)) for n, (t, _) in enumerate(LOUD))])
-        self.hushers = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds and no background" + self.paren("mute"), self.hushers), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Kind of sound", "Other sounds, or files of your own", away("Choose\u2026", self.sound_panel))]
+        self.hushers = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds and no background" + self.paren("mute"), self.hushers), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Background in other windows", "It goes on while you use something else", flip("Background in other windows", lambda: self.afar, self.switch_afar)), ("Kind of sound", "Deep, wood or glass; hum or air", away("Choose\u2026", self.sound_panel)), ("Your own sounds", "Drag your sound files in", away("Open", self.own_panel))]
     def lit(self):
         super().lit(); self.date_fits()
         for k, l in self.louds.items():
@@ -6157,11 +6176,70 @@ class Sounds:
             row = []; rows.append(row); mine = set(own) - {"background"} if k == "sounds" else set(own) & {"background"}
             for x, t in STYLES[k] + ((("own", "Your own"),) if mine or self.noises[k]["style"] == "own" else ()): b = Gtk.Button(label=t); b.k, b.style = k, x; b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, k=k, x=x: (self.switch(k, on=True, style=x), mark())); row.append(b)
             row[0].text = text
-        mark(); self.panel.open("Kind of sound", [*rows, [self.update_choice("Use your own sound files\u2026", self.open_sounds), self.update_choice("Done", self.panel.close)]], "Press one to hear it.", wide=560, first=next((b for b in rows[0] if b.style == self.noises["sounds"]["style"]), None))
+        mark(); self.panel.open("Kind of sound", [*rows, [self.update_choice("Use your own sounds\u2026", self.own_panel), self.update_choice("Done", self.panel.close)]], "Press one to hear it.", wide=560, first=next((b for b in rows[0] if b.style == self.noises["sounds"]["style"]), None))
     def open_sounds(self):
         self.panel.home = None; self.panel.get_visible() and self.panel.close()
-        try: spawn(["xdg-open", own_folder()]); self.say("Put your sound files there; names.txt says how to name them. Then come back here: Settings, Sound, Kind of sound, Your own", 9)
+        try: spawn(["xdg-open", own_folder()])
         except OSError as e: self.say(f"The folder for your sounds can't be opened: {e.strerror}.", 9)
+    # --- the user's own sounds: a line for each, on which a file can be dropped
+    def own_panel(self, at=None, note=""):
+        """at: the sound whose line is chosen."""
+        own, titles = own_sounds(), own_titles(); p = self.panel; down = p.list.get_vadjustment().get_value() if at and p.get_visible() and p.list and self.own_rows else 0; rows = []; lines = {}
+        for n in OWNNAMES:
+            f = own.get(n); b = Gtk.Button(); b.get_style_context().add_class("do"); b.add(Gtk.Label(label=titles.get(n) or os.path.basename(f) if f else "Choose a file\u2026", ellipsize=Pango.EllipsizeMode.MIDDLE, width_chars=26, max_width_chars=26)); b.text, b.about = OWNSAID[n]; b.connect("clicked", lambda _b, n=n: self.own_choose(n)); told(b, f"{b.text}: {titles.get(n) or os.path.basename(f) if f else 'the usual sound'}")
+            row = [b]; lines[n] = row; rows.append(row)
+            for face, tip, do in (("play_arrow", "Hear it", self.own_hear), ("close", "Back to the usual sound", self.own_drop)) if f else ():
+                q = drawn(Gtk.Button(tooltip_text=tip), face, f"{tip}: {b.text}", 18); q.room = 40; q.get_style_context().add_class("do"); q.connect("clicked", lambda _b, n=n, do=do: do(n)); row.append(q)
+        p.open("Your own sounds", [[self.update_choice("Done", p.close), self.update_choice("Open the folder", self.open_sounds)], *rows], note or "Drag a sound file onto a line, or press the line's button to choose one. The others keep their usual sound.", wide=560, fixed=1, first=lines[at][0] if at else None, down=down, after=lambda: setattr(self, "own_rows", {})); self.own_rows = lines
+    def own_choose(self, n):
+        c = Gtk.FileChooserNative(title="Choose a sound: " + OWNSAID[n][0], transient_for=self.win, action=Gtk.FileChooserAction.OPEN); f = Gtk.FileFilter(); f.set_name("Sound files"); [f.add_pattern("*" + x) for x in (*OWNTYPES, *map(str.upper, OWNTYPES))]; c.add_filter(f)
+        got = c.get_filename() if c.run() == Gtk.ResponseType.ACCEPT else ""; c.destroy(); got and self.own_take({n: got})
+    def own_drop(self, n):
+        try: keep_sound(n, "")
+        except OSError as e: self.panel.tell(f"That didn't work: {e.strerror}."); return
+        k = "ambience" if n == "background" else "sounds"; left = {x for x in own_sounds() if (x == "background") == (n == "background")}
+        if self.noises[k]["style"] == "own": self.switch(k, style="own" if left else STYLES[k][0][0], example=n)
+        self.own_panel(n)
+    def own_hear(self, n):
+        k = "ambience" if n == "background" else "sounds"; self.noises[k]["style"] == "own" and self.heard(k) and n != "background" and (self.rung.pop(n, None), self.chime(n)) or self.switch(k, on=True, style="own", example=n)
+    def own_take(self, d):
+        """d: {sound: file}. They are tried first, beside the window: a file can take its time."""
+        self.panel.get_visible() and self.panel.tell("Reading\u2026")
+        def work():
+            G = sounder(); good, bad = [], []
+            for n, f in d.items():
+                try:
+                    x = decoded(G, f, 48000, 3) if G else None
+                    if not x or n == "background" and len(x) < 96000: bad.append((f, "is shorter than a second, too short for the background" if x else "can't be played as a sound" if G else "can't be played: GStreamer isn't on this computer")); continue
+                    keep_sound(n, f); good.append(n)
+                except OSError as e: bad.append((f, f"can't be copied: {e.strerror}"))
+            def done():
+                if not self.win: return False
+                for k, l in (("ambience", [n for n in good if n == "background"]), ("sounds", [n for n in good if n != "background"])): l and self.switch(k, on=True, style="own", example=l[0])
+                self.own_panel((good or list(d))[0], " ".join(f"{os.path.basename(f)} {why}." for f, why in bad)); return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+    def own_line(self, x, y):
+        """The sound whose line is at this place of the window."""
+        if not (self.panel.get_visible() and self.own_rows and self.panel.list): return None
+        for n, row in self.own_rows.items():
+            at = row[0].get_mapped() and self.win.translate_coordinates(row[0].get_parent(), x, y)
+            if at and 0 <= at[1] < row[0].get_parent().get_allocated_height(): return n
+    def dropped(self, files, x, y):
+        """Files that were dropped on the window. Sounds go to the line they were dropped on, or where their names say; else it asks. Anything else is a game."""
+        l = [f for f in files if is_sound(f)] if not (len(files) == 1 and os.path.isdir(files[0]) and self.own_rows) else [f for f in sorted(glob.glob(glob.escape(files[0]) + "/*")) if is_sound(f)]
+        if not l:
+            if self.own_rows and self.panel.get_visible(): self.panel.tell(f"{os.path.basename(files[0].rstrip('/'))} isn't a sound file.")
+            else: self.add_game(files[0])
+            return
+        n = self.own_line(x, y); named = {os.path.splitext(os.path.basename(f))[0].casefold(): f for f in l}; named = {k: f for k, f in named.items() if k in OWNNAMES}
+        if len(l) == 1 and n: self.own_take({n: l[0]})
+        elif named and (len(l) > 1 or not n): self.own_take(named)
+        else: self.own_ask(l[0])
+    def own_ask(self, f): self.settle(); self.panel.open(f"When should {os.path.basename(f)} play?", [[self.update_choice("Cancel", self.panel.close)], *(self.choice(OWNSAID[n][0] + (", " if OWNSAID[n][1][:3] == "Or " else " " if n == "cant" else ": ") + OWNSAID[n][1][0].lower() + OWNSAID[n][1][1:], lambda n=n: self.own_take({n: f})) for n in OWNNAMES)], fixed=1)
+    def over_line(self, _w, _c, x, y, _t):
+        """While a file is dragged over the window: the line it would go to is marked."""
+        n = self.own_line(x, y); n and self.panel.on is not self.own_rows[n][0] and self.panel.aim(self.own_rows[n][0], False); return False
 
 class Welcome:
     """Part of the launcher: the first start, what to do when there are no games, and getting an emulator that is missing."""
@@ -6364,14 +6442,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
         w = self.win; t = self.triggers = Gtk.GestureMultiPress(widget=w, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE); t.connect("pressed", lambda t, *_: self.pad.clicked(t.get_current_button()) and t.set_state(Gtk.EventSequenceState.CLAIMED))      # before anything in the window sees the click
-        w.connect("window-state-event", self.new_state); w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w.connect("window-state-event", self.new_state); w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.dropped, True); w.connect("drag-motion", self.over_line); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); self.mouse.moved = self.under; w.connect("leave-notify-event", lambda _w, e: e.detail != Gdk.NotifyType.INFERIOR and e.mode == Gdk.CrossingMode.NORMAL and self.under(()) and False); w.connect("map", lambda *_: self.mouse.show())
     def build(self):
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
@@ -6567,11 +6645,11 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for n in ("Save", "Install"): d.buttons[n].get_style_context().add_class("on")
         d.buttons["Save"].set_can_default(True); d.set_default(d.buttons["Save"]); a.connect("clicked", choose); b.connect("clicked", programs); d.name.connect("changed", lambda *_: d.buttons["Save"].set_sensitive(bool(d.o and d.name.get_text().strip()) and not d.busy)); d.which.connect("changed", switch)
         self.catch(d, take); d.connect("destroy", lambda *_: setattr(self, "adding", None)); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True)); g.show_all(); d.which.set_active_id(edit if edit in mine else ""); file and take(file); d.present()
-    def catch(self, w, use):
-        """Let files be dropped here."""
+    def catch(self, w, use, all_=False):
+        """Let files be dropped here. all_: use gets all of them, and the place."""
         w.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY); w.drag_dest_add_uri_targets()
-        def got(_w, _c, _x, _y, data, _i, _t):
-            f = [GLib.filename_from_uri(u)[0] for u in data.get_uris() if u.startswith("file:")]; f and use(f[0])
+        def got(_w, _c, x, y, data, _i, _t):
+            f = [GLib.filename_from_uri(u)[0] for u in data.get_uris() if u.startswith("file:")]; f and (use(f, x, y) if all_ else use(f[0]))
         w.connect("drag-data-received", got)
     arts = 0                                                                    # how many Game Artwork windows are open
     def opened(self, b, on): q = b.get_style_context(); (q.add_class if on else q.remove_class)("open")      # a button of the top bar stays marked as long as what it opened is there, however it was opened and closes

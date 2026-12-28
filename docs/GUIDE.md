@@ -98,7 +98,9 @@ After five minutes without any input, your games drift by on black, inside the w
 
 ### Sound
 
-All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds, and a folder for files of your own.
+All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
+
+For **your own sounds**, open that line and drag a sound file onto what it should play for, or press the button there to choose one. Nearly every kind of sound file works, whatever it is called. All Games makes its own copy, and the cross brings the usual sound back. You can also drop a sound anywhere on the window: then All Games asks when it should play.
 
 ## About each game
 
