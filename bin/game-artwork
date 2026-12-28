@@ -241,7 +241,7 @@ def window():
     def flow(cb): f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, min_children_per_line=3, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=True, selection_mode=Gtk.SelectionMode.NONE, margin=8, row_spacing=8, column_spacing=6); f.connect("child-activated", lambda _f, c: cb(c.v)); return f
     def add(f, box, v): c = Gtk.FlowBoxChild(); c.v = v; c.add(box); f.add(c)
     class App(Gtk.Application):
-        def __init__(self): super().__init__(application_id="io.github.mug_costanza.GameArtwork", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE); self.win = None; self.busy = False; self.want = None; self.dialog = None; self.flows = []
+        def __init__(self): super().__init__(application_id="io.github.mug_costanza.GameArtwork" + re.sub(r"\W", "", L.COPY), flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE); self.win = None; self.busy = False; self.want = None; self.dialog = None; self.flows = []
         def do_command_line(self, line):
             """Also from a second start while the window is open: that one hands its words over and ends."""
             a = line.get_arguments()[1:]; self.want = a[1] if a[:1] == ["--game"] and len(a) > 1 else None; new = not self.win; self.activate()

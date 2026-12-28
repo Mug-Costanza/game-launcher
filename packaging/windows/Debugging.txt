@@ -1,0 +1,36 @@
+All Games for Windows - debugging it from the source
+
+THE QUICK LOOP
+1. Install All Games, or unpack its zip beside the source folder. Only its Python and GTK are used.
+2. Double-click "Run from source.bat" in "Source code". "Run from source (3D).bat" does the same with OpenGL.
+3. Edit bin\game-launcher, close All Games, double-click again. It is one Python file; nothing is compiled.
+If no build is found, the console says so. Another one: set ALL_GAMES_BUILD=C:\folder that has "runtime" in it.
+It has settings of its own, in %LOCALAPPDATA%\All Games source, and can run beside the normal version. Starting a game, syncing saves and changing Steam's covers are real, though: those are your games.
+One at a time: if one is open already, a second start only brings its window to the front.
+
+LOGS
+- The console, and the same in "source log.txt" beside the .bat: Python tracebacks, GTK's and GStreamer's warnings. set GST_DEBUG=4 gives more about trailers.
+- games.log in the settings folder: what the last games said.
+- The normal version: %LOCALAPPDATA%\All Games\messages.log and games.log.
+
+WHERE WINDOWS DIFFERS (search bin\game-launcher for these)
+- SYS                  "linux", "win" or "mac"; every difference asks this
+- DATA, COPY           the settings folder
+- WHERE, winreg        where stores and emulators are, from the registry
+- window_id            a GTK window's HWND
+- direct, Film         trailers: d3d11videosink, then d3dvideosink, then GTK's own
+- patient              waiting for a video output without a deadlock
+- with_gl              whether OpenGL is used
+- PADS_HERE            controllers, through XInput
+- Card                 the card while a game starts
+bin\game-artwork is the second program (Find artwork). packaging\windows\start.c is the small .exe that starts Python.
+tests\test_platforms.py checks what is found and how it starts; it only runs on Linux.
+docs\DEVELOPING.md explains the rest.
+
+MAKING THE ZIP AND THE SETUP
+Only on Linux, with Wine: python3 packaging/windows/build.py 1.1.0 WORK OUT 3d
+It downloads GTK, Python, a compiler and NSIS from MSYS2 into WORK (checked), and puts both zips and the setup in OUT.
+On Windows, to try a change in a build: copy bin\game-launcher over app\bin\game-launcher in the unzipped or installed folder.
+
+GIT
+The folder is a full clone, on branch windows-next, with origin on GitHub. That is a private repository, so git asks you to sign in when you fetch or push.

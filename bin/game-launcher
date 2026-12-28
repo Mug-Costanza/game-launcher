@@ -33,8 +33,9 @@ def opens(scheme):
     try: winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, scheme + r"\shell\open\command")); return True
     except (OSError, AttributeError): return False
 QUIET = {"creationflags": 0x08000000} if SYS == "win" else {}                 # Windows: no black console window for small helpers
-DATA = {"linux": lambda: os.path.expanduser("~/.local/share/game-launcher"), "mac": lambda: os.path.expanduser("~/Library/Application Support/All Games"),
-        "win": lambda: os.environ.get("LOCALAPPDATA", os.path.expanduser("~/AppData/Local")).replace("\\", "/") + "/All Games"}[SYS]()
+COPY = os.environ.get("ALL_GAMES_COPY", "") if SYS != "linux" else ""         # a test build has settings and a window of its own, beside the normal one
+DATA = {"linux": lambda: os.path.expanduser("~/.local/share/game-launcher"), "mac": lambda: os.path.expanduser("~/Library/Application Support/All Games") + COPY,
+        "win": lambda: os.environ.get("LOCALAPPDATA", os.path.expanduser("~/AppData/Local")).replace("\\", "/") + "/All Games" + COPY}[SYS]()
 def program(path, *args):
     """How to start one of these two programs: by itself on Linux, with the present Python elsewhere."""
     return [path, *args] if SYS == "linux" else [sys.executable, "-I", "-X", "utf8", path, *args]
@@ -1975,7 +1976,7 @@ class Covers(Gtk.Box):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL()
-        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
+        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False, priority=GLib.PRIORITY_DEFAULT)
     # --- the list
     def show_games(self, games, first=None, mode=None):
         old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
@@ -4553,6 +4554,12 @@ def direct(G):
         if ok: return G.ElementFactory.make(n)
     return None
 direct.bad = set()                                                            # what gave an error on this computer, on Windows
+def patient(f, *args):
+    """Call something of the player's that may wait for its output. On Windows that output has threads of its own, which send messages to the window it is in, and wait: so those are answered meanwhile, or both would wait forever."""
+    if SYS != "win": return f(*args)
+    out = []; t = threading.Thread(target=lambda: out.append(f(*args)), daemon=True); t.start(); end = time.monotonic() + 4; m = ctypes.create_string_buffer(64); look = ctypes.windll.user32.PeekMessageW; look.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint)
+    while t.is_alive() and time.monotonic() < end: look(m, None, 0, 0, 0x40 << 16); t.join(.004)      # only what was sent; the rest stays for GTK
+    return out[0] if out else True
 class Film:
     """A trailer in a panel, with what a video player has. The film can fill the window's whole screen; its controls then lie over it and go away by themselves."""
     KEYS = {"space": "play", "comma": "back", "period": "on", "f": "full", "F11": "full", "m": "mute", "minus": "softer", "plus": "louder", "equal": "louder", "0": "start", "Home": "start"}
@@ -4577,11 +4584,12 @@ class Film:
         box = self.box = a.card.get_child(); self.own and box.get_style_context().add_class("own"); self.head = box.get_children()[0]
         for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
         a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
-        bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
+        bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or self.calmly(p.set_state, G.State.PLAYING)
+    def calmly(self, f, *args): return patient(f, *args) if self.own else f(*args)      # GTK's own output works in this very thread
     # --- how it looks
     def lent(self, w):
         """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
-        q = w.get_window(); q.ensure_native(); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(window_id(q)); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+        q = w.get_window(); q.ensure_native(); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(window_id(q)); self.own.handle_events(False); self.calmly(self.p.set_state, self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
     def black(self, xid):
         """Until the first picture is there nobody paints this window, and the launcher would show through: black. GTK takes the color away again whenever it shows or moves the window."""
         if SYS == "win":
@@ -4590,7 +4598,7 @@ class Film:
         except (OSError, AttributeError): pass
     def sized(self, w, _a=None):
         """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
-        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(window_id(w.get_window())), self.own.expose()); return False
+        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(window_id(w.get_window())), self.calmly(self.own.expose)); return False
         GLib.idle_add(tell, priority=GLib.PRIORITY_HIGH_IDLE + 30)              # after GTK has moved everything, and drawn
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
@@ -4627,7 +4635,7 @@ class Film:
         elif k == "mute": self.app.loud[1] = not self.app.loud[1]; self.app.loud[0] = self.app.loud[0] or 50; self.voiced()
         elif k in ("softer", "louder"): self.app.loud = [max(0, min(100, self.app.loud[0] + (5 if k == "louder" else -5))), False]; self.voiced()
     def run(self, on):
-        self.playing = on; self.b["play"].queue_draw(); on and self.low or self.p.set_state(self.G.State.PLAYING if on else self.G.State.PAUSED)
+        self.playing = on; self.b["play"].queue_draw(); on and self.low or self.calmly(self.p.set_state, self.G.State.PLAYING if on else self.G.State.PAUSED)
     def now(self):
         """Where the film is, or where it is going: a held button counts on from there."""
         if self.goal is not None: return self.goal
@@ -4638,7 +4646,7 @@ class Film:
     def jump(self):
         """One jump at a time: the film goes to the newest place asked for as soon as the last jump is done."""
         if self.goal is None or self.waiting: return
-        self.waiting = True; self.sought = time.monotonic(); self.last = self.goal; G = self.G; self.p.seek_simple(G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, int(self.goal * 1e9)) or self.landed()
+        self.waiting = True; self.sought = time.monotonic(); self.last = self.goal; G = self.G; self.calmly(self.p.seek_simple, G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, int(self.goal * 1e9)) or self.landed()
     def landed(self):
         self.waiting = False
         if self.goal is not None and self.goal != self.last: self.jump()
@@ -4689,19 +4697,19 @@ class Film:
     def told(self, _b, m):
         T = self.G.MessageType
         if self.app.film is not self: return
-        if m.type == T.EOS: self.over = True; self.playing = False; self.goal = None; self.waiting = False; self.p.set_state(self.G.State.PAUSED); self.long and self.show(self.long); self.b["play"].queue_draw(); self.wake(); self.app.panel.aim(self.b["play"])
+        if m.type == T.EOS: self.over = True; self.playing = False; self.goal = None; self.waiting = False; self.calmly(self.p.set_state, self.G.State.PAUSED); self.long and self.show(self.long); self.b["play"].queue_draw(); self.wake(); self.app.panel.aim(self.b["play"])
         elif m.type == T.ERROR:
             print("trailer:", m.parse_error()[0].message, file=sys.stderr)
             if SYS == "win" and self.own and not self.begun: direct.bad.add(self.own.get_factory().get_name()); a = self.app; a.panel.close(); GLib.idle_add(lambda: a.trailer(self.g) and False); return      # its graphics driver can't do that: once more with the next output, the last one is GTK's
-            self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.app.panel.tell("The trailer can't be played now. Try again later.")
+            self.broken = True; self.fill(False); self.calmly(self.p.set_state, self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.app.panel.tell("The trailer can't be played now. Try again later.")
         elif m.type == T.BUFFERING:
             low = m.parse_buffering() < 100                                  # hundreds of these come at once: only a change counts
-            if low != self.low: self.low = low; self.playing and self.p.set_state(self.G.State.PAUSED if low else self.G.State.PLAYING)
+            if low != self.low: self.low = low; self.playing and self.calmly(self.p.set_state, self.G.State.PAUSED if low else self.G.State.PLAYING)
         elif m.type == T.ASYNC_DONE:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.calmly(self.p.set_state, self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
@@ -4900,7 +4908,7 @@ class Saver(Gtk.EventBox):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL(); self.gl.BACK = 0., 0., 0.; self.over = self.gl.build(GL.BACKV, self.PAST)
-        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False)
+        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False, priority=GLib.PRIORITY_DEFAULT)      # not after all drawing: without OpenGL that may never have a pause
     def tidy(self, a):
         a.make_current()
         if self.part: self.part[1].close(); self.part = None
@@ -5141,7 +5149,7 @@ class Night:
 
 class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}

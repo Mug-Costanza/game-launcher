@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds the Windows zip and installer on Linux, with wine for the Windows tools.
-    build.py VERSION WORK OUT       WORK keeps the downloads and wine's own folder (WORK/wine)
+    build.py VERSION WORK OUT [3d]  WORK keeps the downloads and wine's own folder (WORK/wine); 3d: also the test build with OpenGL
 Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow."""
 import glob, os, re, shutil, struct, subprocess, sys
 version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, **k)
@@ -63,5 +63,11 @@ for name, prog in (("All Games", "game-launcher"), ("Game Artwork", "game-artwor
 os.makedirs(out, exist_ok=True); z = f"{out}/All-Games-{version}-windows.zip"; os.path.exists(z) and os.remove(z)
 zipped = subprocess.Popen(["zip", "-qrX9", z, "All Games"], cwd=work + "/package")
 win = lambda p: "Z:" + p.replace("/", "\\"); wine(tools + "/bin/makensis.exe", "/V2", "/DVERSION=" + version, "/DFILES=" + win(top), "/DOUTPUT=" + win(f"{out}/All-Games-windows-setup.exe"), win(here + "/installer.nsi"))
-assert zipped.wait() == 0; subprocess.run([next(f for f in (shutil.which("wineserver"), "/usr/lib/x86_64-linux-gnu/wine/wineserver") if f), "-k"], env=env)      # only the one in WORK
+assert zipped.wait() == 0
+if sys.argv[4:] == ["3d"]:                                                   # the same files in a folder of their own, so that only the program, the read-me and the log are on top
+    name = "All Games 3D test"; t = work + "/package3d/" + name; shutil.rmtree(work + "/package3d", ignore_errors=True); os.makedirs(t + "/Files"); [shutil.copytree(f"{top}/{d}", f"{t}/Files/{d}", copy_function=os.link) for d in ("app", "runtime")]
+    shutil.copy(here + "/test-3d.py", t + "/Files/app/bin/test-3d"); open(t + "/Read me first.txt", "wb").write(open(here + "/README-3d.txt", "rb").read().replace(b"\n", b"\r\n")); shutil.copy(app + "/icons/game-launcher.ico", work + "/exe/icon.ico"); rc = open(work + "/exe/icon.rc").read().replace('"Game Artwork"', f'"{name}"'); open(work + "/exe/icon.rc", "w").write(rc)
+    wine(tools + "/bin/windres.exe", "icon.rc", "icon.o", cwd=work + "/exe"); wine(tools + "/bin/gcc.exe", "-Os", "-s", "-Wall", "-municode", "-mwindows", '-DPROGRAM=L"test-3d"', '-DFILES=L"\\\\Files"', f'-DTITLE=L"{name}"', "start.c", "icon.o", "-o", "start.exe", cwd=work + "/exe"); shutil.copy(work + "/exe/start.exe", f"{t}/{name}.exe")
+    z = f"{out}/All-Games-{version}-windows-3D-test.zip"; os.path.exists(z) and os.remove(z); run("zip", "-qrX9", z, name, cwd=work + "/package3d")
+subprocess.run([next(f for f in (shutil.which("wineserver"), "/usr/lib/x86_64-linux-gnu/wine/wineserver") if f), "-k"], env=env)      # only the one in WORK
 run("sh", "-c", "du -sh \"$1\"; ls -l \"$2\"", "sh", top, out)
