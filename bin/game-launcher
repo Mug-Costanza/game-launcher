@@ -1718,6 +1718,7 @@ class Under:
         return False
 
 class Covers(Gtk.Box):
+    quiet = False                                                            # the page for no games at all says it already
     """The views with moving covers. Drawn with OpenGL, or simpler with cairo where that isn't possible; nothing runs while everything stands still.
     One-line views (flow, carousel, wheel, stack) are drawn from "pos", which follows "aim". The others (wall, shelf, channels) stand still and are seen from "cam", while the chosen cover rises ("pop"); so are the endless ones (infinite, stadium; see below)."""
     LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); ENDLESS = ("infinite", "stadium"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
@@ -1770,7 +1771,7 @@ class Covers(Gtk.Box):
         g = self.here(); n, t = len(self.games), self.target()
         named = bool(g) and not self.spin and show_logo(self.mark, g["group"], 28 if self.side else 18); self.mark.set_visible(named)      # the system: its logo, or its name in the text
         if self.spin: self.title.set_text("\u2026"); self.under.set_text("Picking a game")
-        else: self.title.set_text(g["name"] if g else "Nothing here"); s = ("" if named else g["group"] + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
+        else: self.title.set_text(g["name"] if g else "" if self.quiet else "Nothing here"); s = ("" if named else g["group"] + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "" if self.quiet else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
         on = bool(g and self.is_fav(g)); self.star.set_visible(bool(g) and not self.spin); self.star.set_label("\u2605" if on else "\u2606")
         c = self.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
         self.arrows[0].set_visible(self.mode == "channels" and t >= 12); self.arrows[1].set_visible(self.mode == "channels" and t // 12 < (n - 1) // 12)
@@ -4918,7 +4919,7 @@ class Welcome:
     def big_sheet(self, title, text, small, *choices, **more):
         """A sheet in large letters; the first of its choices is the large button."""
         row = [self.update_choice(*c) for c in choices]; row[0].get_style_context().add_class("go"); p = self.panel; p.open(title, [row], text, wide=min(620, self.win.get_allocated_width() - 40), **more)
-        p.note.get_style_context().add_class("hello"); p.note.set_margin_bottom(10); box = p.card.get_child()
+        p.note.get_style_context().remove_class("note"); p.note.get_style_context().add_class("hello"); p.note.set_margin_bottom(10); box = p.card.get_child()
         if small: l = Gtk.Label(label=small, xalign=0, wrap=True, max_width_chars=64, margin_bottom=14); [l.get_style_context().add_class(c) for c in ("hello", "small")]; box.add(l); box.reorder_child(l, 2); l.show()
     # --- the first start
     def greet(self):
@@ -5678,8 +5679,9 @@ class Launcher(Gtk.Application, Welcome, Night, Details, Achievements, Gear, Sav
         for k, b in self.picks.items(): c = b.get_style_context(); c.add_class("on") if k in (self.view, self.theme) else c.remove_class("on")
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
-        self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel"} else 20); self.view in MOVING and self.glass(); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
+        self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel"} and not self.lost() else 20); self.view in MOVING and self.glass(); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
         last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else None
+        self.shelf.quiet = self.lost()
         if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games(flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
         if self.view == "list": self.show_list(flat_hits)
         elif self.lines: [r.destroy() for r in self.lines.values()]; self.lines = {}
