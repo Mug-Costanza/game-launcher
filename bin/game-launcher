@@ -1479,7 +1479,7 @@ class Covers(Gtk.Box):
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
         self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17
-        self.glassy = lambda: None; self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
+        self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
         for text, way, side in (("\u2039", -1, Gtk.Align.START), ("\u203a", 1, Gtk.Align.END)): b = Gtk.Button(label=text, can_focus=False, halign=side, valign=Gtk.Align.CENTER, no_show_all=True); b.get_style_context().add_class("arrow"); b.connect("clicked", lambda _b, way=way: self.nav("right" if way > 0 else "left", 4)); self.arrows.append(b); self.over.add_overlay(b)
@@ -1490,7 +1490,7 @@ class Covers(Gtk.Box):
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0)
         self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
     def use_gl(self):
-        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.connect("realize", lambda *_: self.glassy()); self.holder.add(a); a.show()
+        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def beside_at(self, over, w, at):
         if w is not self.beside: return False
@@ -4554,10 +4554,13 @@ class Night:
         try: s = json.load(open(STATE)); r, k = s.get("saver"), s.get("scene")
         except (OSError, ValueError, AttributeError): r = k = None
         self.rest = r if type(r) is int and r in dict(RESTS) else 5; self.scene = k if isinstance(k, str) and k in dict(SCENES) else "wall"
-    # A window in which OpenGL was used once is painted through it by GTK for good, and that takes ten times as long for Grid and List (35 ms instead of 3 at 2560x1440). So what is in the window gets an X window of its own for OpenGL, and a new one afterwards.
-    def glass(self): q = self.root.get_window(); q and (q.ensure_native(), setattr(self.root, "glass", True))
-    def unglass(self):
-        if self.root.glass and self.view not in MOVING and not self.saver.on: self.root.glass = False; self.root.get_mapped() and (self.root.unrealize(), self.root.map())
+    # A window in which OpenGL was used once is painted through it by GTK for good, and that takes ten times as long for Grid and List (35 ms instead of 3 at 2560x1440). So what is in the window gets an X window of its own for those, which OpenGL never sees.
+    # Not the other way round: in a window within the window GTK can't tell what changed with OpenGL, and would paint all of it for each picture.
+    def apart(self, on):
+        if on == self.root.get_window().has_native() if self.root.get_realized() else True: return
+        self.root.unrealize(); self.root.realize(); on and self.root.get_window().ensure_native(); self.root.map()
+    def glass(self): self.root.glass = True; self.apart(False)
+    def unglass(self): self.root.glass and self.view not in MOVING and not self.saver.on and self.apart(True)
     def around(self, v, low): over = super().around(v, low); self.saver = Saver(self, v); over.add_overlay(self.saver); return over
     def extras(self, menu):
         super().extras(menu); b = self.make; menu.remove(b); row = Gtk.Box(spacing=2, homogeneous=True); menu.attach(row, 0, 5, 3, 1); row.add(b); b.set_hexpand(True); b = self.dozer = Gtk.Button(label="Screensaver\u2026", hexpand=True, tooltip_text="Your games drift by after a while without input"); b.connect("clicked", lambda *_: (self.menu.popdown(), self.saver_panel())); row.add(b)
@@ -4628,7 +4631,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); mast.pack_start(self.tabs, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
         Cover.art = Covers.art = lambda _w, g: self.game_menu(g, True); self.scroll.connect("scroll-event", self.zoom)
-        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.shelf.glassy = self.glass; self.stack.add_named(self.shelf, "shelf"); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
+        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
@@ -5165,7 +5168,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         for k, b in self.picks.items(): c = b.get_style_context(); c.add_class("on") if k in (self.view, self.theme) else c.remove_class("on")
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
-        self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel"} else 20); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
+        self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel"} else 20); self.view in MOVING and self.glass(); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
         last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else None
         if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games(flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
         if self.view == "list": self.show_list(flat_hits)
