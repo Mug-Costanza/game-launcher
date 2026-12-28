@@ -3093,7 +3093,8 @@ class Keys:
             if a in USUAL and (good or l == []): self.binds[a] = good
         self.bind()
     def of(self, a): return shown(self.keys[a][0]) if self.keys[a] else ""
-    def paren(self, a): k = self.of(a); return f" ({k})" if k else ""
+    def plain_key(self, a): k = self.of(a); return "Shift+" + k if len(k) == 1 and k.isalpha() and k.isupper() else k      # M is not m: here it is said so that nobody has to know
+    def paren(self, a): k = self.plain_key(a); return f" ({k})" if k else ""
     def tip(self, w, text): self.tips.append((w.set_tooltip_text, text)); w.set_tooltip_text(text())
     def at_rest(self): k = self.of("help"); return f"{k} for keys" if k else "Shortcuts are in the settings"
     def rekey(self):
@@ -5378,7 +5379,7 @@ class Sounds:
     def heard(self, k): return self.noises[k]["on"] and not self.hushed
     def mute(self):
         if not self.wanted_any(): self.say("Sounds are off. You can turn them on in the settings" + self.paren("settings") + ", under Sound", 5); return
-        self.hushed = not self.hushed; self.save(); self.tune(); self.mute_lit(); self.lit(); k = self.of("mute")
+        self.hushed = not self.hushed; self.save(); self.tune(); self.mute_lit(); self.lit(); k = self.plain_key("mute")
         if self.hushed: self.say("Sounds muted. " + (f"{k} turns them on again" if k else "The speaker at the top turns them on again"), 4)
         else: self.say("Sounds on", 1.5); self.rung.pop("open", None); self.chime("open")
     def mute_button(self):
