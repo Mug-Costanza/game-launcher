@@ -2177,6 +2177,24 @@ def with_gl():
     if with_gl.on is None: with_gl.on = (saved() or {}).get("gl") is not False      # the switch "3D acceleration" in the settings
     return bool(SYS in ("linux", "win") and with_gl.on or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
 with_gl.on = None
+RATES = ((0, "As the screen"), (60, "60"), (30, "30"))                           # pictures a second, on Windows
+def keep_pace(clock, hz):
+    """Windows: GTK's clock asks for 60 pictures a second whatever the screen shows, as nothing there tells it when a picture was shown. So it is told: this one now, on a screen with hz a second, and it asks for the next one that much later.
+    That is written into the frame's record itself, which GTK has no function for. Where the record isn't laid out as in GTK 3.24, or doesn't take it, this never tries again and the 60 stay."""
+    k = keep_pace
+    if k.off: return
+    try:
+        if not k.gdk: k.gdk = ctypes.CDLL("libgdk-3-0.dll"); k.gdk.gdk_frame_clock_get_current_timings.restype = ctypes.c_void_p; k.gdk.gdk_frame_clock_get_current_timings.argtypes = [ctypes.c_void_p]
+        p = k.gdk.gdk_frame_clock_get_current_timings(hash(clock)); t = clock.get_current_timings()
+        if not p or not t: return
+        q = (ctypes.c_int64 * 8).from_address(p)                              # 1: the frame's number, 3: its time, 6: when it was shown, 7: how long the screen takes for one
+        if q[1] != clock.get_frame_counter() or q[3] != t.get_frame_time() or q[6] or q[7]: k.off = True
+        else:
+            q[6], q[7] = t.get_frame_time(), round(1e6 / hz)
+            if t.get_presentation_time() != q[6] or t.get_refresh_interval() != q[7]: q[6] = q[7] = 0; k.off = True
+    except (OSError, AttributeError, TypeError, ValueError) as e: k.off = True; print("frame rate:", repr(e), file=sys.stderr)
+    if k.off: print("frame rate: GTK's clock keeps its 60 a second", file=sys.stderr)
+keep_pace.off = False; keep_pace.gdk = None
 GRID_GL = SYS == "win"                                                          # there GTK draws without the graphics card, and Grid in full screen got to 30 to 45 pictures a second: with 3D acceleration on, Covers draws it too
 def grid_moves(): (MOVING.add if GRID_GL and with_gl() else MOVING.discard)("grid")
 class GL:
@@ -3822,7 +3840,7 @@ class Extras:
             c.set_source_rgba(*ink, .95 if on() else .28); c.fill(); c.arc(38 - h / 2 if on() else h / 2, h / 2, 7, 0, 6.2832); c.set_source_rgb(*(LOOK.get("hole", (.09, .094, .106)) if on() else ink)); c.fill()
         a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(40, 24); a.connect("draw", draw); return a
     def extras(self, menu):
-        self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.flips = {}, {}, {}, {}, {}, {}, []      # the buttons of the settings that are on the screen now
+        self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.flips = {}, {}, {}, {}, {}, {}, {}, []      # the buttons of the settings that are on the screen now
         def dots(w, c):                                                      # some consoles' colors, so that it is seen what this does
             for n, k in enumerate(("Steam", "GameCube", "PlayStation 2", "Xbox", "Wii")): q = console_look(k)[1].split(); c.arc(9 + n * 15, w.get_allocated_height() / 2, 8, 0, 6.2832); c.set_source_rgb(*rgb(q[2])); c.fill_preserve(); c.set_source_rgba(.6, .6, .6, .9); c.set_line_width(1); c.stroke()
         def line(y, name, tip, do, on, *art):
@@ -3869,7 +3887,8 @@ class Extras:
             *([("Steam friends button", "At the top. It opens your friends list in Steam", flip("Steam friends button", lambda: self.friends, self.switch_friends))] if has_steam() else []),
             *([("Show on Discord what you play", "Your friends there see the game and for how long", flip("Show on Discord what you play", lambda: self.discord, self.switch_discord))] if DISCORD else [])]
         keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
-            *([("3D acceleration", "The graphics card draws the moving views and the screensaver. Turn it off if they look wrong", flip("3D acceleration", lambda: with_gl.on is not False, self.switch_gl))] if SYS in ("linux", "win") else [])]
+            *([("3D acceleration", "The graphics card draws the moving views and the screensaver. Turn it off if they look wrong", flip("3D acceleration", lambda: with_gl.on is not False, self.switch_gl))] if SYS in ("linux", "win") else []),
+            *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else [])]
         kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *kept]      # a newer version is a new download there
@@ -3898,10 +3917,10 @@ class Extras:
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
         p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
         box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(604 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
-    def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.flips)]
+    def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.flips)]
     def lit(self):
         """Mark what is chosen."""
-        for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text), (self.waits, self.linger)):
+        for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text), (self.waits, self.linger), (self.paces, self.fps)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
         self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
@@ -7089,7 +7108,7 @@ class Welcome:
     """Part of the launcher: the first start, what to do when there are no games, and getting an emulator that is missing."""
     def recall(self):
         """first: nobody has said yet what may come from the internet, so nothing does. hello: the welcome is still to come."""
-        super().recall(); s = saved() or {}; self.first = not os.path.exists(STATE) and not self.back or s.get("new") is True; self.hello = self.first; self.fetch = s.get("fetch") is not False; self.friends = s.get("friends") is not False; self.discord = s.get("discord") is True; self.getting = None; self.looked = self.choosing = False; badge.wait = math.inf if self.first else 0.
+        super().recall(); s = saved() or {}; self.first = not os.path.exists(STATE) and not self.back or s.get("new") is True; self.hello = self.first; self.fetch = s.get("fetch") is not False; self.friends = s.get("friends") is not False; self.discord = s.get("discord") is True; self.fps = s.get("fps") if s.get("fps") in dict(RATES) and type(s.get("fps")) is int else 0; self.getting = None; self.looked = self.choosing = False; badge.wait = math.inf if self.first else 0.
     def system_folder(self): os.makedirs(RETRO_SYSTEM, exist_ok=True); show(RETRO_SYSTEM); self.say("Opening the folder\u2026", 3)
     def visit(self, url): show(url); self.say("Opening the web browser\u2026", 3)
     def big_sheet(self, title, text, small, *choices, above=(), **more):
@@ -7213,6 +7232,13 @@ class Welcome:
         if on != isinstance(s.area, Gtk.GLArea): s.holder.remove(s.area); on and self.view in MOVING and self.glass(); s.use_gl() if on else s.use_cairo()
         self.regrid()
         self.say("The graphics card draws the moving views" if with_gl.on else "The moving views are drawn the simple way", 3)
+    def set_fps(self, v): self.fps = v; self.save(); self.lit(); self.say(f"{v} pictures a second at most" if v else "As many pictures a second as the screen shows", 3)
+    def paced(self, clock):
+        """Before each picture, on Windows: the pace that is set, or the screen's own. 60 is what GTK does by itself."""
+        now = time.monotonic()
+        if now - self.screen_hz[1] > 1: w = self.win and self.win.get_window(); m = w and w.get_display().get_monitor_at_window(w); self.screen_hz = (m.get_refresh_rate() / 1000 if m else 0, now)
+        hz = self.fps or self.screen_hz[0]
+        if hz and abs(hz - 60) > 1: keep_pace(clock, hz)
     def regrid(self):
         """Grid is drawn by the graphics card, or by GTK: as 3D acceleration says, and by GTK if the card can't."""
         was = "grid" in MOVING; grid_moves()
@@ -7346,9 +7372,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "fetch": self.fetch, "gl": with_gl.on is not False, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
