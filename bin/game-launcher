@@ -2303,7 +2303,7 @@ class Saver(Gtk.EventBox):
         if not self.on: return
         self.on = False; self.leaving = True; self.eat = True; self.stir(); self.hid and self.app.mouse.show(); self.set_above_child(False); self.app.win.queue_draw()
         def calm(): self.eat = False; p = self.app.pad; p.timer and GLib.source_remove(p.timer); p.pulled and GLib.source_remove(p.pulled); p.timer = p.pulled = 0; return False      # a direction that is still held doesn't go on
-        GLib.idle_add(calm, priority=GLib.PRIORITY_DEFAULT)
+        GLib.timeout_add(250, calm)                                            # and the same button can come twice, from a Deck and from Steam
     def drop(self):
         """At once, and give everything back."""
         was, self.on, self.leaving, self.dark = self.on, False, False, False; self.run += 1; self.fade = 0.; self.hide(); self.set_above_child(True)
