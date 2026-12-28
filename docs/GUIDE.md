@@ -104,11 +104,17 @@ All Games is silent at first. In Settings, under **Sound**, you can turn on soft
 
 List shows when a game came out, its genres, who made it and a short description. `I`, or About this game in its own menu, shows the whole text in any view.
 
-Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org) or [Wikipedia](https://en.wikipedia.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Look up details online** in Settings turns the asking off.
+Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org), [Wikipedia](https://en.wikipedia.org) or the [Internet Archive](https://archive.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Look up details online** in Settings turns the asking off.
 
 ### Trailers
 
-Steam games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button.
+Games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button. Below the player it says where the trailer comes from:
+
+1. **This computer**, for console games: the videos that ES-DE, EmuDeck, RetroPie or Skyscraper downloaded for your ROMs. These play without the internet.
+2. **Steam's store**, for Steam games and for other games that Steam sells too.
+3. **The Internet Archive**, [archive.org](https://archive.org), for all other games: old trailers and TV commercials.
+
+The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 
 Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**. When you rest on a game in List or Spotlight for a moment, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
@@ -124,7 +130,7 @@ Trailers can also play in the background: switch on **Trailers** in the view men
 | From the start | `0` | The button on the screen |
 | Close | `Esc` | B |
 
-Hold the mouse over the seek bar for a small picture of that moment. The mouse can also drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS and H.264 parts; without them there is no button. The `.deb` brings them along.
+Hold the mouse over the seek bar for a small picture of that moment. The mouse can also drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS, MP4 and H.264 parts; without them there is no button. The `.deb` brings them along.
 
 ### Achievements
 
@@ -262,4 +268,4 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 
 ## Where the details come from
 
-Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. None of it comes with the program.
+Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. So do the trailers and commercials that people have put in the Internet Archive: they play straight from archive.org, and nothing is saved. None of it comes with the program.
