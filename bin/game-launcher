@@ -3125,7 +3125,7 @@ class Extras:
             ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], away("Change\u2026", self.roms_panel)),
             ("Save syncing", "Emulator saves on your other computers", away("Set up\u2026", self.saves_panel)),
             ("Achievements", "RetroAchievements, for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)),
-            ("Look up details online", "Descriptions, genres and years, once per game", flip("Look up details online", lambda: self.online, self.switch_details))]
+            ("Look up details online", "Descriptions, genres, years and trailers, once per game", flip("Look up details online", lambda: self.online, self.switch_details))]
         return [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             ("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
             ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
@@ -4375,7 +4375,7 @@ class Saving:
 
 # --- what is known about a game: a few lines about it, its genres, who made it, when, and for how many. Steam's and Heroic's own files on the disk say most of it for their games;
 #     the rest is asked once per game: Steam's store by the game's number, Wikidata and Wikipedia by its title. What comes from there is only ever shown as plain text.
-ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?"}; PACE = 2.; LARGEST = 12 << 20
+ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?", "archive": "https://archive.org/"}; PACE = 2.; LARGEST = 12 << 20
 TAGS = {int(n): genre for genre, l in {                                      # Steam's own numbers for its tags, as far as they say what kind of game it is
     "Action": "19 4106", "Adventure": "21 4106 1698", "RPG": "122 4231 4474 4434 17305 21725 10695 1754", "Strategy": "9 1676 1741 4364 1670 14139 3813 1723 1645 1718", "Simulation": "599 4328 10235 87918 16598 15045 220585", "Sports": "701 1254546 1254552 5727 1746 7038 5914 324176", "Racing": "699 4102",
     "Shooter": "1774 1663 3814 4637 4758 5547 353880 1023537 620519 1199779 4255 56690", "Platformer": "1625 5379 5395 3877", "Puzzle": "1664 5537 1730 1665", "Fighting": "1743 4736 6506 4158 1646", "Horror": "1667 3978", "Casual": "597", "Party": "7178 7108", "Music": "1621 1752", "Roguelike": "1716 3959 42804 1091588 454187 723991",
@@ -4449,15 +4449,17 @@ class Later(Exception):
     """The other side wants to be left alone for a while."""
 def company(t): return re.sub(r",? (Inc|Ltd|LLC|Corp|Co)\b\.?,?$", "", words(t))
 def ask(who, **q):
-    """One question to one of the three, slowly one after the other. Nothing goes along but the question itself."""
+    """One question to one of the four, slowly one after the other. Nothing goes along but the question itself."""
     import urllib.request, urllib.error, zlib
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a): raise Later("sent elsewhere")
-    if who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
+    at = ASK[who]
+    if who == "archive": at += "metadata/" + urllib.parse.quote(q.pop("item")) if "item" in q else "advancedsearch.php?"
+    elif who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
     if not ask.go(): raise Later("switched off")
     time.sleep(max(0, ask.next - time.monotonic())); ask.next = time.monotonic() + PACE
     try:
-        with urllib.request.build_opener(Stay).open(urllib.request.Request(ASK[who] + urllib.parse.urlencode(q), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
+        with urllib.request.build_opener(Stay).open(urllib.request.Request(at + urllib.parse.urlencode(q, doseq=True), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
     except urllib.error.HTTPError as e: raise Later(f"{who}: {e.code}") from e
     if packed: z = zlib.decompressobj(31); b = z.decompress(b, LARGEST + 1)
     if len(b) > LARGEST: raise Later(who + ": too much")
@@ -4483,7 +4485,7 @@ def items(ids):
             def got(p): l = [c for c in e["claims"].get(p, []) if c.get("rank") != "deprecated"]; best = [c for c in l if c.get("rank") == "preferred"] or l; return [v for v in ((c["mainsnak"].get("datavalue") or {}).get("value") for c in best) if v]
             num = lambda p: [int(float(v["amount"])) for v in got(p) if isinstance(v, dict) and re.fullmatch(r"\+\d{1,3}(\.0*)?", str(v.get("amount")))]; ids_ = lambda p: [v["id"] for v in got(p) if isinstance(v, dict) and "id" in v]
             years = [int(v["time"][1:5]) for v in got("P577") if isinstance(v, dict) and v.get("precision", 0) >= 9 and re.match(r"\+(19|20)\d\d-", str(v.get("time")))]
-            out[i] = {"names": {same(x["value"]) for x in [*(e.get("labels") or {}).values(), *sum((e.get("aliases") or {}).values(), [])]}, "article": ((e.get("sitelinks") or {}).get("enwiki") or {}).get("title", ""), "kinds": set(ids_("P31")), "on": set(ids_("P400")), "genre": ids_("P136")[:6], "made": ids_("P178")[:2], "published": ids_("P123")[:1], "mode": ids_("P404"),
+            said = [x["value"] for x in [*(e.get("labels") or {}).values(), *sum((e.get("aliases") or {}).values(), [])]]; out[i] = {"names": {same(t) for t in said}, "called": said, "article": ((e.get("sitelinks") or {}).get("enwiki") or {}).get("title", ""), "kinds": set(ids_("P31")), "on": set(ids_("P400")), "genre": ids_("P136")[:6], "made": ids_("P178")[:2], "published": ids_("P123")[:1], "mode": ids_("P404"),
                       "year": min(years, default=0), "least": min(num("P1872"), default=1), "most": next((n for n in [max(num("P1873"), default=0)] if n <= 8), 0), "steam": {str(v) for v in got("P1733")}}
             out[i]["names"].add(same(re.sub(r" \([^)]*\)$", "", out[i]["article"])))
     return out
@@ -4504,17 +4506,22 @@ def articles(titles):
     for n in range(0, len(titles), 20):
         for p in (ask("wiki", prop="extracts", exintro=1, explaintext=1, exlimit=20, titles="|".join(titles[n:n + 20])).get("query") or {}).get("pages") or []: out[p.get("title")] = words(p.get("extract"), 700)
     return out
+def ask_store(n): return ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True}}))
+def store_film(x):
+    """Where the first trailer of something in Steam's store is, below TRAILERS."""
+    for v in (x.get("trailers") or {}).get("highlights") or []:
+        p = {a.get("encoding"): a.get("cdn_path") for a in v.get("adaptive_trailers") or []}.get("hls_h264")
+        if isinstance(p, str) and re.fullmatch(r"[\w./-]{1,300}\.m3u8", p) and ".." not in p: return p
+    return ""
 def look_up_steam(games):
     """{id: facts} for some of Steam's games: the store has the text and the trailer, Wikidata when it first came out."""
     n = [int(g["id"][6:]) for g in games]; out = {f"steam:{i}": {} for i in n}; by = {str(i): g for i, g in zip(n, games)}
-    d = ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True}}))
+    d = ask_store(n)
     for x in (d.get("response") or {}).get("store_items") or []:
         o = out.get(f"steam:{x.get('appid')}")
         if o is None: continue
         t = words((x.get("basic_info") or {}).get("short_description"), 700); t and o.update(text=t, source="Steam")
-        for v in (x.get("trailers") or {}).get("highlights") or []:
-            p = {a.get("encoding"): a.get("cdn_path") for a in v.get("adaptive_trailers") or []}.get("hls_h264")
-            if isinstance(p, str) and re.fullmatch(r"[\w./-]{1,300}\.m3u8", p) and ".." not in p: o["trailer"] = p; break
+        t = store_film(x); t and o.update(trailer=t)
     ids = []
     for k in range(0, len(n), 18): ids += [s["title"] for s in (ask("data", list="search", srlimit=50, srprop="", srsearch="haswbstatement:" + "|".join(f"P1733={i}" for i in n[k:k + 18])).get("query") or {}).get("search") or [] if re.fullmatch(r"Q\d+", s.get("title", ""))]
     found = {}
@@ -4554,7 +4561,110 @@ def look_up(games):
         t = text.get(x["article"])
         if t: out[i].update(text=t, source="Wikipedia", page=x["article"]); kind = re.search(r"\bis an? ([^.]{0,90}?)\bgame", t); out[i]["genres"] = genres([kind[1] if kind else ""] + out[i].get("genres", []))      # its first sentence says it best
     return out
-TRAILERS = "https://video.akamai.steamstatic.com/store_trailers/"
+# --- trailers from the Internet Archive. Anyone can put a film there under any title, so nearly everything about it has to be right: no trailer is better than one of another game.
+MARKED = {k: re.compile(r"(?<!\S)(?:%s)(?!\S)" % v) for k, v in dict(                # how a title names a console, the longer names first: "Wii U" is not a Wii. The ones without a number are not in PLAYED_ON
+    wiiu="wii ?u", wii="wii", switch="(?:nintendo )?switch(?: 2)?", n3ds="(?:new )?3 ?ds(?: xl)?", nds="(?:nintendo )?n?ds", n64="(?:nintendo |ultra |n )64|n64", gc="game ?cube|gcn?|ngc", gba="game ?boy advance|gba", gbc="game ?boy color|gbc", gb="game ?boy", snes="snes|super (?:nintendo|nes|famicom)", nes="nes|nintendo entertainment system|famicom", vb="virtual boy",
+    psp="psp|playstation portable", vita="(?:ps|playstation) ?vita", ps2="(?:ps|playstation) ?2", ps3="(?:ps|playstation) ?3|psn", ps4="(?:ps|playstation) ?4", ps5="(?:ps|playstation) ?5", ps1="ps ?1|ps ?x|ps ?one|playstation(?: 1)?", xbox360="(?:xbox ?|x)360", xboxone="xbox one|xbox series(?: x| s)*", xbox="(?:original )?xbox", dreamcast="dreamcast", saturn="saturn", segacd="(?:sega|mega) cd", sega32x="32x", genesis="genesis|mega ?drive",
+    sms="master system", gg="game gear", pcecd="turbografx cd", pce="turbografx(?: 16)?|pc engine", neogeo="neo ?geo", jaguar="jaguar", lynx="lynx", atari2600="atari 2600", arcade="arcade", pc="pc|windows|steam", other="stadia|zeebo|wii ?ware|mobile|ios|android|mac|3do|amiga|vr").items()}
+NEUTRAL = set("trailer teaser promo promotional commercial ad advert tv television spot game video videogame gameplay official launch debut announcement announce reveal first look introduction overview the a an of for from on in at and to by us usa uk eu eur europe european pal na north america american english japanese japan jp jpn korean french france german germany spanish italian swedish dutch hq hd best quality full screen widescreen 1080p 720p 480p 360p 720 1080 4k 1440p upscaled dvd vhs rip computer e3 ecs tgs gamescom nintendo sega sony microsoft preview disc disk network mov mp4 mkv avi mpg mpeg h264 theater theatrical minute minutes second seconds".split())
+ABROAD = set("japanese japan jp jpn korean french france german germany spanish italian swedish dutch".split()); UNLIKE = re.compile(r"\bfan[ -]?(?:made|trailer|film|game|project|edit)|parod|\bmods?\b|\bmodded|\b(?:rom ?)?hack(?!\w* ?(?:and|n|&) ?.?slash)|remaster|\bremake|\bfake|recreat|machinima|\bgmod\b|\bsfm\b|unofficial|homebrew|\bbeta\b|cancell?ed", re.I)
+A_FILM = re.compile(r"\b(?:movies?|films?|cinemas?|in theaters|motion picture|box office|starring|directed by)\b", re.I); OF_GAMES = re.compile(r"\bgam(?:e|es|ing|eplay)\b|video ?games?|nintendo|\bsega\b|playstation|xbox|game ?cube|dreamcast|\be3\b|g4tv|\bwii\b", re.I)
+def spelled(t):
+    """A title as a list of words, for comparing: without capitals, accents and signs."""
+    import unicodedata; t = "".join(c for c in unicodedata.normalize("NFKD", t.casefold().replace("&", " and ")) if not unicodedata.combining(c)); return re.findall(r"\w+", re.sub("['\u2019\u2018`]", "", t).replace("_", " "))
+def g4_year(n): return next((y for least, y in ((56900, 2012), (51000, 2011), (43300, 2010), (36000, 2009), (20000, 2008)) if n >= least), 0)      # that station's many clips have no date, but they are numbered in order
+def film_fit(d, names, system, on, born, who=""):
+    """How well something in the archive fits as the trailer of a game: a number, or None if it is or may be of anything else. d: what the archive says about it. names: the game's.
+    system: the console it is here for. on: all that it came out for. born: its first year, or 0. who: who made it."""
+    plain = lambda v: " ".join(map(str, v)) if isinstance(v, list) else str(v or ""); title = plain(d.get("title")); text = plain(d.get("description"))[:3000]; own = re.match(r"g4tv\.com-video(\d+)", title); year = g4_year(int(own[1])) if own else 0
+    if UNLIKE.search(title + "\n" + text) or born and year and abs(year - born) > 2: return None
+    title = re.sub(r"\[[\w-]{11}\]|^(?:g4tv\.com-video\d+(?:-flvhd)?|youtube(?: video)?(?:: ?[\w-]{11} (?=- ))?|vimeo: \d+)\s*[-:]*", " ", title, flags=re.I); w = spelled(title); proof = False
+    if not {"trailer", "teaser", "promo", "commercial", "ad", "advert"} & set(w): return None
+    for name in sorted({tuple(spelled(n)) for n in names}, key=len, reverse=True):
+        name = name[1:] if name[:1] == ("the",) and len(name) > 1 else name; at = next((i for i in range(len(w) - len(name) + 1) if tuple(w[i:i + len(name)]) == name), None) if name else None
+        if at is None: continue
+        before, after = w[:at], w[at + len(name):]
+        if after[:1] == ["64"] and system == "n64": after[0] = "n64"          # Paper Mario 64
+        if after[:1] == ["1"]: del after[0]
+        if after and (after[0] in ("hd", "4k") or re.fullmatch(r"\d{1,3}", after[0])): continue      # another edition, or a sequel
+        rest = " ".join(before) + " | " + " ".join(after); rest = re.sub(r"nintendo switch online(?: expansion pack)?", " ", rest) if system != "switch" else rest; seen = set()      # what is played there is the old game itself
+        for k, r in MARKED.items():
+            new = r.sub(" ", rest); new != rest and seen.add(k); rest = new
+        left = [x for x in rest.split() if x != "|" and x not in NEUTRAL and x not in who]; years = [int(x) for x in left if re.fullmatch(r"(?:19|20)\d\d", x)]
+        if any(not re.fullmatch(r"\d{1,2}(?:s|min|sec|st|nd|rd|th)?|(?:19|20)\d\d", x) for x in left) or seen - on - {system} or born and any(abs(y - born) > 2 for y in years): continue
+        break
+    else: return None
+    said = {k for k, r in MARKED.items() if r.search(" ".join(spelled(text)))}; y = re.match(r"(?:19|20)\d\d", plain(d.get("date") or d.get("year"))); near = bool(born) and any(abs(x - born) <= 2 for x in (*years, year, int(y[0]) if y else 0) if x)
+    if system in seen: proof = True
+    elif near: more = " ".join((title, text, plain(d.get("subject")))); proof = bool(seen or OF_GAMES.search(more + " " + plain(d.get("creator"))) and not A_FILM.search(more))      # there may be a movie with that name from that year
+    elif not seen and said == {system}: proof = not re.search(r"classic|return|again|re-?release", text, re.I)
+    if not proof: return None                                                 # it may be about a later remake with the same name
+    t = set(w); lang = plain(d.get("language")).casefold()
+    return 30 * (system in seen) + 15 * (not seen and said == {system}) - 15 * bool(seen and system not in seen) + 12 * near + (20 if "trailer" in t else 8 if "teaser" in t else 0) - 5 * ("promo" in t) - 30 * bool(t & ABROAD or lang and not lang.startswith("en")) - 4 * bool(t & set("uk eu eur europe european pal".split())) + 3 * bool(t & {"official", "launch"})
+def film_file(m):
+    """The file to play from what the archive says about one of its films: (its address below the archive's, how high the picture is), or None."""
+    i = (m.get("metadata") or {}).get("identifier"); l = []
+    if m.get("is_dark") or not isinstance(i, str) or not re.fullmatch(r"[\w.-]{1,120}", i): return None
+    for f in m.get("files") or []:
+        try: n = f["name"]; kind = str(f.get("format")); t = str(f.get("length")).split(":"); long = sum(float(x) * 60 ** k for k, x in enumerate(reversed(t))); high = int(f.get("height") or 0)
+        except (KeyError, ValueError, TypeError, AttributeError): continue
+        if isinstance(n, str) and n.lower().endswith(".mp4") and len(n) < 300 and ("h.264" in kind.lower() or kind == "MPEG4") and f.get("private") != "true" and 15 <= long <= 240 and 320 <= high <= 1080 and int(f.get("size") or 0) < 400 << 20: l.append(("h.264" in kind.lower(), high, n))
+    if not l or len({re.sub(r"(\.ia|_512kb)?\.mp4$", "", n.lower()) for _, _, n in l}) > 1: return None      # several films in one: nobody knows which is which
+    _, high, n = max(l); return i + "/" + urllib.parse.quote(n), high      # another MPEG4 may be of a kind that isn't played here
+def archived(g, names, on, born, who=""):
+    """The best trailer that the archive has for this game, or nothing."""
+    system = g.get("system") or "pc"; system = {"famicom": "nes", "fds": "nes", "sfc": "snes", "neogeocd": "neogeo", "ngpc": "ngp"}.get(system, system); names = [n for n in dict.fromkeys(names) if n == names[0] or len(spelled(n)) > 1]; ask_ = list({tuple(spelled(n)): " ".join(re.sub(r'[^\w\' ]+', " ", n).split()) for n in reversed(names[:5])}.values())[::-1]; ask_ = [n for n in ask_ if n and not set(spelled(n)) <= NEUTRAL]
+    if not ask_: return ""
+    d = ask("archive", q='mediatype:movies AND title:(%s) AND title:(trailer OR teaser OR promo OR commercial)' % " OR ".join(f'"{n}"' for n in ask_), **{"fl[]": "identifier title date year description subject creator collection language downloads".split()}, rows=100, output="json"); fits = []
+    for x in (d.get("response") or {}).get("docs") or []:
+        n = film_fit(x, names, system, on, born, who) if re.fullmatch(r"[\w.-]{1,120}", str(x.get("identifier"))) else None; n is None or fits.append((n, x.get("downloads") or 0, x["identifier"]))
+    got = []
+    for n, _, i in sorted(fits, reverse=True)[:5]:
+        f = film_file(ask("archive", item=i)); f and got.append((n + f[1] / 90, f[0]))
+        if len(got) == 3: break
+    return max(got)[1] if got else ""
+def look_films(games, web):
+    """{id: where its trailer is} for games that have no store page of their own: that of the same game in Steam's store, or one from the Internet Archive."""
+    pages = {g["id"]: web[g["id"]]["page"] for g in games if web.get(g["id"], {}).get("page")}; out = {g["id"]: {} for g in games}; at, known = {}, {}
+    if pages: q = ask("wiki", prop="pageprops", ppprop="wikibase_item", titles="|".join(dict.fromkeys(pages.values()))).get("query") or {}; at = {p.get("title"): (p.get("pageprops") or {}).get("wikibase_item") for p in q.get("pages") or []}; known = items(list(dict.fromkeys(filter(None, at.values()))))
+    mine = {i: known.get(at.get(p), {}) for i, p in pages.items()}; n = sorted({int(s) for x in mine.values() for s in x.get("steam", ()) if re.fullmatch(r"[1-9]\d{0,9}", s)}); films = {}
+    for x in ((ask_store(n).get("response") or {}).get("store_items") or []) if n else []: films[str(x.get("appid"))] = store_film(x)
+    for g in games:
+        i = g["id"]; x = mine.get(i, {}); f = next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
+        if f: out[i]["trailer"] = f; continue
+        if not x and not g.get("system"): continue                           # nobody knows what it is, and nothing says what it was made for
+        f = archived(g, [searched(g), *([pages[i].split(" (")[0]] if i in pages else []), *x.get("called", ())], {k for k, v in PLAYED_ON.items() if v & x.get("on", set())}, x.get("year") or web.get(i, {}).get("year", 0), " ".join(spelled(" ".join(web.get(i, {}).get(k, "") for k in ("made", "published")))).split())
+        if f: out[i]["archive"] = f
+    return out
+def local_films(games):
+    """{id: file} for ROMs whose video another program put on this computer: ES-DE, EmuDeck, RetroPie or Skyscraper. They name it like the ROM."""
+    out, there, tops = {}, {}, [os.path.realpath(r) for r in roms()]
+    def has(d):
+        if d not in there:
+            try: there[d] = set(os.listdir(d))
+            except OSError: there[d] = set()
+        return there[d]
+    for g in games:
+        f = g.get("file")
+        if not g.get("system") or not f: continue
+        f = os.path.realpath(f); top = next((t for t in tops if f.startswith(t + "/")), os.path.dirname(os.path.dirname(f))); part = os.path.relpath(f, top).split("/")
+        if len(part) < 2 or part[0] == "..": continue
+        folder, deep = part[0], "/".join(part[1:-1]); stem = os.path.splitext(part[-1])[0]; own = f"{top}/{folder}"
+        media = [f"{t}/{s}/videos" for t in (top + "/downloaded_media", os.path.dirname(top) + "/downloaded_media", os.path.dirname(top) + "/tools/downloaded_media", HOME + "/ES-DE/downloaded_media", HOME + "/.emulationstation/downloaded_media") for s in dict.fromkeys((folder, g["system"]))] + [f"{HOME}/.emulationstation/downloaded_videos/{folder}", own + "/media/videos", own + "/videos"]
+        out.update(next((((g["id"], f"{d}/{n}"),) for m in media for d in dict.fromkeys((f"{m}/{deep}".rstrip("/"), m)) for n in (stem + ".mp4", stem + "-video.mp4") if n in has(d)), ()))
+    return out
+ARCHIVE = "https://archive.org/download/"; FROM_ARCHIVE = re.compile(r"https://(?:[\w-]+\.)*archive\.org/"); TRAILERS = "https://video.akamai.steamstatic.com/store_trailers/"
+def landed_at(uri):
+    """The archive sends every film on to one of its own servers. Asked once, so that the player goes there directly for every jump; nowhere else is followed."""
+    import urllib.request, urllib.error
+    class Hops(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a):
+            if not FROM_ARCHIVE.match(a[-1]): raise OSError("sent elsewhere")
+            return super().redirect_request(*a)
+    with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
+def goes_there(_p, source):
+    """What the player reads a film of the archive with."""
+    source.find_property("automatic-redirect") and source.set_property("automatic-redirect", False); source.find_property("user-agent") and source.set_property("user-agent", "game-launcher/" + VERSION)
 def player():
     """GStreamer, if it is here with everything that a trailer needs, or None."""
     try:
@@ -4562,7 +4672,7 @@ def player():
         try: gi.require_version("GstVideo", "1.0"); from gi.repository import GstVideo                          # before the first element is made, or its window calls are missing
         except (ImportError, ValueError): pass
         Gst.init(None); has = Gst.ElementFactory.find
-        return Gst if all(any(map(has, l.split())) for l in ("playbin", "gtksink", "souphttpsrc", "hlsdemux hlsdemux2", "avdec_h264 openh264dec vah264dec vaapih264dec nvh264dec v4l2h264dec", "avdec_aac faad fdkaacdec")) else None
+        return Gst if all(any(map(has, l.split())) for l in ("playbin", "gtksink", "souphttpsrc", "qtdemux", "hlsdemux hlsdemux2", "avdec_h264 openh264dec vah264dec vaapih264dec nvh264dec v4l2h264dec", "avdec_aac faad fdkaacdec")) else None
     except (ImportError, ValueError, GLib.Error): return None
 ICON = {                                                                       # from Google's Material Icons (Apache License 2.0), each on a square of 24
     "replay": "M12 5.02C14.22 5.02 16.11 5.8 17.67 7.36C19.23 8.92 20.02 10.8 20.02 12.98C20.02 15.2 19.23 17.09 17.65 18.66C16.07 20.22 14.19 21 12 21C9.81 21 7.93 20.22 6.35 18.66C4.77 17.09 3.98 15.2 3.98 12.98L6 12.98C6 14.64 6.59 16.05 7.76 17.23C8.93 18.4 10.34 18.98 12 18.98C13.66 18.98 15.07 18.4 16.24 17.23C17.41 16.05 18 14.64 18 12.98C18 11.33 17.41 9.91 16.24 8.74C15.07 7.57 13.66 6.98 12 6.98L12 11.02L6.98 6L12 0.98Z",
@@ -4586,9 +4696,9 @@ class Peek:
     """Small pictures from all over a film, for its timeline. A second, silent player in the lowest quality reads them ahead, one after the other, and the one asked for first."""
     WIDE = 224
     def __init__(self, G, uri, long, got):
-        self.G, self.got, self.long = G, got, long; self.step = max(1., long / 60); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = G.ElementFactory.make("playbin"); self.see = G.ElementFactory.make("gdkpixbufsink")
+        self.G, self.got, self.long = G, got, long; far = self.far = bool(FROM_ARCHIVE.match(uri)); self.step = max(1., long / (24 if far else 60)); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = G.ElementFactory.make("playbin"); self.see = G.ElementFactory.make("gdkpixbufsink")
         if not self.see: self.dead = True; return
-        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.ear = self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
+        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); far and p.connect("source-setup", goes_there); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.ear = self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
     def slot(self, t): return max(0, min(int(t / self.step + .5), int((self.long - .2) / self.step)))
     def ask(self, t):
         """The picture for this moment, or the closest one there is up to now, or None."""
@@ -4596,7 +4706,7 @@ class Peek:
     def next(self):
         last = self.slot(self.long); n = min((m for m in range(last + 1) if m not in self.pics), key=lambda m: (abs(m - self.want), m), default=None)
         if n is None: self.stop(); return                                      # all there: nothing more to read
-        self.now = n; G = self.G; self.p.seek_simple(G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, int(n * self.step * 1e9)) or self.stop()
+        self.now = n; G = self.G; F = G.SeekFlags; self.p.seek_simple(G.Format.TIME, F.FLUSH | (F.KEY_UNIT | F.SNAP_NEAREST if self.far else F.ACCURATE), int(n * self.step * 1e9)) or self.stop()      # every picture is a question to the archive: fewer of them, and only whole ones
     def told(self, _b, m):
         T = self.G.MessageType
         if self.dead: return
@@ -4621,8 +4731,8 @@ class Film:
     KEYS = {"space": "play", "comma": "back", "period": "on", "f": "full", "F11": "full", "m": "mute", "minus": "softer", "plus": "louder", "equal": "louder", "0": "start", "Home": "start"}
     PAD = {"system-": "back", "system+": "on", "letter-": "softer", "letter+": "louder", "options": "play", "favorite": "full", "random": "mute"}
     TIPS = {"start": "From the start (0)", "back": "10 seconds back (,)", "play": "Play or pause (Space)", "on": "10 seconds on (.)", "mute": "Sound on or off (M)", "full": "Full screen (F)", "close": "Close (Esc)"}
-    def __init__(self, app, G, g, uri):
-        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = w or see.get_property("widget")
+    def __init__(self, app, G, g, uri, credit=""):
+        self.app, self.G, self.g = app, G, g; self.ready = not uri.startswith(ARCHIVE); self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = self.own_window = w or see.get_property("widget")
         p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
         W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
         room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
@@ -4638,13 +4748,27 @@ class Film:
         self.bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.bar.add(top); self.bar.add(low); self.bar.get_style_context().add_class("reel"); self.bar.connect("size-allocate", self.fit); self.own and self.bar.connect("unmap", self.sized); self.left = left
         a = app.panel; a.open(g["name"], [[b["close"]]], "Loading the trailer\u2026", wide=wide, after=self.stop, bare=True); a.rows = [[self.at], [b["mute"], b["start"], b["back"], b["play"], b["on"], b["full"], b["close"]]]; a.reel = self      # the volume bar is for the mouse: left and right would get stuck on it, and there are buttons for it
         box = self.box = a.card.get_child(); self.own and box.get_style_context().add_class("own"); self.head = box.get_children()[0]
-        for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
+        self.credit = Gtk.Label(label=credit, xalign=0, ellipsize=Pango.EllipsizeMode.END, no_show_all=True); self.credit.get_style_context().add_class("note"); self.credit.set_visible(bool(credit))
+        for n, x in enumerate((room, self.bar, self.credit)): box.add(x); box.reorder_child(x, 2 + n)
         a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
-        self.ear = bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
+        self.ear = bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.begin(); self.ready or threading.Thread(target=self.find, daemon=True).start()
+    def begin(self):
+        """As soon as the address is known and the film's window is there."""
+        self.ready and not (self.own and not self.own_window.get_realized()) and self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)
+    def find(self):
+        """Where the archive has the film: in a thread, that can take a second."""
+        import urllib.error
+        try: uri, gone = landed_at(self.uri), False
+        except (OSError, ValueError) as e: print("trailer:", repr(e)[:200], file=sys.stderr); uri, gone = None, isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404, 410)
+        def there():
+            if self.app.film is not self: return
+            if not uri: self.fail(gone); return
+            self.uri = uri; self.p.set_property("uri", uri); self.p.connect("source-setup", goes_there); self.ready = True; self.begin()
+        self.app.soon(there)
     # --- how it looks
     def lent(self, w):
         """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
-        q = w.get_window(); q.ensure_native(); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+        q = w.get_window(); q.ensure_native(); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.begin()      # not before: it would open a window of its own
     def black(self, xid):
         """Until the first picture is there nobody paints this window, and the launcher would show through: black. GTK takes the color away again whenever it shows or moves the window."""
         try: X = ctypes.CDLL("libX11.so.6"); g = ctypes.CDLL("libgdk-3.so.0").gdk_x11_get_default_xdisplay; g.restype = ctypes.c_void_p; d = ctypes.c_void_p(g()); n = ctypes.c_ulong(xid); X.XSetWindowBackground(d, n, ctypes.c_ulong(0xff000000 if self.app.win.get_visual().get_depth() == 32 else 0)); X.XClearWindow(d, n); X.XFlush(d)
@@ -4690,7 +4814,7 @@ class Film:
         elif k == "mute": self.app.loud[1] = not self.app.loud[1]; self.app.loud[0] = self.app.loud[0] or 50; self.voiced()
         elif k in ("softer", "louder"): self.app.loud = [max(0, min(100, self.app.loud[0] + (5 if k == "louder" else -5))), False]; self.voiced()
     def run(self, on):
-        self.playing = on; self.b["play"].queue_draw(); on and self.low or self.p.set_state(self.G.State.PLAYING if on else self.G.State.PAUSED)
+        self.playing = on; self.b["play"].queue_draw(); on and self.low or not self.ready or self.p.set_state(self.G.State.PLAYING if on else self.G.State.PAUSED)
     def now(self):
         """Where the film is, or where it is going: a held button counts on from there."""
         if self.goal is not None: return self.goal
@@ -4739,8 +4863,8 @@ class Film:
     def fill(self, on, last=False):
         if on == self.full: return
         self.unpeek(); a = self.app.panel; card, box, bar, win = a.card, self.box, self.bar, self.app.win; self.full = on; c = box.get_style_context(); (c.add_class if on else c.remove_class)("cinema"); bar.get_parent().remove(bar); way = Gtk.Align.FILL if on else Gtk.Align.CENTER; card.set_halign(way); card.set_valign(way)
-        if on: self.was = bool(win.get_window().get_state() & Gdk.WindowState.FULLSCREEN); self.was or win.fullscreen(); bar.set_valign(Gtk.Align.END); self.room.add_overlay(bar); self.raised(bar); self.tag.get_visible() and self.raised(self.tag); self.head.hide(); a.note.hide(); a.foot.hide(); self.base.set_size_request(-1, -1); box.set_size_request(-1, -1); box.set_spacing(0)
-        else: self.was or win.unfullscreen(); bar.set_valign(Gtk.Align.FILL); box.add(bar); box.reorder_child(bar, 3); self.head.show(); a.note.set_visible(bool(a.note.get_text())); a.foot.show(); self.base.set_size_request(*self.size); box.set_size_request(self.size[0], -1); box.set_spacing(6)
+        if on: self.was = bool(win.get_window().get_state() & Gdk.WindowState.FULLSCREEN); self.was or win.fullscreen(); bar.set_valign(Gtk.Align.END); self.room.add_overlay(bar); self.raised(bar); self.tag.get_visible() and self.raised(self.tag); self.head.hide(); a.note.hide(); self.credit.hide(); a.foot.hide(); self.base.set_size_request(-1, -1); box.set_size_request(-1, -1); box.set_spacing(0)
+        else: self.was or win.unfullscreen(); bar.set_valign(Gtk.Align.FILL); box.add(bar); box.reorder_child(bar, 3); self.head.show(); a.note.set_visible(bool(a.note.get_text())); self.credit.set_visible(bool(self.credit.get_text())); a.foot.show(); self.base.set_size_request(*self.size); box.set_size_request(self.size[0], -1); box.set_spacing(6)
         box.child_set_property(self.room, "expand", on); box.child_set_property(self.room, "fill", True); self.b["full"].queue_draw(); self.wake()
     # --- keys and the controller; True: done here
     def steer(self, a):
@@ -4761,24 +4885,29 @@ class Film:
         if self.app.film is not self: return
         if m.type == T.EOS: self.over = True; self.playing = False; self.goal = None; self.waiting = False; self.p.set_state(self.G.State.PAUSED); self.long and self.show(self.long); self.b["play"].queue_draw(); self.wake(); self.app.panel.aim(self.b["play"])
         elif m.type == T.ERROR:
-            print("trailer:", m.parse_error()[0].message, file=sys.stderr); self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.app.panel.tell("The trailer can't be played now. Try again later.")
+            print("trailer:", m.parse_error()[0].message, file=sys.stderr); self.fail(self.uri.startswith("file:") and not os.path.exists(GLib.filename_from_uri(self.uri)[0]))
         elif m.type == T.BUFFERING:
             low = m.parse_buffering() < 100                                  # hundreds of these come at once: only a change counts
             if low != self.low: self.low = low; self.playing and self.p.set_state(self.G.State.PAUSED if low else self.G.State.PLAYING)
         elif m.type == T.ASYNC_DONE:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
+    def fail(self, gone):
+        self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.credit.hide(); self.app.panel.tell("The trailer isn't there any more." if gone else "The trailer can't be played now. Try again later."); gone and self.app.film_gone(self.g)
     def stop(self):
         self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
         GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
-YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
+YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}; FILM_AGO = 30 * 86400                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
     d = d if isinstance(d, dict) else {}; o = {k: d[k] for k in ("text", "made", "published", "players", "source", "page", "trailer") if isinstance(d.get(k), str) and 0 < len(d[k]) <= 1000}; known = {k for k, _ in GENRES}
     if isinstance(d.get("genres"), list): o["genres"] = [k for k in d["genres"] if isinstance(k, str) and k in known][:6]
     if type(d.get("year")) is int and 1950 < d["year"] < 2100: o["year"] = d["year"]
     if d.get("sure") is True: o["sure"] = True
-    if type(d.get("at")) in (int, float): o["at"] = d["at"]
+    for k in ("at", "looked"):                                                 # when it was asked about, and when a trailer was looked for elsewhere than in Steam's store
+        if type(d.get(k)) in (int, float): o[k] = d[k]
+    if isinstance(d.get("archive"), str) and re.fullmatch(r"[\w.-]{1,120}/[\w.%()!~'/-]{1,900}\.mp4", d["archive"], re.I) and ".." not in d["archive"].split("/"): o["archive"] = d["archive"]
+    if isinstance(d.get("film"), str) and d["film"].startswith("/") and "\0" not in d["film"]: o["film"] = d["film"]
     return o
 def merged(web, disk):
     """Both together. What the store's own files say goes first, except for the year: Steam may only know when a game came to Steam."""
@@ -4816,6 +4945,9 @@ class Details:
             text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); os.replace(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
         def work():
             web, disk = dict(self.web), dict(self.disk)
+            def reel():
+                """The player is only loaded once there is something to play."""
+                if self.films is None and any(x.keys() & {"trailer", "archive", "film"} for x in (*web.values(), *disk.values())): self.films = player() or False; self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game()) and False)
             try:
                 steam = {int(g["id"][6:]) for g in games if re.fullmatch(r"steam:\d{1,10}", g["id"])}; now = steam, [(f, os.stat(f).st_mtime_ns) for f in app_files()]
                 if now != self.files:
@@ -4823,16 +4955,22 @@ class Details:
                     if any(i.startswith("heroic:") for i in ours): new.update((i, fine(f)) for i, f in heroic_facts().items() if i in ours)
                     new = {**{i: f for i, f in disk.items() if i in ours}, **new}
                     if new != disk: disk = new; keep(web, disk)
+                films = local_films(games); new = {i: {k: v for k, v in f.items() if k != "film"} for i, f in disk.items()}; [new.setdefault(i, {}).update(film=f) for i, f in films.items()]
+                if new != disk: disk = new; keep(web, disk)
+                reel()
                 if not here() or time.monotonic() < self.quiet: return
-                t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {})) > 1]]
+                t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {}).keys() - {"looked", "archive"}) > 1]]
                 for look, l, n in ((look_up, [g for g in todo if not g["id"].startswith("steam:")], 12), (look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36)):
                     for k in range(0, len(l), n):
                         if not here(): return
-                        some = look(l[k:k + n]); web = {**web, **{g["id"]: fine({**some.get(g["id"], {}), "at": int(time.time())}) for g in l[k:k + n]}}; keep(web, disk)
+                        some = look(l[k:k + n]); web = {**web, **{g["id"]: fine({**({k: v for k, v in web.get(g["id"], {}).items() if k in ("trailer", "archive", "looked")} if look is look_up else {}), **some.get(g["id"], {}), "at": int(time.time())}) for g in l[k:k + n]}}; keep(web, disk); reel()
+                l = [g for g in games if not g["id"].startswith("steam:") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
+                for k in range(0, len(l), 5):
+                    if not here(): return
+                    some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
             except Exception as e: self.quiet = time.monotonic() + (3600 if isinstance(e, Later) else 600); print("details:", repr(e)[:300], file=sys.stderr)      # offline, or they want to be left alone: later again, without a word
             finally:
-                if self.films is None and any("trailer" in x for x in web.values()): self.films = player() or False; self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game()) and False)
-                self.soon(over)
+                reel(); self.soon(over)
         def over(): self.learning = False; self.win and self.unlearned and self.learn()
         ask.go = here; threading.Thread(target=work, daemon=True).start()
     def learned(self, web, disk, facts):
@@ -4856,11 +4994,20 @@ class Details:
         nothing = "Nothing is known about this game." if self.online or line else "Nothing is known about this game. Looking details up online is switched off in the settings."
         self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
     # --- a trailer: only when its button is pressed, and gone with its panel
-    def has_trailer(self, g): return bool(self.films and self.online and g and self.facts.get(g["id"], {}).get("trailer"))
+    def film_of(self, g):
+        """The address of a game's trailer, or None: a video on this computer first, then Steam's store, then the Internet Archive."""
+        f = self.facts.get(g["id"], {}) if g else {}
+        if f.get("film"): return GLib.filename_to_uri(f["film"], None)
+        return None if not self.online else TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
+    def has_trailer(self, g): return bool(self.films and self.film_of(g))
+    def film_gone(self, g):
+        """It isn't where it was: look for another one."""
+        if not self.learning and g["id"] in self.web: self.web = {**self.web, g["id"]: {k: v for k, v in self.web[g["id"]].items() if k not in ("archive", "looked")}}; self.facts = merged(self.web, self.disk)
+        self.learn()
     def trailer(self, g=None):
         g = g or self.here()
         if not self.has_trailer(g): return
-        self.settle(); self.film = Film(self, self.films, g, TRAILERS + self.facts[g["id"]]["trailer"])
+        self.settle(); uri = self.film_of(g); self.film = Film(self, self.films, g, uri, "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Steam store")
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
