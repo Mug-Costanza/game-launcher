@@ -2,13 +2,13 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#eleven-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
-## Eleven views
+## Twelve views
 
-Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the last two. In the menu the numbers work as well, also `10` and up. Cover Flow, Carousel, Wall, Wheel, Infinite Wall and Stadium go around: after the last game comes the first again.
+Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
 
 <table>
 <tr><th width="33%">1 Grid</th><th width="33%">2 Cover Flow</th><th width="33%">3 Carousel</th></tr>
@@ -40,6 +40,8 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the la
 **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, what kind of game it is, play time, saves and achievements. Right goes over to its buttons, and left comes back.
 
 <p align="center"><img src="list.webp" width="800" alt="The view List: Portal 2 is chosen, with a wide picture, its cover, buttons, the year, genres and a short description, and below when it was last played and 7 of 13 achievements"></p>
+
+**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get the main color of their cover, and the cover itself large on the right.
 
 **The Infinite Wall** has no end up or down either, and `z` or the right stick tilts it. With fewer than 42 games it shows each one once instead.
 
@@ -93,6 +95,10 @@ After five minutes without any input, your games drift by on black, inside the w
 <p align="center"><img src="screensaver.webp" width="700" alt="The screensaver: a dim wall of covers seen from the side, with one cover and its name in front"></p>
 
 **Screensaver** in Settings sets 2, 5 or 10 minutes or Off, and has **Start now**. Hidden games never show, and your computer's own screen lock is left alone.
+
+### Sound
+
+All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds, and a folder for files of your own.
 
 ## About each game
 
@@ -201,7 +207,8 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `S` | Sort by something else |
 | `Ctrl` with `+` or `-` | Larger, smaller covers in Grid |
 | `z` | Tilt the Infinite Wall |
-| `,` | Settings: looks, games, and everything else. Also in the view menu |
+| `,` | Settings: looks, sound, games, and everything else. Also in the view menu |
+| `M` | Mute the menu sounds and the background, or bring them back |
 | `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
 | `f` | Open the ROMs folder |
 

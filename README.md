@@ -52,7 +52,7 @@ Steam, Epic, GOG and your console games, side by side.
 </td>
 <td width="50%" valign="top">
 <img src="docs/tilted.webp" alt="A tilted wall of game covers that goes on past the edges">
-<h3>Eleven ways to browse</h3>
+<h3>Twelve ways to browse</h3>
 Flip through covers, spin a wheel, or fly along an endless wall.
 </td>
 </tr>
