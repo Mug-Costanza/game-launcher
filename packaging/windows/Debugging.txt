@@ -20,6 +20,9 @@ WHERE WINDOWS DIFFERS (search bin\game-launcher for these)
 - window_id            a GTK window's HWND
 - direct, Film         trailers: d3d11videosink, then d3dvideosink, then GTK's own
 - patient              waiting for a video output without a deadlock
+- Chimes               menu sounds, through GStreamer's autoaudiosink
+- lacking, missing     an emulator that isn't installed: its website, and the Emulators folder
+- drives, old_roms     where ROMs are looked for at the first start
 - with_gl              whether OpenGL is used
 - PADS_HERE            controllers, through XInput
 - Card                 the card while a game starts

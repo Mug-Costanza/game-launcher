@@ -4,7 +4,7 @@ This is All Games 1.1.0 for Windows with its OpenGL graphics switched on. It is 
 
 WHAT IS DIFFERENT FROM THE NORMAL VERSION
 - The screensaver has its two real scenes, Wall and Wide pictures.
-- The moving views (Cover Flow, Carousel, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium) are drawn by the graphics card too. Grid and List are the same as before.
+- The moving views (Cover Flow, Carousel, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium, Spotlight) are drawn by the graphics card too. Grid and List are the same as before.
 
 HOW TO START IT
 1. Unpack the whole zip, for example on your Desktop. It doesn't run from inside the zip.
@@ -12,8 +12,8 @@ HOW TO START IT
 It starts with settings of its own, so it looks for covers again. Let it finish before you judge the pictures.
 
 HOW TO START THE SCREENSAVER RIGHT AWAY
-1. Press V, or click the button with the name of the view at the top right.
-2. Choose "Screensaver: 5 minutes..."
+1. Press V, or click the button with the name of the view at the top right. Then choose "Settings...".
+2. Under "Looks", beside "Screensaver", click the button that says "5 minutes...".
 3. Beside "Shows", choose Wall or Wide pictures.
 4. Choose Start now, and don't touch the mouse.
 Any key, button or mouse movement ends it. The Wall needs at least 7 games in the open tab.
