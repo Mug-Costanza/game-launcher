@@ -4777,11 +4777,11 @@ class Reel(threading.Thread):
             except Exception as e: print("trailer behind:", repr(e)[:200], file=sys.stderr)
             self.bus = None; ok or self.gone or self.lost(self)
     def play(self):
-        G, make = self.G, self.G.ElementFactory.make; p, s = make("playbin"), make("appsink"); T = G.MessageType
-        if not p or not s: return False
-        for k, v in (("caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'},pixel-aspect-ratio=1/1")), ("max-buffers", 1), ("drop", True), ("sync", True), ("qos", True), ("enable-last-sample", False), ("emit-signals", True)): s.set_property(k, v)
-        for k, v in (("uri", self.uri), ("flags", 1), ("connection-speed", 3500 if self.high > 540 else 2000), ("video-sink", s)): p.set_property(k, v)      # flags: only the picture, the sound isn't even decoded. The speed chooses the quality: 720 lines, or 480 in a small window
-        ear = s.connect("new-sample", self.sample); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
+        G, make = self.G, self.G.ElementFactory.make; p = G.Pipeline.new(None); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
+        if not (d and v and s): return False
+        for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 720 lines, or 480 in a small window
+                (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}")), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
+        [p.add(x) for x in (d, v, s)]; v.link(s); ears = (d, d.connect("pad-added", lambda _d, q: v.get_static_pad("sink").is_linked() or q.link(v.get_static_pad("sink")))), (s, s.connect("new-sample", self.sample)); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
         def go(part, most): at = min(part * long, most); return bool(long) and p.seek(1., G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.KEY_UNIT | G.SeekFlags.SNAP_NEAREST, G.SeekType.SET, int(at * 1e9), G.SeekType.SET, int((long - min(5, .06 * long)) * 1e9))      # to the end, but without the names there
         try:
             if p.set_state(G.State.PAUSED) == G.StateChangeReturn.FAILURE: return False
@@ -4802,7 +4802,7 @@ class Reel(threading.Thread):
                     if self.many == had or not go(.12, 10): return False     # nothing came since the last time; else again, from behind the names at its beginning
                     had = self.many
             return True
-        finally: s.disconnect(ear); p.set_state(G.State.NULL)
+        finally: [x.disconnect(n) for x, n in ears]; p.set_state(G.State.NULL)
     def sample(self, s):
         q = s.emit("pull-sample"); now = time.monotonic()
         if q and not self.gone and (self.gl or now - self.last > 1 / 36):      # without OpenGL 30 a second are enough
@@ -4814,8 +4814,8 @@ class Behind:
     REST, COME, GO = 1.2, .5, .18
     def __init__(self, app): self.app = app; self.key = self.reel = self.frame = self.id = self.new = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
     def wire(self):
-        a = self.app; w = a.win; look = lambda *_: self.look(); w.connect("notify::is-active", look); [x.connect(k, look) for x in (a.panel, a.guide, a.saver) for k in ("show", "hide")]; [a.menu.connect(k, look) for k in ("map", "unmap")]; w.connect("visibility-notify-event", lambda *_: self.look() and False)
-        def end(*_): r = self.reel; self.stop(); self.timer and GLib.source_remove(self.timer); self.timer = 0; r and r.join(.5)
+        a = self.app; w = a.win; look = lambda *_: self.look(); w.connect("notify::is-active", look); [x.connect(k, look) for x in (a.panel, a.guide, a.saver) for k in ("show", "hide")]; [a.menu.connect(k, look) for k in ("map", "unmap")]; w.connect("visibility-notify-event", lambda *_: self.look() and False); n = Gtk.Settings.get_default(); n = n, n.connect("notify::gtk-enable-animations", look)
+        def end(*_): r = self.reel; self.stop(); n[0].disconnect(n[1]); self.timer and GLib.source_remove(self.timer); self.timer = 0; r and r.join(.5)
         w.connect("destroy", end)
     def game(self):
         """The chosen one, if there is a trailer to show here."""
