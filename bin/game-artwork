@@ -109,7 +109,7 @@ def get_picture(url):
     """The picture's bytes. The box art server sometimes lacks a new one that the project's GitHub copy has; there a file can also just name another."""
     d = fetch(url); top = "https://thumbnails.libretro.com/"
     if d or not url.startswith(top): return d
-    repo, _, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + "/master/Named_Boxarts/"
+    repo, kind, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + f"/master/{kind}/"
     for _ in range(2):
         d = fetch(raw + name)
         if not d or len(d) > 300: return d
@@ -169,20 +169,33 @@ def tidy(say):
             if padded(c, h): say(f"Cutting the blur off {e['name']}\u2026"); save(unpad(c, h), own); done.append(e["name"])
         except (GLib.Error, OSError) as x: print(e["name"], repr(x), file=sys.stderr)
     return done
+def scene(e):
+    """A screenshot from a console game, from the box art collection, for a game without a proper wide picture. They are small, so: cut to 16:9 and enlarged step by step, which looks soft instead of blocky."""
+    for m in libretro(e)[:3]:
+        d = get_picture(m["p"].replace("/Named_Boxarts/", "/Named_Snaps/")); p = d and picture(d)
+        if not p or p.get_width() < 200 or p.get_width() < p.get_height(): continue
+        w, h = p.get_width(), p.get_height()
+        if p.get_has_alpha(): q = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h); q.fill(255); p.composite(q, 0, 0, w, h, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255); p = q      # JPEG has nothing see-through
+        high = min(h, w * 9 // 16); p = p.new_subpixbuf(0, (h - high) // 2, w, high)
+        while p.get_width() < 1920: w = min(1920, p.get_width() * 2); p = p.scale_simple(w, max(1, round(p.get_height() * w / p.get_width())), GdkPixbuf.InterpType.BILINEAR)
+        return p
 def widen(say, force, state, key_time):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
-    tried = state.setdefault("wide", {})
+    tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
     for e in entries():
         to = L.wide_file(e["id"])
-        if e["id"].startswith("steam:") or os.path.exists(to) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
+        small = os.path.exists(to) and scenes.get(e["id"]) == os.path.getmtime(to)      # only a screenshot so far: a new key may find something better
+        if e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
         say(f"Looking for a wide picture of {e['name']}\u2026")
         try:
             for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
                 if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
-                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); break
-            else: tried[e["id"]] = time.time()
+                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); break
+            else:
+                tried[e["id"]] = time.time(); pic = None if small else scene(e)
+                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["88"])[1]); scenes[e["id"]] = os.path.getmtime(to)
         except Offline: return True
         except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
     return False
