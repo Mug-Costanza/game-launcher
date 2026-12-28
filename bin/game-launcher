@@ -2474,7 +2474,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *self.feat_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g))]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
@@ -2966,6 +2966,23 @@ def ra_feats(l):
 # --- which game a file is: RetroAchievements' own rules, as its rcheevos library has them, for files that can be read here. None: that can't be told from the file.
 RA_PLAIN = {"gb", "gbc", "gba", "vb", "sg1000", "sms", "genesis", "gg", "sega32x", "atari2600", "jaguar", "ngp", "ngpc", "wonderswan", "intv", "coleco", "vectrex", "odyssey2", "channelf"}
 RA_HEAD = dict(nes=lambda b: 16 * (b[:4] in (b"NES\x1a", b"FDS\x1a")), atari7800=lambda b: 128 * (b[1:10] == b"ATARI7800"), lynx=lambda b: 64 * (b[:4] == b"LYNX"), snes=lambda b: 512 * (len(b) % 8192 == 512), pce=lambda b: len(b) & 512); RA_HEAD.update(famicom=RA_HEAD["nes"], fds=RA_HEAD["nes"], sfc=RA_HEAD["snes"])
+def disc_reader(at):
+    """How to read a PlayStation disc's image: (one sector, that many bytes from a sector on, where a file is)."""
+    most = 64 << 20; little = lambda b, at: int.from_bytes(b[at:at + 4], "little")
+    raw = at(0, 12) == b"\0" + b"\xff" * 10 + b"\0"; skip = 0 if not raw else 24 if at(15, 1) == b"\2" else 16; sector = lambda n: at(n * 2352 + skip if raw else n * 2048, 2048); data = lambda n, size: b"".join(sector(n + k) for k in range((size + 2047) // 2048))[:size]
+    def find(path):
+        where = sector(16)[156:190]
+        if len(where) < 34: return None
+        for name in path.split("\\"):
+            d = data(little(where, 2), min(little(where, 10), 1 << 20)); p = 0; where = None
+            while p < len(d) and not where:
+                n = d[p]
+                if n < 34: p = (p // 2048 + 1) * 2048; continue       # the rest of a sector is empty
+                if d[p + 33:p + 33 + d[p + 32]].split(b";")[0].decode("latin-1").upper() == name.upper(): where = d[p:p + n]
+                p += n
+            if not where: return None
+        return little(where, 2), min(little(where, 10), most)
+    return sector, data, find
 def rom_hash(s, f):
     import array; most = 64 << 20; end = os.path.splitext(f)[1].lower(); little = lambda b, at: int.from_bytes(b[at:at + 4], "little"); big = lambda b, at: int.from_bytes(b[at:at + 4], "big"); m = hashlib.md5(usedforsecurity=False)
     if s in ("arcade", "neogeo"): m.update(os.path.splitext(os.path.basename(f))[0].encode()); return m.hexdigest()
@@ -3004,19 +3021,7 @@ def rom_hash(s, f):
                 if len(t) == 0xd8 and big(t, 0x90 + n): m.update(get(d + big(t, n), min(big(t, 0x90 + n), most)))
             return m.hexdigest()
         if s in ("ps1", "ps2", "psp") and end in (".iso", ".img"):
-            raw = at(0, 12) == b"\0" + b"\xff" * 10 + b"\0"; skip = 0 if not raw else 24 if at(15, 1) == b"\2" else 16; sector = lambda n: at(n * 2352 + skip if raw else n * 2048, 2048); data = lambda n, size: b"".join(sector(n + k) for k in range((size + 2047) // 2048))[:size]
-            def find(path):
-                where = sector(16)[156:190]
-                if len(where) < 34: return None
-                for name in path.split("\\"):
-                    d = data(little(where, 2), min(little(where, 10), 1 << 20)); p = 0; where = None
-                    while p < len(d) and not where:
-                        n = d[p]
-                        if n < 34: p = (p // 2048 + 1) * 2048; continue       # the rest of a sector is empty
-                        if d[p + 33:p + 33 + d[p + 32]].split(b";")[0].decode("latin-1").upper() == name.upper(): where = d[p:p + n]
-                        p += n
-                    if not where: return None
-                return little(where, 2), min(little(where, 10), most)
+            sector, data, find = disc_reader(at)
             if s == "psp": l = [find("PSP_GAME\\PARAM.SFO"), find("PSP_GAME\\SYSDIR\\EBOOT.BIN")]
             else:
                 c = find("SYSTEM.CNF"); name = c and re.search(r"BOOT2\s*=\s*(?:cdrom0:)?\\*([^\s;]+)" if s == "ps2" else r"BOOT\s*=\s*(?:cdrom:)?\\*([^\s;]+)", data(c[0], min(c[1], 2047)).decode("latin-1")); l = [name and find(name[1])]; name and m.update(name[1][:63].encode("latin-1"))
@@ -3264,6 +3269,227 @@ class Achievements:
         try: keep(FEATS + "/counts.json", self.feats)
         except OSError: pass
         self.say("The key can't be deleted: " + RA_LOGIN.replace(HOME, "~") if bad else "Signed out. The key is deleted", 9 if bad else 4)
+
+# --- which controls an emulator game uses: the emulators' own way to say that for one game, with the profiles that they have already
+APPS = HOME + "/.var/app/"; DOLPHIN = "org.DolphinEmu.dolphin-emu"; GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
+GEAR = {**dict.fromkeys((DOLPHIN, PRIMEHACK), "In {0}, open Controllers, press Configure, and save what is there under a name, at Profile."), "net.pcsx2.PCSX2": "In {0}, open Settings, then Controllers, and press New Profile.",
+        "info.cemu.Cemu": "In {0}, open Options, then Input settings, type a name at Profile and press Save.", "com.github.Rosalie241.RMG": "In {0}, open the settings of its input plugin and add a profile there."}
+RMG_PAD = "Rosalie's Mupen GUI - Input Plugin "
+def ini_lines(b, section):
+    """[(where, key, value)] in this section, as the emulators read it, where its title is, and all the lines."""
+    lines = b.splitlines(True); now = head = None; found = []; want = section.casefold()
+    for n, l in enumerate(lines):
+        t = (l[3:] if n == 0 and l.startswith(b"\xef\xbb\xbf") else l).decode("utf-8", "surrogateescape").strip()
+        if t.startswith("[") and "]" in t:
+            now = t[1:t.rindex("]") if want.startswith("rosalie") else t.index("]")].casefold()
+            if now == want and head is None: head = n
+        elif now == want and "=" in t and t[0] not in "#;$+*": k, v = (x.strip() for x in t.split("=", 1)); found.append((n, k, v[1:-1] if len(v) > 1 and v[0] == v[-1] == '"' else v))
+    return found, head, lines
+def ini_get(b, section, key): return next((v for _, k, v in reversed(ini_lines(b, section)[0]) if k.casefold() == key.casefold()), None)
+def ini_set(b, section, key, value):
+    """The same file with this key changed, or without it if the value is None. Every other byte stays."""
+    found, head, lines = ini_lines(b, section); at = [n for n, k, _ in found if k.casefold() == key.casefold()]; eol = b"\r\n" if b"\r\n" in b else b"\n"; code = lambda t: t.encode("utf-8", "surrogateescape")
+    if value is None:
+        lines = [l for n, l in enumerate(lines) if n not in at]
+        if at and len(found) == len(at):                                     # nothing else in this section: its title goes too, if there is no comment either
+            end = next((n for n in range(head + 1, len(lines)) if lines[n].lstrip().startswith(b"[")), len(lines))
+            if not b"".join(lines[head + 1:end]).strip(): del lines[head:end]
+    elif at:
+        l = lines[at[-1]]; body = l.rstrip(b"\r\n"); start = body.index(b"=") + 1; start += len(body[start:]) - len(body[start:].lstrip()); lines[at[-1]] = body[:start] + code(value) + l[len(body):]
+        lines = [l for n, l in enumerate(lines) if n not in at[:-1]]
+    else:
+        if lines and lines[-1][-1:] not in (b"\n", b"\r"): lines[-1] += eol
+        if head is None: lines += ([eol] if lines else []) + [code(f"[{section}]") + eol]; head = len(lines) - 1
+        lines.insert(head + 1, code(f"{key} = {value}") + eol)
+    return b"".join(lines)
+def ini_same(a, b):
+    """Whether two such files say the same, whatever their empty lines and empty sections."""
+    def said(x): l = [t for t in (l.strip() for l in x.splitlines()) if t]; return [t for n, t in enumerate(l) if not (t[:1] == b"[" and (n + 1 == len(l) or l[n + 1][:1] == b"["))]
+    return said(a) == said(b)
+def read_bytes(f):
+    try: return open(f, "rb").read()
+    except FileNotFoundError: return None
+def ini_write(f, new, made=False):
+    """Beside the old one first. The user's own file is kept once, and when nothing of ours is left in it, it is exactly that one again. made: it wasn't there before All Games."""
+    f = os.path.realpath(f); old = read_bytes(f); kept = f + ".before-all-games"; first = read_bytes(kept); back = first is not None and ini_same(first, new)
+    if back: new = first
+    elif first is None and old is not None and not made: shutil.copy2(f, kept)
+    if not new.strip() and not back: old is not None and os.remove(f); return
+    if new != old:
+        os.makedirs(os.path.dirname(f), exist_ok=True); n = f"{f}.{threading.get_ident()}.new"
+        try:
+            with open(n, "xb") as o: o.write(new); o.flush(); os.fsync(o.fileno())
+            old is not None and os.chmod(n, stat.S_IMODE(os.stat(f).st_mode)); os.replace(n, f)
+        finally: os.path.exists(n) and os.remove(n)
+    back and os.remove(kept)
+def gear_kept():
+    """What All Games knows about these: {"ids": which game a file is, "set": what was chosen here}. The emulators' files say what counts."""
+    d = read_json(GEAR_FILE); d = d if isinstance(d, dict) else {}
+    return {k: {a: v for a, v in d[k].items() if isinstance(v, t)} if isinstance(d.get(k), dict) else {} for k, t in (("ids", list), ("set", dict))}
+def gear_id(g, ask=True):
+    """What the emulator calls this game, from the file itself. None: that can't be told. ask: False only looks at what is known."""
+    f = g["file"]; end = os.path.splitext(f)[1].lower()
+    try: st = os.stat(f); key = [st.st_size, st.st_mtime_ns]
+    except OSError: return None
+    old = gear_kept()["ids"].get(f)
+    if old and old[:2] == key and len(old) == 3 and isinstance(old[2], str): return old[2]
+    if not ask: return None
+    i = None
+    try:
+        if g["app"] in (DOLPHIN, PRIMEHACK): i = disc_id(f, end)
+        elif g["system"] == "ps2" and end == ".iso": i = ps2_id(f)
+        elif g["system"] == "wiiu":
+            m = re.search(r"<title_id[^>]*>\s*(0005[0-9a-f]{12})\s*<", read(os.path.dirname(f) + "/app.xml", 20000), re.I); i = m and m[1].lower()
+            if not i:                                                        # inside a disc image: Cemu's own list of games knows
+                import html; l = re.findall(r'<title titleId="(00050000[0-9a-f]{8})".*?<path>(.*?)</path>', read(APPS + g["app"] + "/data/Cemu/title_list_cache.xml"), re.I | re.S); l = [(t.lower(), html.unescape(x)) for t, x in l]
+                i = next((t for t, x in l if x == f), None) or next((t for t, x in l if os.path.basename(x) == os.path.basename(f)), None)
+        elif g["system"] == "n64": i = (rom_hash("n64", f) or "").upper()
+    except (OSError, ValueError, IndexError, struct.error, subprocess.SubprocessError) as e: print("controls: a file can't be read:", type(e).__name__, file=sys.stderr)
+    if i:
+        with GEAR_LOCK: d = gear_kept(); d["ids"] = {k: v for k, v in d["ids"].items() if os.path.exists(k)}; d["ids"][f] = key + [i]; keep(GEAR_FILE, d)
+    return i or None
+def disc_id(f, end):
+    """A GameCube or Wii disc's ID, with r and its revision if it has one: SMNE01r2."""
+    with open(f, "rb") as i:
+        h = i.read(0x200); at = {b"CISO": 0x8000, b"RVZ\1": 0x58, b"WIA\1": 0x58, b"WBFS": 1 << h[8] if h[:4] == b"WBFS" and 9 <= h[8] <= 16 else 0}.get(h[:4], 0 if end in (".iso", ".gcm") else -1)
+        if at >= 0: i.seek(at); h = i.read(8)
+    if at >= 0 and re.fullmatch(rb"[A-Z0-9]{6}", h[:6]): return h[:6].decode() + (f"r{h[7]}" if h[7] else "")
+    if not installed(DOLPHIN): return None
+    t = subprocess.run(["flatpak", "run", "--command=dolphin-tool", DOLPHIN, "header", "-i", f], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20).stdout; m = re.search(r"^Game ID: ([A-Z0-9]{4,6})\s*$", t, re.M); r = re.search(r"^Revision: ([1-9]\d*)\s*$", t, re.M); return m and m[1] + (f"r{r[1]}" if r else "")
+def ps2_id(f):
+    """As PCSX2 names a game's settings: SLUS-20228_FE06A030."""
+    import array, operator
+    with open(f, "rb") as i:
+        def at(p, n): i.seek(p); return i.read(n)
+        _, data, find = disc_reader(at); c = find("SYSTEM.CNF"); m = c and re.search(r"BOOT2\s*=\s*cdrom0?:[\\/]*([^\s;]+)", data(c[0], min(c[1], 2047)).decode("latin-1")); e = m and find(m[1].replace("/", "\\"))
+        if not e: return None
+        b = array.array("I"); b.frombytes(data(*e)[:e[1] // 4 * 4]); crc = functools.reduce(operator.xor, b, 0)
+    n = m[1].replace("/", "\\").rpartition("\\")[2]; return (n.upper().replace("_", "-").replace(".", "") + "_" if re.fullmatch(r".{4}[_-].{3}\..{2,}", n) else "") + f"{crc:08X}"
+def and_all(l): l = list(dict.fromkeys(l)); return " and ".join(filter(None, (", ".join(l[:-1]), l[-1]))) if l else ""
+def gear_names(top, end):
+    """{name: file} of the profiles in this folder."""
+    try: return {n[:-len(end)]: f"{top}/{n}" for n in sorted(os.listdir(top), key=str.casefold) if n.lower().endswith(end) and not n.startswith((".", '"', " ")) and n[:-len(end)].strip() == n[:-len(end)] != "" and n.isprintable()}
+    except OSError: return {}
+def devices(l):
+    """Dolphin's and PCSX2's names of devices, as people say them."""
+    l = ["Steam Deck" if d.startswith("Steam ") else "keyboard and mouse" if d in ("Virtual core pointer", "Keyboard", "Pointer") else "controller" if d == "SDL" else d.removesuffix(" Controller") for d in l]; l = [d for d in l if d != "keyboard and mouse"] + [d for d in l if d == "keyboard and mouse"]; return ", ".join(dict.fromkeys(l))
+def gear_about(f):
+    """What a profile is for, in a few words, from the profile itself."""
+    b = read_bytes(f) or b""; t = b.decode("utf-8", "replace")
+    if f.lower().endswith(".xml"):
+        import html; kind = html.unescape((re.search(r"<type>([^<]*)", t) or ["", ""])[1]); l = [html.unescape(n) for a, n in re.findall(r"<api>([^<]*)</api>.*?<display_name>([^<]*)", t, re.S) if not a.startswith("DSU")]; return "  \u00b7  ".join(filter(None, ({"Wiimote": "Wii Remote"}.get(kind, kind), and_all("keyboard" if n == "Keyboard" else n for n in l))))
+    if "/inputprofiles/" in f or re.search(r"^\[Pad1\]", t, re.M):
+        l = {k: v for _, k, v in ini_lines(b, "Pad1")[0]}; kind = l.pop("Type", ""); return "  \u00b7  ".join(filter(None, ({"DualShock2": "DualShock 2", "None": "Nothing connected"}.get(kind, kind), devices(re.findall(r"\b(SDL|Keyboard|Pointer)(?:-\d+)?/", " ".join(l.values()))))))
+    l = {k: v for _, k, v in ini_lines(b, "Profile")[0]}; main = l.pop("Device", "").split("/", 2)[-1]; used = [v for k, v in l.items() if not k.startswith(("Options/", "Extension", "IMUIR/")) and v.strip()]
+    if not used: return "No buttons: nothing is connected"
+    named = [d for v in used for d in re.findall(r"`[^`:/]+/\d+/([^`:]+):", v)]; own = [main] if main and any("`" not in v or re.search(r"`[^`:]+`", v) for v in used) else []
+    kind = "Held sideways" if l.get("Options/Sideways Wiimote") == "True" else {"Classic": "Classic Controller", "None": ""}.get(l.get("Extension", ""), "With " + l.get("Extension", "") if l.get("Extension") else ""); return "  \u00b7  ".join(filter(None, (kind, devices(own + named))))
+def gear_slots(g, i):
+    """Where this game's choice is kept: [{what it is, file, section, key, what is in there now, the profiles and what they are for}]."""
+    app = g["app"]; top = APPS + app
+    def slot(head, f, section, key, names, tail=""): v = ini_get(read_bytes(f) or b"", section, key); return dict(head=head, file=f, section=section, key=key, value=v.removesuffix(tail) if v else None, names=names, tail=tail, app=app)
+    if app in (DOLPHIN, PRIMEHACK):
+        at = lambda key: next((f for f in ((f"{top}/data/dolphin-emu/GameSettings/{i}.ini",) if "r" in i else ()) if ini_get(read_bytes(f) or b"", "Controls", key)), f"{top}/data/dolphin-emu/GameSettings/{i.partition('r')[0]}.ini")
+        pads = lambda kind: {n: f for n, f in gear_names(f"{top}/config/dolphin-emu/Profiles/{kind}", ".ini").items() if "," not in n}
+        a, b = (("Wiimote", "WiimoteProfile1"), ("GCPad", "PadProfile1")); return [slot(h, at(k), "Controls", k, pads(d)) for h, (d, k) in ((("Wii Remote", a), ("GameCube controller, in games that take one", b)) if g["system"] == "wii" else (("", b),))]
+    if g["system"] == "ps2":
+        top += "/config/PCSX2"; where = read_bytes(top + "/inis/PCSX2.ini") or b""; d = lambda key, usual: os.path.join(top, ini_get(where, "Folders", key) or usual); s = d("GameSettings", "gamesettings"); f = f"{s}/{i}.ini"; old = f"{s}/{i[-8:]}.ini"
+        return [slot("", old if os.path.exists(old) and not os.path.exists(f) else f, "EmuCore", "InputProfileName", gear_names(d("InputProfiles", "inputprofiles"), ".ini"))]      # its older name counts only while there is no newer one
+    if g["system"] == "wiiu": top += "/config/Cemu"; return [slot("", f"{top}/gameProfiles/{i}.ini", "Controller", "controller1", {n: f for n, f in gear_names(top + "/controllerProfiles", ".xml").items() if not re.fullmatch(r"controller\d", n)}, ".xml")]
+    f = top + "/config/RMG/mupen64plus.cfg"; b = read_bytes(f) or b""; mine = f"{RMG_PAD}Profile 0 Game {i}"; names = re.findall(rb'^\[' + re.escape((RMG_PAD + "User Profile").encode()) + rb' "([^"\r\n]+)"\]', b, re.M); names = {n.decode("utf-8", "replace"): "" for n in names}; now = rmg_said(b, mine); s = gear_kept()["set"].get(f + "\n" + mine, {})
+    bare = lambda d: {k: x for k, x in (d or {}).items() if k != "UseGameProfile"}; v = None if now is None else s.get("value") if bare(s.get("said")) == bare(now) else next((n for n in names if rmg_said(b, rmg_user(n)) == bare(now)), ""); own = v == ""; v = None if now and now.get("UseGameProfile") == "False" else v
+    for n in names: l = rmg_said(b, rmg_user(n)); names[n] = {"None": "Nothing connected", "Automatic": "Any controller"}.get(l.get("DeviceName", ""), l.get("DeviceName", "")) if l.get("PluggedIn") != "False" else "Nothing connected"
+    return [dict(head="", file=f, section=mine, key="", value=v, names=names, tail="", app=app, own=own)]
+# RMG has no name to refer to for one game: it wants the whole profile there once more
+rmg_user = lambda n: f'{RMG_PAD}User Profile "{n}"'
+def rmg_said(b, section): l, head, _ = ini_lines(b, section); return None if head is None else {k: v for _, k, v in l}
+def rmg_set(b, section, name):
+    """Without this game's section, or with a copy of that profile in it."""
+    def part(s): _, head, lines = ini_lines(b, s); return lines, head, next((n for n in range(head + 1, len(lines)) if lines[n].startswith(b"[")), len(lines)) if head is not None else None
+    if name is not None: lines, a, z = part(rmg_user(name)); body = b"".join(lines[a + 1:z]).strip(b"\r\n")
+    lines, a, z = part(section)
+    if a is not None: del lines[a:z]
+    b = b"".join(lines)
+    return b if name is None else b.rstrip(b"\r\n") + b"\n\n\n" + f"[{section}]\n\nUseGameProfile = True\n".encode() + body + b"\n"
+def gear_set(g, s, name):
+    """Write a choice, or None for the usual controls. The emulator isn't running."""
+    with GEAR_LOCK:
+        d = gear_kept(); f = s["file"]; k = f + "\n" + (s["key"] or s["section"]); was = d["set"].pop(k, {}); b = read_bytes(f); made = bool(was.get("made")) or b is None or any(x.get("made") for y, x in d["set"].items() if y.startswith(f + "\n")); b = b or b""; new = {"game": g["id"], "value": name, "made": made}; also = was.get("also") if isinstance(was.get("also"), str) else ""
+        if not s["key"]:
+            b = rmg_set(b, s["section"], name)
+            if name is not None: new["said"] = rmg_said(b, s["section"])
+        else:
+            v = name and name + (s["tail"] if "." in name else ""); b = ini_set(b, s["section"], s["key"], f'"{v}"' if v and re.search("[#;]", v) else v)
+            if name is None: b = ini_set(b, s["section"], also, None) if also else b
+            elif g["app"] in (DOLPHIN, PRIMEHACK):                           # a profile does nothing while the usual controller there is a real one, or none
+                top = f"{APPS}{g['app']}/config/dolphin-emu/"; file, part, key, there, fine, want = ("WiimoteNew.ini", "Wiimote1", "Source", "WiimoteSource0", ("1",), "1") if s["key"][0] == "W" else ("Dolphin.ini", "Core", "SIDevice0", "PadType0", ("6",), "6")
+                usual = ini_get(read_bytes(top + file) or b"", part, key)
+                if also or usual not in (None, *fine) and ini_get(b, "Controls", there) is None: b = ini_set(b, "Controls", there, want); new["also"] = there
+        ini_write(f, b, made)
+        if name is not None: d["set"][k] = new
+        keep(GEAR_FILE, d)
+def gear_ready(g):
+    """Before a game starts: a profile that was chosen here and is gone, or that has changed in RMG. Returns the name of one that is gone."""
+    if not any(x.get("game") == g["id"] for x in gear_kept()["set"].values()): return ""
+    gone = ""
+    for s in gear_slots(g, gear_id(g) or "-"):
+        x = gear_kept()["set"].get(s["file"] + "\n" + (s["key"] or s["section"]))
+        if not x or x.get("game") != g["id"] or s["value"] != x.get("value"): continue      # changed in the emulator meanwhile: that counts
+        if s["value"] in s["names"]: s["key"] or {**rmg_said(read_bytes(s["file"]), rmg_user(s["value"])), "UseGameProfile": "True"} == x.get("said") or gear_set(g, s, s["value"])
+        elif s["key"]: gear_set(g, s, None); gone = s["value"]
+    return gone
+def app_open(app):
+    """Whether this emulator runs; yes if that can't be found out."""
+    try: return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5, check=True).stdout.split()
+    except (OSError, subprocess.SubprocessError): return True
+class Gear:
+    """Part of the launcher: which controls an emulator game uses, in the game's own menu."""
+    def gear_choice(self, g):
+        """Its line in the menu, if its emulator can have controls for one game."""
+        if g.get("app") not in GEAR or not g.get("system") or not g.get("file"): return []
+        try: i = gear_id(g, False); on = i and any(s["value"] is not None for s in gear_slots(g, i))
+        except (OSError, ValueError, AttributeError): on = False
+        return [("Controller\u2026" + "  \u2713" * bool(on), lambda: self.gear_panel(g))]
+    def gear_before(self, g):
+        """In the thread that starts it. Whatever goes wrong here must not keep a game from starting."""
+        if g.get("app") not in GEAR: return
+        try: gone = gear_ready(g)
+        except Exception as e: gone = ""; print("controls:", repr(e), file=sys.stderr)
+        gone and GLib.idle_add(self.say, f"{gone} isn't in {g['emulator']} any more, so {g['name']} has the usual controls", 8)
+    def gear_panel(self, g):
+        """Look first: what the game is called may take a moment the first time."""
+        self.settle(); self.panel.open("Controller: " + g["name"], [[self.update_choice("Close", self.panel.close)]], "One moment\u2026", wide=560, after=lambda: setattr(self, "gear_on", None)); me = self.gear_on = object()
+        def work():
+            try: i = gear_id(g); busy = app_open(g["app"])
+            except Exception as e: i = None; busy = False; print("controls:", type(e).__name__, file=sys.stderr)
+            self.soon(lambda: self.win and self.gear_on is me and self.gear_show(g, i, busy) and False)
+        threading.Thread(target=work, daemon=True).start()
+    def gear_show(self, g, i, busy=False, first=None, note="", down=0):
+        who = g["emulator"]; p = self.panel; again = lambda n, t="": self.gear_show(g, i, first=n, note=t, down=p.list.get_vadjustment().get_value() if p.list else 0)
+        def there():
+            p.close()
+            try: spawn(flat(g["app"])); self.say(f"Opening {who}\u2026", 3)
+            except OSError as e: self.say(f"{who} couldn't open: {e.strerror}.", 5)
+        foot = [self.update_choice(f"Open {who}", there), self.update_choice("Done", p.close)]; shut = f"{who} is open. Close it first, then choose here."
+        try: slots = gear_slots(g, i) if i else []
+        except (OSError, ValueError, AttributeError) as e: slots = []; i = None; print("controls:", type(e).__name__, file=sys.stderr)
+        if not i or not any(s["names"] or s["value"] is not None for s in slots): p.open("Controller: " + g["name"], [foot], f"{who} can't be asked which game this is, so its controls are chosen there: look for this game's own settings in {who}." if not i else f"{who} has no controller profiles yet, so there is nothing to choose from. " + GEAR[g["app"]].format(who) + " Then it shows here, and you can choose it for this game.", wide=560); return
+        rows = []
+        def pick(s, name, n):
+            if app_open(g["app"]): p.tell(shut); return
+            if s.get("own"): p.tell(f"This game has controls of its own, made in {who}. Remove or change them there, so that nothing of yours is lost."); return
+            try: gear_set(g, s, name)
+            except (OSError, ValueError, TypeError) as e: print("controls:", repr(e), file=sys.stderr); p.tell(f"That can't be saved: {getattr(e, 'strerror', None) or 'the file is damaged'}."); return
+            again(n, f"{g['name']} uses {name} from its next start on." if name else f"{g['name']} uses the usual controls, like your other games.")
+        for s in slots:
+            now = s["value"]; l = [("The usual ones", "Like your other games", None)] + [(n, gear_about(f).removeprefix(n + "  \u00b7  ") if s["key"] else f, n) for n, f in s["names"].items()]
+            if now is not None and now not in s["names"]: l.append((now or "Its own", f"Made in {who}" if s.get("own") else "Set in " + who if "," in now else "Isn't there any more", now))
+            for k, (name, about, v) in enumerate(l):
+                n = len(rows); r = self.saves_line(name, about, (lambda s=s, v=v, n=n: pick(s, v, n)) if v is None or v in s["names"] else lambda: p.tell(f"That one can't be chosen here. Choose another one, or look in {who}."), v == now); r[0].on_ = v == now; r[0].get_child().get_children()[1].set_max_width_chars(62)
+                if k == 0 and s["head"]: r[0].head = s["head"]
+                rows.append(r)
+        aim = rows[first][0] if first is not None and first < len(rows) else next(r[0] for r in rows if r[0].on_); many = len(rows) > 8
+        p.open("Controller: " + g["name"], [foot, *rows] if many else [*rows, foot], note or (shut if busy else f"Choose the controls for this game. They count wherever you start it, also in {who}, and your other games keep theirs."), wide=620, first=aim, fixed=1 if many else None, down=down)
 
 class Saving:
     """Part of the launcher: the Save syncing panel, and what happens to saves around a game."""
@@ -4023,7 +4249,7 @@ class Night:
             row[0].text = text; pick(getattr(self, name))
         self.panel.open("Screensaver", [*rows, [self.update_choice("Start now", lambda: (self.panel.close(), self.act("saver"))), self.update_choice("Done", self.panel.close)]], "After this time without any input, your games drift by in this window. Any key, button or mouse movement brings everything back; Enter or A chooses the game in front.", wide=560, first=next(b for b in rows[0] if b.value == self.rest))
 
-class Launcher(Gtk.Application, Night, Details, Achievements, Saving, Updates, Extras, Keys):
+class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -4704,7 +4930,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Saving, Updates, E
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
             early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
-                self.saves_before(g)
+                self.gear_before(g); self.saves_before(g)
                 try: p = spawn(cmd, g.get("at") or HOME)
                 except OSError as e: why = f"{g['name']} couldn't start: {e.strerror}."
             try:
