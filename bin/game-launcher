@@ -1579,7 +1579,7 @@ class Covers(Gtk.Box):
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
-        self.tools = t = Deeds(app, self.here); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
+        self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
     def tooled(self):
         """Its buttons for the chosen game, as many as fit."""
         g = self.here() if self.mode == "spotlight" and not self.spin else None; t = self.tools
@@ -2280,7 +2280,7 @@ def hero(g):
 class Deeds(Gtk.Box):
     """The buttons for the chosen game, who(): in List and in Spotlight."""
     def __init__(self, app, who):
-        super().__init__(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); self.get_style_context().add_class("deeds"); self.all = {}
+        super().__init__(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); self.all = {}
         for k, name, do in (("play", "\u25b6  Play", app.start), ("star", "", lambda g: app.favorite()), ("cover", "Cover", app.artwork), ("trailer", "Trailer", app.trailer), ("more", "More", app.game_menu)):
             b = self.all[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True); b.get_style_context().add_class("go" if k == "play" else "do"); b.set_visible(k != "trailer"); b.connect("clicked", lambda _b, do=do: who() and do(who())); self.pack_start(b, False, False, 0)
     def mark(self, on): t = "\u2605  Favorite" if on else "\u2606  Favorite"; b = self.all["star"]; b.get_label() != t and b.set_label(t)
@@ -5145,7 +5145,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
         if a: css += accented(a, p)
         css += under_mouse(p, filled(a, p) if a else None, self.over == "Steam" or name == "steam" and not self.over)
-        dark, ink, hot = ("#" + "".join(f"{round(v * 255):02x}" for v in x) for x in dusk()); css += f".deeds .tally label {{ color: {ink}; }} .deeds .tally progress {{ background: {hot}; }} .deeds .tally trough {{ background: {blend(dark, ink, .3)}; }} .deeds .tally:hover, .deeds .tally.aim {{ background: {blend(dark, ink, .18)}; }}" + (f" .deeds .do:not(.aim):not(:hover) {{ background: {blend(dark, ink, .13)}; }}" if sum(GL.BACK) < 1.5 else "")      # on Spotlight's picture
+        dark, ink, hot = ("#" + "".join(f"{round(v * 255):02x}" for v in x) for x in dusk()); css += f".deeds .tally label {{ color: {ink}; }} .deeds .tally progress {{ background: {hot}; }} .deeds .tally trough {{ background: {blend(dark, ink, .3)}; }} .deeds .tally:hover, .deeds .tally.aim {{ background: {blend(dark, ink, .18)}; }}" + (f" .deeds .do:not(.aim):not(:hover) {{ background: {blend(dark, ink, .2)}; }}" if sum(GL.BACK) < 1.5 else "")      # on Spotlight's picture
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
             if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
