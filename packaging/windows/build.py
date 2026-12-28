@@ -39,7 +39,7 @@ while todo:
     done.add(f); todo += [dlls[n.lower()] for n in imports(f) if n.lower() in dlls]
     if f.startswith((src, film)): shutil.copy(f, rt + "/bin")
 with open(rt + "/PACKAGES.txt", "a") as o:                                   # what the trailers add, and its licenses
-    parts = "gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-bad-libs orc libsoup3 nghttp2 libpsl libunistring libidn2 nettle openh264 faad2 glib-networking".split(); o.writelines(l for l in open(work + "/x/film/PACKAGES.txt") if l.split(" ")[0] in parts)
+    parts = "gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-bad-libs orc libsoup3 nghttp2 libpsl libunistring libidn2 nettle openh264 faad2 glib-networking libogg libvorbis opus flac mpg123".split(); o.writelines(l for l in open(work + "/x/film/PACKAGES.txt") if l.split(" ")[0] in parts)
     for p in parts: d = f"/share/licenses/{p}"; os.path.isdir(film + d) and shutil.copytree(film + d, rt + d, dirs_exist_ok=True)
 run("glib-compile-schemas", rt + "/share/glib-2.0/schemas")
 loaders = rt + "/lib/gdk-pixbuf-2.0/2.10.0"

@@ -37,7 +37,7 @@ class Platforms(unittest.TestCase):
         self.assertEqual(g["Wind Isle"]["cmd"], [A + "Dolphin.app/Contents/MacOS/Dolphin", "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f + "gc/Wind Isle (USA).iso"]); self.assertEqual(g["Night Drive"]["cmd"][0], A + "PCSX2-v2.4.app/Contents/MacOS/PCSX2")
         self.assertEqual(g["Block Hero"]["cmd"], [A + "RetroArch.app/Contents/MacOS/RetroArch", "-f", "-L", cores + "mesen_libretro.dylib", f + "nes/Block Hero (USA).nes"]); self.assertIn("mupen64plus_next_libretro.dylib", g["Canyon"]["cmd"][3])
         self.assertNotIn("Halls", g); self.assertIn("Star Knight", g); self.assertEqual(g["Roblox"]["cmd"], [A + "Roblox.app/Contents/MacOS/RobloxPlayer"])
-        with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Block Hero"])); self.assertIn("needs a core", m.trouble(g["Star Knight"]))
+        with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Block Hero"])); self.assertIn("needs one more part", m.trouble(g["Star Knight"]))
         with mock.patch.object(m, "emulator_open", return_value=True): self.assertIn("already open", m.trouble(g["Wind Isle"]))
         ps = "  10    10 S    /bin/sh\n  11    11 S+   " + g["Star Miner"]["folder"] + "/Star.app/Contents/MacOS/star --x\n  12    77 S    dolphin\n  13    78 Z    (gone)\n"
         with mock.patch.object(m.subprocess, "run", return_value=mock.Mock(stdout=ps)):
@@ -136,6 +136,18 @@ class Platforms(unittest.TestCase):
                 asked = []; a = mock.Mock(group="NES"); a.group = m.SYSTEMS["nes"][0]
                 with mock.patch.object(m, "spawn", asked.append): m.Launcher.open_roms(a)
                 self.assertEqual(asked, [["open", os.path.normpath(top + "/nes")]])
+    def test_first_start(self):
+        """ROMs that are somewhere already, Steam, and an emulator that is missing, on Windows; and settings that only Linux has."""
+        h = self.home; e = {"LOCALAPPDATA": h + "/L", "ProgramFiles": h + "/PF", "ProgramFiles(x86)": h + "/PF86", "SystemDrive": h + "/C"}
+        with mock.patch.object(subprocess, "run"): m = self.load("win32", e)
+        put(h + "/D/ROMs/snes/Star Knight (USA).sfc"); put(h + "/E/Games/ROMs/nes/A.nes"); put(h + "/E/Games/ROMs/nes/B.nes"); put(h + "/Games/ROMs/ps1/Orbit/Orbit.cue"); put(h + "/Games/ROMs/ps1/Orbit/Orbit.bin")
+        with mock.patch.dict(os.environ, e), mock.patch.object(m, "drives", lambda: [h + "/D", h + "/E"]), mock.patch.object(m, "spawn") as s:
+            self.assertEqual(m.old_roms(), [(2, h + "/E/Games/ROMs"), (1, h + "/D/ROMs")]); self.assertFalse(m.unasked()); g = self.games(m); self.assertEqual(g["Orbit"]["file"], h + "/Games/ROMs/ps1/Orbit/Orbit.cue")
+            self.assertFalse(m.has_steam()); put(h + "/PF86/Steam/steam.exe"); self.assertTrue(m.has_steam()); m.open_steam(); s.assert_called_with([h + "/PF86/Steam/steam.exe"])
+            self.assertEqual(m.lacking(g["Halls"]), ("Xenia", [])); self.assertEqual(m.lacking(g["Block Hero"]), ("RetroArch", [])); put(h + "/Games/Emulators/xenia/xenia_canary.exe"); self.assertIsNone(m.lacking(g["Halls"]))      # installed meanwhile
+            put(h + "/C/RetroArch-Win64/retroarch.exe"); self.assertIsNone(m.lacking(g["Block Hero"])); self.assertIn("Online Updater", m.trouble(g["Block Hero"])); self.assertTrue(all(x[2] in m.SITES for x in m.SYSTEMS.values()))
+            m.keep_roms(h + "/D/ROMs"); self.assertEqual(m.rom_folder(), h + "/D/ROMs"); self.assertTrue(m.store("menu-x", 1)[0].startswith(m.DATA)); self.assertEqual(m.brief("D:/ROMs/nes"), "D:\\ROMs\\nes")
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(m.os.path, "isdir", lambda d: d in ("C:/", "D:/")): self.assertEqual(m.drives(), ["C:", "D:"])
     def test_xinput(self):
         with mock.patch.object(subprocess, "run"): m = self.load("win32", {"LOCALAPPDATA": self.home + "/L"})
         seen = []; pad = m.XPad(seen.append); now = {"b": 0, "lt": 0, "x": 0, "y": 0}
