@@ -4510,7 +4510,7 @@ class Peek:
     def __init__(self, G, uri, long, got):
         self.G, self.got, self.long = G, got, long; self.step = max(1., long / 60); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = G.ElementFactory.make("playbin"); self.see = G.ElementFactory.make("gdkpixbufsink")
         if not self.see: self.dead = True; return
-        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
+        self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.ear = self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
     def slot(self, t): return max(0, min(int(t / self.step + .5), int((self.long - .2) / self.step)))
     def ask(self, t):
         """The picture for this moment, or the closest one there is up to now, or None."""
@@ -4528,7 +4528,7 @@ class Peek:
                 p = self.see.get_property("last-pixbuf"); self.pics[self.now] = p and p.scale_simple(self.WIDE, max(1, round(self.WIDE * p.get_height() / p.get_width())), GdkPixbuf.InterpType.BILINEAR); self.got(self.now)
             self.next()
     def stop(self):
-        if not self.dead: self.dead = True; self.bus.remove_signal_watch(); self.p.set_state(self.G.State.NULL)
+        if not self.dead: self.dead = True; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.p.set_state(self.G.State.NULL)      # disconnected: or the player would hold this, and this the player, for good
 def direct(G):
     """A video output that draws straight into a window of its own on the graphics card, or None. Through GTK the processor would have to paint every picture, and the launcher's window with it."""
     try: gi.require_version("GstVideo", "1.0"); from gi.repository import GstVideo
@@ -4562,7 +4562,7 @@ class Film:
         box = self.box = a.card.get_child(); self.own and box.get_style_context().add_class("own"); self.head = box.get_children()[0]
         for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
         a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
-        bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
+        self.ear = bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
     # --- how it looks
     def lent(self, w):
         """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
@@ -4691,7 +4691,7 @@ class Film:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
