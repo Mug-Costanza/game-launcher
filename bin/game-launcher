@@ -82,6 +82,25 @@ def swap_in(new, f):
         except PermissionError:
             if SYS != "win" or n == 39: raise
             time.sleep(.05)
+def family():
+    """Windows: {number: (its parent's number, when it started, its file or name)} of every program that is running, as far as Windows tells."""
+    k = ctypes.WinDLL("kernel32"); P, U = ctypes.c_void_p, ctypes.c_uint; files = dict(open_programs()); out = {}
+    class One(ctypes.Structure): _fields_ = [("size", U), ("used", U), ("id", U), ("heap", P), ("module", U), ("threads", U), ("parent", U), ("base", ctypes.c_int), ("flags", U), ("name", ctypes.c_wchar * 260)]
+    k.CreateToolhelp32Snapshot.restype = k.OpenProcess.restype = P; k.CloseHandle.argtypes = (P,); k.GetProcessTimes.argtypes = (P,) * 5; k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (P, P); s = k.CreateToolhelp32Snapshot(2, 0); o = One(size=ctypes.sizeof(One)); more = k.Process32FirstW(s, ctypes.byref(o))
+    while more:
+        t = (ctypes.c_ulonglong * 4)(); h = k.OpenProcess(0x1000, 0, o.id) if o.id else None
+        if h: k.GetProcessTimes(h, *(ctypes.byref(t, 8 * n) for n in range(4))); k.CloseHandle(h)
+        out[o.id] = o.parent, t[0] / 1e7 - 11644473600 if t[0] else 0, files.get(o.id) or o.name; more = k.Process32NextW(s, ctypes.byref(o))
+    k.CloseHandle(s); return out
+def begun(kind, ident, since):
+    """Windows: what this start has set going so far, and everything that came from it: for canceling. Steam's games are known by their folder."""
+    all_ = family(); same = lambda f: os.path.normcase(f).replace("\\", "/").rstrip("/").lower(); tops = ()
+    if kind == "steam": tops = tuple(filter(None, (next((f"{l}/steamapps/common/{d}" for l in (*steam_folders(), STEAM) for d in [field(read(f"{l}/steamapps/appmanifest_{i}.acf"), "installdir")] if d), "") for i in ident.split(","))))
+    elif kind in ("folder", "started"): tops = (ident, os.path.realpath(ident))
+    tops = tuple(same(t) + "/" for t in tops); fresh = {p for p, (_, at, _) in all_.items() if at >= since - 2}
+    found = {p for p in fresh if tops and same(all_[p][2]).startswith(tops) or kind in ("own", "program") and str(p) == ident}; more = found
+    while more: more = {p for p in fresh - found if all_[p][0] in more and all_[p][1] >= all_[all_[p][0]][1]}; found |= more      # numbers are used again: a child is never older
+    return found - {os.getpid()}
 def become(cmd):
     """Go on as another program. Windows has no such thing: there it is started, and this one ends."""
     if SYS == "win": subprocess.Popen(cmd, **QUIET)
@@ -110,6 +129,7 @@ def running(kind, ident):
     return [int(d) for d in filter(str.isdigit, os.listdir("/proc")) if plays(d, kind, ident)]
 def started(kind, ident, since):
     """The same, but only what began after that moment, and everything it started: for canceling. A file that is open in the game's folder is left alone."""
+    if SYS == "win": return begun(kind, ident, since)
     boot = int(re.search(r"^btime (\d+)", open("/proc/stat").read(), re.M)[1]); tick = os.sysconf("SC_CLK_TCK"); above = {}; age = {}
     for d in map(int, filter(str.isdigit, os.listdir("/proc"))):
         try: f = open(f"/proc/{d}/stat").read().rpartition(")")[2].split(); above[d] = int(f[1]); age[d] = boot + int(f[19]) / tick if f[0] != "Z" else 0
@@ -190,7 +210,7 @@ if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.re
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
-LOGODIR = DATA + "/logos"; ARTWORK = HOME + "/.local/bin/game-artwork"; EMUS = []
+LOGODIR = DATA + "/logos"; CACHE = HOME + "/.cache/game-launcher" if SYS == "linux" else DATA + "/cache"; ARTWORK = HOME + "/.local/bin/game-artwork"; EMUS = []
 def folders(setting, file):
     """More folders on Mac and Windows: from an environment variable, and one a line from a text file in the data folder."""
     try: lines = open(f"{DATA}/{file}", encoding="utf-8-sig", errors="replace").read().splitlines()
@@ -210,6 +230,7 @@ VERSION = "1.1.0"                                                           # th
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|steamvr|blender$|wallpaper engine)", re.I)
 flat = (lambda app, *a: [emulator(app) or app, *(x for x in a if not x.startswith("--command"))]) if SYS != "linux" else lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
 #         name, emulator, flatpak (None = Xenia's own script), file endings, extra folders
+DOLPHIN = "org.DolphinEmu.dolphin-emu"
 SYSTEMS = {
     "gc": ("GameCube", "Dolphin", "org.DolphinEmu.dolphin-emu", (".ciso", ".iso", ".gcm", ".gcz", ".rvz", ".wia"), [HOME + "/Games/GC"]),
     "wii": ("Wii", "Dolphin", "org.DolphinEmu.dolphin-emu", (".wbfs", ".iso", ".ciso", ".gcz", ".rvz", ".wia", ".wad"), []),
@@ -280,10 +301,11 @@ def table(path, *keys):
         for k in keys: d = d[k]
         return d if isinstance(d, (list, dict)) else []
     except (OSError, ValueError, KeyError, TypeError): return []
+def heroic_folders(): return {"linux": lambda: (HOME + "/.config/heroic", HOME + "/.var/app/com.heroicgameslauncher.hgl/config/heroic"), "mac": lambda: (HOME + "/Library/Application Support/heroic",), "win": lambda: (roaming() + "/heroic",)}[SYS]()
 def heroic_games():
     """Installed games in Heroic: Epic, GOG, Amazon and others. Its own files are read, no store is asked."""
     app = "com.heroicgameslauncher.hgl"; run = starter("heroic", app) if SYS == "linux" else ["open"] if (mac_app("Heroic.app") if SYS == "mac" else opens("heroic")) else None; seen = set()
-    for top in {"linux": (HOME + "/.config/heroic", f"{HOME}/.var/app/{app}/config/heroic"), "mac": (HOME + "/Library/Application Support/heroic",), "win": (roaming() + "/heroic",)}[SYS] if run else ():
+    for top in heroic_folders() if run else ():
         there = {}                                                             # what is installed, by runner and name: the folder
         d = table(top + "/legendaryConfig/legendary/installed.json"); there["legendary"] = {k: v.get("install_path") or "" for k, v in d.items() if isinstance(v, dict) and not v.get("is_dlc")} if isinstance(d, dict) else {}
         there["gog"] = {str(v["appName"]): v.get("install_path") or "" for v in table(top + "/gog_store/installed.json", "installed") if isinstance(v, dict) and v.get("appName") and not v.get("is_dlc")}
@@ -522,17 +544,35 @@ def windows_app(dirs, exes):
 def emulator(app):
     if app not in FOUND: dirs, exes, bundle = EMULATORS[app]; FOUND[app] = windows_app(dirs, exes) if SYS == "win" else mac_app(bundle) if bundle else None
     return FOUND[app]
-def emulator_open(app):
-    """Whether an emulator is open now."""
+def emulator_open(app, unknown=False):
+    """Whether an emulator is open now. unknown: the answer if that can't be found out."""
     try:
-        if SYS == "linux": return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5).stdout.split()
-        f = emulator(app) or app; out = subprocess.run(["ps", "-axo", "comm="] if SYS == "mac" else ["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace", timeout=8, **QUIET).stdout
-        return f in out.splitlines() if SYS == "mac" else f'"{os.path.basename(f)}"'.lower() in out.lower()
-    except (OSError, subprocess.SubprocessError): return False
-def config(app, *places):
-    """The first of an emulator's own folders that is there: beside its program (portable) or where the system keeps such things."""
-    base = os.path.dirname(emulator(app) or ""); docs = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or HOME + "/Documents"
-    return next((d for d in (x.format(here=base, docs=docs, home=HOME, roaming=os.environ.get("APPDATA", "")) for x in places) if os.path.isdir(d)), None)
+        if SYS == "linux": return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5, check=unknown).stdout.split()
+        f = emulator(app) or app
+        if SYS == "win": l = [os.path.basename(x).casefold() for _, x in open_programs()]; return os.path.basename(f).casefold() in l if l else unknown
+        return f in subprocess.run(["ps", "-axo", "comm="], capture_output=True, text=True, errors="replace", timeout=8).stdout.splitlines()
+    except (OSError, subprocess.SubprocessError): return unknown
+def emulator_home(app):
+    """Mac and Windows: the folder with an emulator's settings and saves, by the same rules as the emulator itself: beside its program, or where the system keeps such things. None if it can't be known."""
+    here = os.path.dirname(emulator(app) or "").replace("\\", "/" if SYS == "win" else "\\"); has = lambda *names: here and any(os.path.exists(f"{here}/{n}") for n in names); docs = (GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or HOME + "/Documents").replace("\\", "/" if SYS == "win" else "\\"); name = app.split(".")[-1]
+    if SYS == "mac": return {DOLPHIN: "Dolphin", "Cemu": "Cemu", "Azahar": "Azahar", "PCSX2": "PCSX2"}.get(app if app == DOLPHIN else name) and f"{HOME}/Library/Application Support/{'Dolphin' if app == DOLPHIN else name}"
+    if app == DOLPHIN:
+        key = r"Software\Dolphin Emulator"; own = registry(key, "UserConfigPath")
+        if has("portable.txt") or here and str(registry(key, "LocalUserConfig")) == "1": return here + "/User"
+        return clean_path(own) if own else next((d for d in [docs + "/Dolphin Emulator"] if os.path.isdir(d)), roaming() + "/Dolphin Emulator")
+    if app == PRIMEHACK: return here + "/User" if has("portable.txt") else None      # else it could be Dolphin's
+    if name == "Cemu": return here + "/portable" if has("portable") else here if has("settings.xml") else roaming() + "/Cemu"
+    if name == "RMG": return here if has("portable.txt", "Config/mupen64plus.cfg") else roaming() + "/RMG"
+    if name == "Azahar": return here + "/user" if has("user") else roaming() + "/Azahar"
+    if name == "PCSX2": return here if has("portable.ini", "portable.txt") else docs + "/PCSX2"
+    if name == "PPSSPP": return here + "/memstick" if here and not has("installed.txt") else clean_path(read(here + "/installed.txt").lstrip("\ufeff")) or docs + "/PPSSPP" if here else docs + "/PPSSPP"
+    if name == "melonDS": return here if has("melonDS.toml", "melonDS.ini") else roaming() + "/melonDS"
+    if app == "xenia": return here if has("content", "portable.txt") or not os.path.isdir(docs + "/Xenia") else docs + "/Xenia"
+    return {"Flycast": here + "/data", "RetroArch": here, "RPCS3": here + "/portable" if has("portable") else here}.get(name) if here else None
+def place(app, at):
+    """Where an emulator keeps something. at: its place in the flatpak's folder on Linux, such as config/PCSX2/inis; the other systems have settings and saves together."""
+    if SYS == "linux": return f"{HOME}/.var/app/{app}/{at}"
+    kind, _, rest = (at + "/").split("/", 2); top = emulator_home(app); rest = "Config/" + rest if kind == "config" and app.split(".")[-1] in ("dolphin-emu", "primehack", "RMG") else rest; return f"{top or DATA + '/no folder'}/{rest}".rstrip("/")
 def installed(app): return emulator(app) is not None if SYS != "linux" else any(os.path.isdir(d + "/flatpak/app/" + app) for d in ("/var/lib", HOME + "/.local/share"))
 
 # --- the other consoles: they show up as soon as there are games in their folder. Folders (any of them, in the ROMs folders), name, where the box art is, file endings (the first ones go first),
@@ -567,7 +607,7 @@ for k, (d, n, _box, e, _cores, own) in MORE.items():
     app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [])
 def own_roms():
     """The ROMs folder that the user chose, or nothing."""
-    d = read(DATA + "/roms-folder").strip("\n"); return d if d.startswith("/") and "\0" not in d else ""
+    d = read(DATA + "/roms-folder").strip("\n"); return d if os.path.isabs(d) and "\0" not in d else ""
 def roms(): return [own_roms()] if own_roms() else USUAL_ROMS
 def rom_folder():
     """Where ROMs belong: the chosen folder, or the usual one that is there, or else the one to make, on the games drive if there is one."""
@@ -661,7 +701,7 @@ class Sync:
         """Read it all again; this may take a moment, so not in the window's own thread. True if anything changed."""
         old = self.folders, self.why; self.why = ""; got = {}; self.moving = False
         try:
-            text = next((t for t in (read(p) for p in {"linux": lambda: (HOME + "/.local/state/syncthing/config.xml", HOME + "/.config/syncthing/config.xml"), "mac": lambda: (HOME + "/Library/Application Support/Syncthing/config.xml",), "win": lambda: (LOCAL + "/Syncthing/config.xml",)}[SYS]()) if t), "")
+            text = syncthing_text()
             if not text: self.folders = {}; return old != (self.folders, self.why)      # not used here
             import urllib.request                                                # only needed here, and slow to load
             gui = re.search(r"<gui\b.*?</gui>", text, re.S)[0]; self.key = re.search(r"<apikey>(.*?)</apikey>", gui)[1]; port = re.search(r"<address>.*?:(\d+)</address>", gui)[1]; self.at = "127.0.0.1:" + port
@@ -705,7 +745,9 @@ class Sync:
 def save_sets():
     """{key: the folder of one kind of saves}. what: patterns under it; deep: how many folders make one game's save, which is then kept or replaced as a whole (0: each file by itself)."""
     out = {}; any_ = lambda *ends: "|".join(p + "*." + e for e in ends for p in ("", "**/"))
-    def add(key, who, app, name, at, what, deep=0, only="", state=False): out[key] = dict(key=key, who=who, app=app, name=name, at=f"{HOME}/.var/app/{app}/{at}" if app else HOME + at, what=what.split("|"), deep=deep, only=only.split(), state=state)
+    def add(key, who, app, name, at, what, deep=0, only="", state=False):
+        if SYS != "linux" and not emulator_home(app := app or "xenia"): return
+        out[key] = dict(key=key, who=who, app=app, name=name, at=HOME + at if not app else place(app, at) if app != "xenia" else emulator_home(app) + "/content", what=what.split("|"), deep=deep, only=only.split(), state=state)
     for key, who, app in (("dolphin", "Dolphin", "org.DolphinEmu.dolphin-emu"), ("primehack", "PrimeHack", PRIMEHACK)):
         d = "data/dolphin-emu/"; add(key + "-gc", who, app, "GameCube", d + "GC", "*/Card ?/*.gci|MemoryCard?.*.raw", 0, "gc"); add(key + "-wii", who, app, "Wii", d + "Wii/title", "|".join(f"0001000{n}/*/data/**" for n in (0, 1, 4)), 2, "wii")
         add(key + "-gba", who, app, "Game Boy Advance", d + "GBA/Saves", "*.sav", 0, "gc"); add(key + "-states", who, app, "Save states", d + "StateSaves", "*.s[0-9][0-9]", 0, "gc wii", True)
@@ -722,27 +764,30 @@ def save_sets():
 NOT_SYNCED = {"app.xemu.xemu": "Xbox (xemu keeps them inside a whole hard disk, with system files)", "io.github.ryubing.Ryujinx": "Switch (Ryujinx numbers its saves differently on each computer)"}
 def pattern(p): return "".join({"**": ".*", "*": "[^/]*", "?": "[^/]"}.get(t) or (t if t[0] == "[" and len(t) > 1 else re.escape(t)) for t in re.findall(r"\*\*|\[[^]/]+\]|.", p))
 def emulator_of(g): return next((s["who"] for s in save_sets().values() if (s["app"] == g.get("app") if s["app"] else g.get("system") == "xbox360" or g["id"] == "emulator:Xenia")), None)      # the one whose saves this game has, or None
-def tool(name): return shutil.which(name, path=os.pathsep.join((os.environ.get("PATH", os.defpath), HOME + "/.local/bin", HOME + "/bin")))
-def has_syncthing(): return bool(tool("syncthing")) or installed("me.kozec.syncthingtk") or installed("com.github.zocker_160.SyncThingy")
-def syncthing_text(): return next((t for t in (read(HOME + p) for p in ("/.local/state/syncthing/config.xml", "/.config/syncthing/config.xml")) if t), "")
+def tool(name): return shutil.which(name, path=os.pathsep.join((os.environ.get("PATH", os.defpath), *((HOME + "/.local/bin", HOME + "/bin") if SYS != "win" else (LOCAL + "/Microsoft/WinGet/Links", HOME + "/scoop/shims", *(f"{d}/{name}" for d in (PF, LOCAL + "/Programs", roaming())), PF + "/Syncthing", roaming() + "/SyncTrayzor")))))
+def has_syncthing(): return bool(tool("syncthing") or syncthing_text()) if SYS != "linux" else bool(tool("syncthing")) or installed("me.kozec.syncthingtk") or installed("com.github.zocker_160.SyncThingy")
+def syncthing_text(): return next((t for t in map(read, {"linux": lambda: (HOME + "/.local/state/syncthing/config.xml", HOME + "/.config/syncthing/config.xml"), "mac": lambda: (HOME + "/Library/Application Support/Syncthing/config.xml",), "win": lambda: (LOCAL + "/Syncthing/config.xml",)}[SYS]()) if t), "")
 def syncthing_paths():
     """The folders that Syncthing shares with another device, from its settings, so also while it isn't running."""
     if not has_syncthing(): return []
     import html; t = re.sub(r"<defaults>.*?</defaults>", "", syncthing_text(), flags=re.S)
-    return [os.path.realpath(os.path.expanduser(html.unescape(a))) for a, inside in re.findall(r'<folder\b[^>]*?\bpath="([^"]*)"[^>]*>(.*?)</folder>', t, re.S) if inside.count("<device ") > 1]
-def within(a, b): return a == b or a.startswith(b.rstrip("/") + "/")
+    return [real(os.path.expanduser(html.unescape(a))) for a, inside in re.findall(r'<folder\b[^>]*?\bpath="([^"]*)"[^>]*>(.*?)</folder>', t, re.S) if inside.count("<device ") > 1]
+def real(p):
+    """Where this really is, without links, and with / on Windows too."""
+    p = os.path.realpath(p); return p.replace("\\", "/").removeprefix("//?/") if SYS == "win" else p
+def within(a, b): a, b = (a.casefold(), b.casefold()) if SYS == "win" else (a, b); return a == b or a.startswith(b.rstrip("/") + "/")
 def touching(a, paths): return any(within(a, p) or within(p, a) for p in paths)
 SAVED = DATA + "/saves"; PART = ".all-games-part"; OLDER = "Older versions"; WAYS = ("syncthing", "Syncthing"), ("cloud", "Cloud drive"), ("off", "Off"); BEFORE = 12      # seconds that a game waits for its saves at most
 def good_folder(t): return isinstance(t, str) and 0 < len(t) <= 200 and t == t.strip() and not re.search(r'[\0-\x1f\x7f:\\*?"<>|]', t) and all(p.strip(". ") and p[0] != "." for p in t.split("/")) and OLDER not in t.split("/")
 def saves_choice(s):
     """What the state file says about save syncing. What makes no sense there counts as not chosen."""
-    d = s.get("saves") if isinstance(s, dict) else None; d = d if isinstance(d, dict) else {}; r, f, k = d.get("remote"), d.get("folder"), d.get("skip"); ok = isinstance(r, str) and bool(re.fullmatch(r"[\w+@.][\w+@. -]*", r)) and good_folder(f)
+    d = s.get("saves") if isinstance(s, dict) else None; d = d if isinstance(d, dict) else {}; r, f, k = d.get("remote"), d.get("folder"), d.get("skip"); ok = isinstance(r, str) and not (SYS == "win" and len(r) == 1) and bool(re.fullmatch(r"[\w+@.][\w+@. -]*", r)) and good_folder(f)
     return {"way": d.get("way") if d.get("way") in [k for k, _ in WAYS] and (ok or d.get("way") != "cloud") else "", "remote": r if ok else "", "folder": f if ok else "", "skip": sorted({x for x in k if isinstance(x, str)} & save_sets().keys()) if isinstance(k, list) else [], "states": d.get("states") is True}
 def write_json(f, d):
     """Whole or not at all, also when the PC is switched off right then."""
     os.makedirs(os.path.dirname(f), exist_ok=True)
     with open(f + ".new", "w") as o: json.dump(d, o); o.flush(); os.fsync(o.fileno())
-    os.replace(f + ".new", f)
+    swap_in(f + ".new", f)
 def read_json(f):
     try: d = json.load(open(f)); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
@@ -769,6 +814,7 @@ def when_there(t):
 def mb(n): return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB" if n >= 1e5 else f"{max(1, round(n / 1e3))} KB" if n else "empty"
 class NoSync(Exception):
     """Why saves can't be synced, in words for the user."""
+NO_NAME = re.compile(r'[\\:*?"<>|]|[. ](/|$)|(^|/)(con|prn|aux|nul|com\d|lpt\d)(\.|/|$)', re.I)      # Windows can't have such a file, or it would land somewhere else
 class Cloud:
     """Emulator saves, copied to a cloud drive and back with rclone. It has no window; the launcher runs it before a game, and as a program of its own after one.
     Nothing is deleted, here or there, because the other side doesn't have it. A file that is replaced is first copied to a folder with the date. What both sides had after the last sync is kept as a list with checksums; only
@@ -779,7 +825,7 @@ class Cloud:
         """False if another run has it. rclone gets it too, so it stays locked as long as anything still copies."""
         os.makedirs(SAVED, exist_ok=True); f = open(SAVED + "/lock", "w"); end = time.monotonic() + wait
         while True:
-            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); self.held = f; return True
+            try: hold(f, False); self.held = f; return True
             except OSError:
                 if time.monotonic() >= end: f.close(); return False
             time.sleep(.2)
@@ -787,6 +833,7 @@ class Cloud:
     def is_open(self, who):
         """Whether that emulator runs. If this can't be found out, the answer is yes: its saves are left alone then."""
         app = next(s["app"] for s in self.sets.values() if s["who"] == who)
+        if SYS != "linux": return emulator_open(app, True)
         if app and not tool("flatpak"): return False
         try:
             if app: return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5, check=True).stdout.split()
@@ -802,7 +849,7 @@ class Cloud:
         exe = tool("rclone"); left = self.end - time.monotonic()
         if not exe: raise NoSync("rclone isn't installed")
         if left <= 0: raise NoSync("the cloud drive took too long")
-        p = subprocess.Popen([exe, *a, "--ask-password=false", "--retries", "1" if self.quick else "3", "--low-level-retries", "1" if self.quick else "5", "--contimeout", "4s" if self.quick else "15s", "--timeout", "8s" if self.quick else "60s"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", pass_fds=[self.held.fileno()] if self.held else [])
+        p = subprocess.Popen([exe, *a, "--ask-password=false", "--retries", "1" if self.quick else "3", "--low-level-retries", "1" if self.quick else "5", "--contimeout", "4s" if self.quick else "15s", "--timeout", "8s" if self.quick else "60s"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **({"pass_fds": [self.held.fileno()] if self.held else []} if SYS != "win" else QUIET))
         try: out, err = p.communicate(timeout=left)
         except subprocess.TimeoutExpired: p.kill(); p.communicate(); raise NoSync("the cloud drive took too long")
         if p.returncode in (0, *fine): return p.returncode, out
@@ -814,7 +861,7 @@ class Cloud:
         """Only their names."""
         self.end = time.monotonic() + 10; return [l[:-1] for l in self.rclone("listremotes")[1].splitlines() if l.endswith(":") and saves_choice({"saves": {"way": "cloud", "remote": l[:-1], "folder": "x"}})["remote"]]
     def at(self, *parts): return self.c["remote"] + ":" + "/".join((self.c["folder"], *parts))
-    def names(self, l): f = self.work + "/names"; open(f, "w").write("".join(x + "\n" for x in l)); return "--files-from-raw", f
+    def names(self, l): f = self.work + "/names"; open(f, "w", newline="\n").write("".join(x + "\n" for x in l)); return "--files-from-raw", f
     def there(self, who):
         """What the cloud has of this emulator: {set: {file: {size, time, sums}}}. Only names that belong to a save count, and none that lead anywhere else."""
         code, out = self.rclone("lsjson", "-R", "--files-only", "--hash", "--fast-list", self.at(who), fine=(3,)); got = {s["key"]: {} for s in self.sets.values() if s["who"] == who}; places = {s["name"]: k for k, s in self.sets.items() if s["who"] == who}; twice = set()
@@ -830,17 +877,17 @@ class Cloud:
     # --- this computer
     def wanted(self, s, rel):
         if "whole" not in s: s["whole"] = re.compile("|".join(f"(?:{pattern(p)})" for p in s["what"]), re.S)
-        return bool(s["whole"].fullmatch(rel)) and all(p and p[0] != "." for p in rel.split("/")) and not rel.endswith(PART) and ".sync-conflict-" not in rel and not re.search(r"[\0-\x1f\x7f\ufffd]", rel)
+        return bool(s["whole"].fullmatch(rel)) and not (SYS == "win" and NO_NAME.search(rel)) and all(p and p[0] != "." for p in rel.split("/")) and not rel.endswith(PART) and ".sync-conflict-" not in rel and not re.search(r"[\0-\x1f\x7f\ufffd]", rel)
     def here(self, s):
         """{file: (size, time, time of the last change of any kind)}. Links are left out, whatever they lead to. A folder that can't be read is an error, not an empty one."""
-        root = os.path.realpath(s["at"]); out = {}
+        root = real(s["at"]); out = {}
         def bad(e): raise e
         if os.path.islink(s["at"]) and not os.path.isdir(root): raise NoSync("a save folder is a link to a place that isn't there now")
         if not os.path.isdir(root): return out
         for d, ds, fs in os.walk(root, onerror=bad):
             ds[:] = [x for x in ds if x[0] != "."]
             for n in fs:
-                f = os.path.join(d, n); rel = os.path.relpath(f, root)
+                f = os.path.join(d, n); rel = os.path.relpath(f, root); rel = rel.replace("\\", "/") if SYS == "win" else rel
                 try: rel.encode()
                 except UnicodeError: self.wrong += self.wanted(s, rel.encode("utf-8", "replace").decode()); continue
                 if n.endswith(PART) and self.held: os.unlink(f)              # from a run that was cut off
@@ -851,8 +898,8 @@ class Cloud:
         return out
     def path(self, s, rel):
         """Where a file goes here, but never through a link that leads out of the folder."""
-        root = os.path.realpath(s["at"]); f = os.path.join(root, rel); up = os.path.realpath(os.path.dirname(f))
-        if not within(up, root) or up != os.path.dirname(os.path.normpath(f)) or os.path.islink(f) or os.path.isdir(f): raise NoSync("a link or folder is in the way of a save")
+        root = real(s["at"]); f = os.path.join(root, rel); up = real(os.path.dirname(f)); plain = os.path.dirname(os.path.normpath(f))
+        if not within(up, root) or not (up == plain if SYS != "win" else up.casefold() == plain.replace("\\", "/").casefold()) or os.path.islink(f) or os.path.isdir(f): raise NoSync("a link or folder is in the way of a save")
         return f
     def unit(self, s, rel): return "/".join(rel.split("/")[:s["deep"]]) if s["deep"] else rel
     # --- the last sync
@@ -868,6 +915,7 @@ class Cloud:
         """[(when, whose, set, save, its files)], newest first."""
         out = {}; top = SAVED + "/earlier"
         for f in glob.iglob(glob.escape(top) + "/*/*/**", recursive=True):
+            f = f.replace("\\", "/") if SYS == "win" else f
             m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d) (here|cloud)/([^/]+)/(.+)", f[len(top) + 1:], re.S)
             if m and m[3] in self.sets and self.wanted(self.sets[m[3]], m[4]) and not os.path.isdir(f): out.setdefault((m[1], m[2], m[3], self.unit(self.sets[m[3]], m[4])), []).append(m[4])
         return [(*k, sorted(v)) for k, v in sorted(out.items(), reverse=True)]
@@ -900,7 +948,7 @@ class Cloud:
             for rel, f in to.items():
                 if os.path.exists(f): self.back_up(s, f, rel)
             for rel, f in to.items(): made.append(f + PART); put(new[rel], f + PART)
-            for f in to.values(): os.replace(f + PART, f)
+            for f in to.values(): swap_in(f + PART, f)
         finally:
             for f in made:
                 if os.path.exists(f): os.unlink(f)
@@ -912,7 +960,7 @@ class Cloud:
         """mode: before (only fetch, a game is waiting), or after. prefer: which side counts where both have a save already at the very first sync: newer, cloud or here; without it those are left as they are.
         Returns {set: {left, undecided, why}}."""
         if self.is_open(who): raise NoSync(f"{who} is open")
-        kept = syncthing_paths(); mine = [s for s in self.sets.values() if s["who"] == who and s["key"] not in self.c["skip"] and (self.c["states"] or not s["state"]) and not touching(os.path.realpath(s["at"]), kept) and (os.path.isdir(s["at"]) or not s["app"] or installed(s["app"]))]; mine = [s for s in mine if s["app"] or os.path.isdir(HOME + "/Games/Xenia/app")]
+        kept = syncthing_paths(); mine = [s for s in self.sets.values() if s["who"] == who and s["key"] not in self.c["skip"] and (self.c["states"] or not s["state"]) and not touching(real(s["at"]), kept) and (os.path.isdir(s["at"]) or not s["app"] or installed(s["app"]))]; mine = [s for s in mine if s["app"] or os.path.isdir(HOME + "/Games/Xenia/app")]
         out = {}
         if not mine: return out
         shutil.rmtree(self.work, ignore_errors=True); os.makedirs(self.work); there = self.there(who)
@@ -927,7 +975,7 @@ class Cloud:
             L, R, B = self.here(s), there[s["key"]], self.base(s); F = B["files"]; units = {}; key = lambda rel: unicodedata.normalize("NFC", rel).casefold(); n = collections.Counter(key(r) for r in L.keys() | R.keys())
             odd = {r for r in L.keys() | R.keys() if n[key(r)] > 1 or R.get(r, {}).get("bad")}; self.wrong += len(odd); j = dict(s=s, L=L, R=R, B=B, F=F, units=units, sums={}); jobs.append(j)      # names that differ only in capitals would replace each other on some cloud drives
             for rel in sorted((L.keys() | R.keys()) - odd):
-                u = units.setdefault(self.unit(s, rel), {"new": [], "gone": [], "lack": [], "diff": {}}); b = F.get(rel); f = os.path.join(os.path.realpath(s["at"]), rel)
+                u = units.setdefault(self.unit(s, rel), {"new": [], "gone": [], "lack": [], "diff": {}}); b = F.get(rel); f = os.path.join(real(s["at"]), rel)
                 if rel not in R: u["gone" if b and (list(L[rel]) == b["here"] or self.sum(j, rel) == b["sum"]) else "new"].append(rel); continue      # gone: the cloud had it and lost it, so it gets it again
                 if rel not in L: u["lack"].append((rel, not b or not self.alike(b["there"], R[rel]))); continue
                 a, c = L[rel], R[rel]; mine_ = theirs = True
@@ -967,7 +1015,7 @@ class Cloud:
         if send: self.send(who, send)
     def both(self, u): return bool(u["diff"]) and (any(v[0] for v in u["diff"].values()) or bool(u["new"])) and (any(v[1] for v in u["diff"].values()) or any(new for _, new in u["lack"]))
     def sum(self, j, rel):
-        if rel not in j["sums"]: j["sums"][rel] = digest(os.path.join(os.path.realpath(j["s"]["at"]), rel))
+        if rel not in j["sums"]: j["sums"][rel] = digest(os.path.join(real(j["s"]["at"]), rel))
         return j["sums"][rel]
     def winner(self, j, u, prefer):
         """The side with the newer save. A time in the future, or one that isn't after the last sync's although the save changed, comes from a wrong clock and doesn't count; if none is left, the one on this computer stays."""
@@ -1070,7 +1118,7 @@ class Cloud:
             if self.is_open(s["who"]): return f"{s['who']} is open. Close it first."
             files = next((f for a, b, c, d, f in self.backups() if (a, b, c, d) == (when, whose, k, u)), None)
             if not files: return "That earlier save isn't there any more."
-            top = f"{SAVED}/earlier/{when} {whose}/{k}/"; self.stamp = ""; os.makedirs(os.path.realpath(s["at"]), exist_ok=True); self.replace(s, {r: top + r for r in files}); [os.utime(self.path(s, r)) for r in files]; return ""
+            top = f"{SAVED}/earlier/{when} {whose}/{k}/"; self.stamp = ""; os.makedirs(real(s["at"]), exist_ok=True); self.replace(s, {r: top + r for r in files}); [os.utime(self.path(s, r)) for r in files]; return ""
         except NoSync as e: return f"{str(e)[0].upper()}{str(e)[1:]}."
         except OSError as e: return f"It can't be put back: {e.strerror}."
         finally: self.free()
@@ -1084,7 +1132,7 @@ class Saves(Sync):
             self.now = self.cloud.status(); self.busy = False
             try:
                 with open(SAVED + "/lock") as f:                             # somebody has it while something is copied
-                    try: fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    try: hold(f, False) if SYS == "win" else fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
                     except OSError: self.busy = True
             except OSError: pass
             self.moving |= self.busy
@@ -1101,7 +1149,7 @@ class Saves(Sync):
         if any(d.get("undecided") for d in l): return "Saves differ from the cloud's, see Save syncing"
         return f"Saves not synced: {why}" if why else "Some saves aren't in the cloud yet" if any(d.get("left") for d in l) else "Saves synced with the cloud"
     def found(self): return [s for s in self.sets.values() if os.path.isdir(s["at"])]
-    def sharing(self, s): r = os.path.realpath(s["at"]); return [v for p, v in self.folders.items() if touching(r, [os.path.realpath(p)])]
+    def sharing(self, s): r = real(s["at"]); return [v for p, v in self.folders.items() if touching(r, [real(p)])]
     def way(self): return self.c["way"] or ("syncthing" if any(map(self.sharing, self.found())) else "off")
     def tell_set(self, s):
         """The state of one folder, for the panel."""
@@ -1109,7 +1157,7 @@ class Saves(Sync):
         way = self.way(); f = self.sharing(s)
         if way == "off": return ""
         if way == "syncthing": x = self.told(f).removeprefix("Saves "); return x[:1].upper() + x[1:] if f else "Not shared"
-        if f or touching(os.path.realpath(s["at"]), syncthing_paths()): return "Syncthing has this one"
+        if f or touching(real(s["at"]), syncthing_paths()): return "Syncthing has this one"
         if s["state"] and not self.c["states"]: return "Save states are off"
         d = self.now["sets"].get(s["key"], {}); return f"{d['undecided']} differ" if d.get("undecided") else f"Not synced: {d['why']}" if d.get("why") else "Waiting to be sent" if d.get("left") else "Synced" + (f" {ago(d['at']).removeprefix('Played ')}" if type(d.get("at")) is int and d["at"] else "") if d else "Not yet"
     # --- Syncthing
@@ -1119,20 +1167,20 @@ class Saves(Sync):
         me = self.ask("system/status")["myID"]; return [(d["deviceID"], d["name"] or d["deviceID"][:7]) for d in self.ask("config/devices") if d["deviceID"] != me and not d.get("untrusted")]
     def places(self, sets):
         """{folder: [its sets]}: save states can be in the same folder as saves."""
-        out = {}; [out.setdefault(os.path.realpath(s["at"]), []).append(s) for s in sets]; return out
+        out = {}; [out.setdefault(real(s["at"]), []).append(s) for s in sets]; return out
     def share(self, sets, device):
         """Share these folders with that device. Only new folders are added; one that Syncthing has already, or one inside or around it, is never touched. Returns what couldn't be done, or nothing."""
         me = self.ask("system/status")["myID"]; bad = []
         for root, group in self.places(sets).items():
             there = self.ask("config/folders"); id_ = "all-games-" + group[0]["key"].removesuffix("-states"); name = f"{group[0]['who']} {group[0]['name'].lower() if group[0]['state'] else group[0]['name']}"
-            if group[0]["state"] and root != os.path.realpath(self.sets.get(id_[10:], {"at": ""})["at"]): id_ += "-states"
-            if any(f["id"] == id_ for f in there) or touching(root, [os.path.realpath(os.path.expanduser(f["path"])) for f in there]) or not os.path.isdir(root): bad.append(name + " (Syncthing has it, or part of it, already)"); continue
+            if group[0]["state"] and root != real(self.sets.get(id_[10:], {"at": ""})["at"]): id_ += "-states"
+            if any(f["id"] == id_ for f in there) or touching(root, [real(os.path.expanduser(f["path"])) for f in there]) or not os.path.isdir(root): bad.append(name + " (Syncthing has it, or part of it, already)"); continue
             rules = ["// Made by All Games: only saves are synced, no keys, logins or system files", "(?d)**" + PART, *("!/" + p for s in group for p in s["what"]), "*"]; f = root + "/.stignore"
             if os.path.lexists(f) and (os.path.islink(f) or read(f).split("\n")[:1] != rules[:1]): bad.append(name + " (it has a .stignore of its own)"); continue
-            open(f + ".new", "w").write("\n".join(rules) + "\n"); os.replace(f + ".new", f)      # before Syncthing sees the folder, so that it never lists anything else
+            open(f + ".new", "w").write("\n".join(rules) + "\n"); swap_in(f + ".new", f)      # before Syncthing sees the folder, so that it never lists anything else
             try: usual = self.ask("config/defaults/folder")
             except (OSError, ValueError): usual = {}
-            new = {**usual, "id": id_, "label": name, "path": root, "type": "sendreceive", "paused": False, "devices": [{"deviceID": me}, {"deviceID": device}], "versioning": {"type": "staggered", "params": {"maxAge": str(90 * DAY)}, "cleanupIntervalS": 3600, "fsPath": "", "fsType": "basic"}}
+            new = {**usual, "id": id_, "label": name, "path": root if SYS != "win" else os.path.normpath(root), "type": "sendreceive", "paused": False, "devices": [{"deviceID": me}, {"deviceID": device}], "versioning": {"type": "staggered", "params": {"maxAge": str(90 * DAY)}, "cleanupIntervalS": 3600, "fsPath": "", "fsType": "basic"}}
             self.open(urllib.request.Request(f"http://{self.at}/rest/config/folders", json.dumps(new).encode(), {"X-API-Key": self.key, "Content-Type": "application/json"}), timeout=10).close()
             if not any(f["id"] == id_ for f in self.ask("config/folders")): bad.append(name)
         return bad
@@ -1203,7 +1251,7 @@ def seen():
 def keep_seen(games):
     try:
         text = json.dumps(games)
-        if text != read(SEEN): os.makedirs(DATA, exist_ok=True); open(SEEN + ".new", "w").write(text); os.replace(SEEN + ".new", SEEN)
+        if text != read(SEEN): os.makedirs(DATA, exist_ok=True); open(SEEN + ".new", "w").write(text); swap_in(SEEN + ".new", SEEN)
     except (OSError, TypeError, ValueError) as e: print("games.json:", repr(e), file=sys.stderr)
 def scan():
     out = []; FOUND.clear()
@@ -1226,10 +1274,9 @@ def trouble(g):
     if s:
         if not os.path.exists(g["file"]): return "The game's file is gone. Press Refresh, or copy it again with Steam Deck Games." if SYS == "linux" else "The game's file is gone. Press Refresh."
         if s == "xbox360" and SYS == "linux" and not glob.glob(HOME + "/Games/Xenia/app/*.AppImage"): return "Xenia is missing, and Xbox 360 games need it."
-        if s == "wiiu" and g["file"].lower().endswith((".wux", ".wud")) and not has_disc_key(f"{HOME}/.var/app/{app}/data/Cemu/keys.txt" if SYS == "linux" else (config(app, "{here}/portable", "{roaming}/Cemu", "{home}/Library/Application Support/Cemu", "{here}") or "") + "/keys.txt"): return "Cemu needs this disc's key first: add it to keys.txt in Cemu's folder (in Cemu: File > Open Cemu folder)."
-        top = f"{HOME}/.var/app/{app}/config/PCSX2" if SYS == "linux" else s == "ps2" and config(app, *(["{here}"] if os.path.exists(os.path.dirname(emulator(app)) + "/portable.ini") or os.path.exists(os.path.dirname(emulator(app)) + "/portable.txt") else []), "{docs}/PCSX2", "{home}/Library/Application Support/PCSX2")
-        if s == "ps2" and top:
-            d = (re.search(r"^Bios\s*=\s*(.+)$", read(top + "/inis/PCSX2.ini"), re.M) or [0, "bios"])[1].strip(); d = d if os.path.isabs(d) else os.path.join(top, d)
+        if s == "wiiu" and g["file"].lower().endswith((".wux", ".wud")) and not has_disc_key(place(app, "data/Cemu/keys.txt")): return "Cemu needs this disc's key first: add it to keys.txt in Cemu's folder (in Cemu: File > Open Cemu folder)."
+        if s == "ps2":
+            top = place(app, "config/PCSX2"); d = (re.search(r"^Bios\s*=\s*(.+)$", read(top + "/inis/PCSX2.ini"), re.M) or [0, "bios"])[1].strip(); d = d if os.path.isabs(d) else os.path.join(top, d)
             if not any(os.path.getsize(f) >= 1 << 20 for f in glob.glob(glob.escape(d) + "/*") if os.path.isfile(f)): return "PCSX2 needs a PlayStation 2 BIOS first. Open PCSX2 (under Emulators) and point it to yours."
     if app and emulator_open(app): return f"{g.get('emulator', g['name'])} is already open. Close it first."
     return None
@@ -1244,11 +1291,15 @@ class Handed:
     def wait(self, seconds=None):
         if seconds is None and self.h: self.k.WaitForSingleObject(self.h, 0xffffffff)
         return 0
+STARTED_THERE = {"heroic": "Heroic", "lutris": "Lutris", "epic": "The Epic Games Launcher", "ea": "The EA app", "ubisoft": "Ubisoft Connect", "battlenet": "Battle.net", "amazon": "Amazon Games"}      # these start their games themselves
+def split_words(text):
+    """Like a shell; on Windows a \\ is part of a path."""
+    l = shlex.shlex(text, posix=True, punctuation_chars=False); l.whitespace_split = True; l.commenters = ""; l.escape = "" if SYS == "win" else l.escape; return list(l)
 def launch(g, text):
     """The command with somebody's own launch options in it, written as in Steam: "-windowed", or "VAR=1 wrapper %command% -windowed". No shell ever sees them. And why it can't be done, in plain words, or None."""
     cmd = g["cmd"]; kind, _, i = g["id"].partition(":"); bad = lambda t: (cmd, f"The launch options of {g['name']} don't work: {t}")
-    if not text.strip() or kind in ("heroic", "lutris", "shortcut"): return cmd, None
-    try: words = shlex.split(text)
+    if not text.strip() or kind in STARTED_THERE or kind == "shortcut": return cmd, None
+    try: words = split_words(text)
     except ValueError: return bad("a quotation mark is never closed, or there is a \\ at the very end.")
     n = words.count("%command%")
     if n > 1: return bad("%command% can be there only once.")
@@ -1258,12 +1309,17 @@ def launch(g, text):
     while before and re.match(r"[A-Za-z_]\w*=", before[0]): env.append(before.pop(0))
     if kind == "steam":
         if env or before: return bad("Steam starts this game itself, so only arguments can be given here. Use Open in Steam for the rest.")
-        return (["steam", "-applaunch", i, *more] if more else cmd), None
+        return ([*{"linux": ["steam"], "mac": ["open", "-a", "Steam", "--args"], "win": [STEAM + "/steam.exe"]}[SYS], "-applaunch", i, *more] if more else cmd), None
+    if SYS != "linux" and (env or before): return bad("only arguments work here, with nothing before %command%.")
+    if cmd[0] == "open": return ([*cmd[:2], " ".join(filter(None, (*cmd[2:3], subprocess.list2cmdline(more)))), *cmd[3:]] if SYS == "win" else [*cmd, *([] if "--args" in cmd else ["--args"]), *more]), None
     if before:
         before[0] = os.path.expanduser(before[0])
         if not shutil.which(before[0]): return bad(f"{before[0]} isn't installed on this computer.")
     at = cmd.index(g["app"]) + 1 if g.get("app") in cmd else 1 if g.get("system") else len(cmd)      # an emulator wants its options before the game's file
     return [*(["/usr/bin/env", *env] if env else []), *before, *cmd[:at], *more, *cmd[at:]], None
+def brief(path):
+    """A path as people know it: ~ for the user's own folder, or as Windows writes it."""
+    return path.replace("/", "\\") if SYS == "win" else path.replace(HOME, "~")
 def show(what):
     """Open a folder or a web page in the program for it."""
     return spawn(["xdg-open", what] if SYS == "linux" else ["open", what if "://" in what else os.path.normpath(what)])
@@ -1411,7 +1467,7 @@ def console_look(title):
     return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + (STEAM_LOOK if title == "Steam" else "")}
 THEMES["steam"] = console_look("Steam")
 
-SMALL = HOME + "/.cache/game-launcher/covers"
+SMALL = CACHE + "/covers"
 def small(f, most):
     """A cover at most this large, and its real size. Reading and shrinking the full picture takes 30 to 100 ms, so the small one is kept on disk."""
     st = os.stat(f); at = f"{SMALL}/{hashlib.sha1(f'{f}|{st.st_mtime_ns}|{st.st_size}|{most}'.encode()).hexdigest()}"
@@ -1424,7 +1480,7 @@ def small(f, most):
     p = GdkPixbuf.Pixbuf.new_from_file(f) if fits else GdkPixbuf.Pixbuf.new_from_file_at_scale(f, most, most, True)      # a large PNG is slow to read even at its own size
     end, how = (".png", (["compression"], ["1"])) if p.get_has_alpha() else (".jpg", (["quality"], ["95"])); mine = f"{at}.{threading.get_ident()}"
     try:
-        os.makedirs(SMALL, exist_ok=True); p.savev(mine, end[1:].replace("jpg", "jpeg"), *how); open(at + ".size", "w").write("%d %d" % tuple(size)); os.replace(mine, at + end)
+        os.makedirs(SMALL, exist_ok=True); p.savev(mine, end[1:].replace("jpg", "jpeg"), *how); open(at + ".size", "w").write("%d %d" % tuple(size)); swap_in(mine, at + end)
     except (GLib.Error, OSError): pass                                      # a full disk: it only stays slower
     return p, size
 def prepare(games):
@@ -1485,11 +1541,11 @@ def picture_size(f, changed):
         except (OSError, ValueError, AttributeError): pass
     if MEASURED.get(f, (0,))[0] != changed: _, *size = GdkPixbuf.Pixbuf.get_file_info(f); MEASURED[f] = [changed, *size]; MEASURED[""] = [1, 0, 0]
     return MEASURED[f][1:]
-MEASURED = {}; SIZED = HOME + "/.cache/game-launcher/sizes.json"
+MEASURED = {}; SIZED = CACHE + "/sizes.json"
 def keep_sizes():
     if MEASURED.get("", (0,))[0]:
         MEASURED[""] = [0, 0, 0]
-        try: os.makedirs(os.path.dirname(SIZED), exist_ok=True); json.dump({k: v for k, v in MEASURED.items() if k and os.path.exists(k)}, open(SIZED + ".new", "w")); os.replace(SIZED + ".new", SIZED)
+        try: os.makedirs(os.path.dirname(SIZED), exist_ok=True); json.dump({k: v for k, v in MEASURED.items() if k and os.path.exists(k)}, open(SIZED + ".new", "w")); swap_in(SIZED + ".new", SIZED)
         except OSError as e: print("sizes:", repr(e), file=sys.stderr)
     return False
 def tall(g):
@@ -1529,18 +1585,18 @@ class Cover(Gtk.DrawingArea):
         """Read it before it is seen, so that a held direction doesn't run past empty tiles."""
         if not self.asked and self.g["cover"]: self.asked = "ahead"; self.load(True)
     def load(self, later=False):
-        if not self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): return self.got(self.named())      # the icon theme belongs to the window's own thread
+        if not self.g["cover"] and self.g["icon"] and not os.path.isabs(self.g["icon"]): return self.got(self.named())      # the icon theme belongs to the window's own thread
         box = self.box; READER.ask(lambda: self.pic if self.pic and self.made == box else self.read(box), lambda p: box == self.box and self.got(p), later); return False
     def named(self):
         try: return Gtk.IconTheme.get_default().load_icon(self.g["icon"], round(76 * self.box[0] / W), Gtk.IconLookupFlags.FORCE_SIZE)
         except GLib.Error: return None
     def got(self, p):
-        if not p and self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): p = self.named()      # its cover can't be read
+        if not p and self.g["cover"] and self.g["icon"] and not os.path.isabs(self.g["icon"]): p = self.named()      # its cover can't be read
         self.pic = p; self.made = self.box; self.queue_draw(); return False
     def read(self, box):
         W, H = box
         for f, size in ((self.g["cover"], None), (self.g["icon"], W * 76 // 140)):
-            if not f or not f.startswith("/"): continue
+            if not f or not os.path.isabs(f): continue
             try:
                 if size: return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True)
                 p, (w, h) = small(f, 512 if H < 340 else 900); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # a normal cover fills the tile, any other keeps its shape
@@ -1609,6 +1665,9 @@ def text_tile(g, w=300, h=450):
     t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold 11")); t.set_width((W - 20) * Pango.SCALE); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_alignment(Pango.Alignment.CENTER); t.set_text(g["name"], -1)
     th = t.get_pixel_size()[1]; c.move_to(10, H - th - 24 if pic else (H - th) / 2); c.set_source_rgba(1, 1, 1, .88); PangoCairo.show_layout(c, t); s.flush(); return Gdk.pixbuf_get_from_surface(s, 0, 0, w, h)
 
+def with_gl():
+    """Mac and Windows: GTK 3 mixes OpenGL with the rest of the window badly there (black or old parts under wine), so it is only used if ALL_GAMES_GL is set."""
+    return bool(SYS == "linux" or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
     HEAD = "#version 330 core\n"
@@ -1734,8 +1793,7 @@ class Covers(Gtk.Box):
         self.star = Gtk.Button(label="\u2606", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Favorite (m)"); self.star.get_style_context().add_class("star"); self.star.connect("clicked", lambda *_: self.here() and (star(self.here()), self.caption())); row.pack_start(self.star, False, False, 0); self.leaner = Gtk.Button(label="Tilt", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True); self.leaner.get_style_context().add_class("do"); row.pack_start(self.leaner, False, False, 0); self.cap.pack_start(row, False, False, 0)
         self.facts = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_bottom=8); self.facts.set_size_request(-1, 20); self.mark = Gtk.Image(xalign=0, no_show_all=True); self.mark.get_style_context().add_class("logo"); self.facts.pack_start(self.mark, False, False, 0)
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0)
-        self.use_gl() if (SYS == "linux" or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
-    # Mac and Windows: GTK 3 mixes OpenGL with the rest of the window badly there (black or old parts under wine), so it is only used if ALL_GAMES_GL is set.
+        self.use_gl() if with_gl() else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
     def use_gl(self):
         a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
@@ -2831,24 +2889,24 @@ class Extras:
         self.hidden.symmetric_difference_update({i}); self.save(); self.cur = None; self.show(); self.group == group and self.number(n); self.say(f"{g['name']} is back with the others" if back else f"{g['name']} is hidden. To get it back, open Hidden, the last tab", 4)
     # --- launch options
     def launch_options(self, g):
-        i = g["id"]; kind, _, n = i.partition(":"); who = {"steam": "Steam", "shortcut": "Steam", "heroic": "Heroic", "lutris": "Lutris"}.get(kind)
+        i = g["id"]; kind, _, n = i.partition(":"); who = {"steam": "Steam", "shortcut": "Steam", **STARTED_THERE}.get(kind)
         def button(text, do): b = Gtk.Button(label=text); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: do()); return b
         def go(cmd, what):
             self.panel.close()
             try: spawn(cmd); self.say(what, 3)
             except OSError as e: self.say(f"{who} couldn't open: {e.strerror}.", 5)
-        close = button("Close", self.panel.close); steam = button("Open in Steam", lambda: go(["steam", f"steam://gameproperties/{n}"], "Opening its properties in Steam\u2026"))
-        if kind in ("heroic", "lutris"): self.panel.open(g["name"], [[button(f"Open {who}", lambda: go(g["cmd"][:-1], f"Opening {who}\u2026")), close]], f"{who} starts this game, so its launch options are set there, in this game's {'settings' if kind == 'heroic' else 'configuration'}. All Games doesn't change anything in {who}.", wide=440); return
+        close = button("Close", self.panel.close); steam = button("Open in Steam", lambda: go(steam_link(f"steam://gameproperties/{n}"), "Opening its properties in Steam\u2026"))
+        if kind in STARTED_THERE: self.panel.open(g["name"], [[*([button(f"Open {who}", lambda: go(g["cmd"][:-1], f"Opening {who}\u2026"))] if SYS == "linux" else []), close]], f"{who} starts this game, so its launch options are set there, in this game's {'settings' if kind == 'heroic' else 'configuration'}. All Games doesn't change anything in {who}.", wide=440); return
         if kind == "shortcut": self.panel.open(g["name"], [[steam, close]], "This was added to Steam by hand and Steam starts it, so its launch options are set there. All Games doesn't change anything in Steam.", wide=440); return
-        e = Gtk.Entry(text=self.launch.get(i, ""), placeholder_text="-windowed" if who else "VAR=1 wrapper %command% -windowed", hexpand=True); e.get_accessible().set_name("Launch options")
+        e = Gtk.Entry(text=self.launch.get(i, ""), placeholder_text="-windowed" if who or SYS != "linux" else "VAR=1 wrapper %command% -windowed", hexpand=True); e.get_accessible().set_name("Launch options")
         l = Gtk.Label(xalign=0, yalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=64, lines=3, ellipsize=Pango.EllipsizeMode.END); l.get_style_context().add_class("note"); l.set_size_request(-1, 54)
-        def check(*_): cmd, why = launch(g, e.get_text()); l.set_text(why or "Starts as:  " + shlex.join(cmd).replace(HOME, "~")); return not why
+        def check(*_): cmd, why = launch(g, e.get_text()); l.set_text(why or "Starts as:  " + (shlex.join(cmd).replace(HOME, "~") if SYS != "win" else " ".join(subprocess.list2cmdline([x]) if n else x for n, x in enumerate([subprocess.list2cmdline(cmd[1:2]), *cmd[2:3]] if cmd[0] == "open" else [subprocess.list2cmdline(cmd)]) if x))); return not why
         def keep():
             if not check(): return
             t = e.get_text().strip(); self.launch.pop(i, None)
             if t: self.launch[i] = t
             self.save(); self.panel.close(); self.say(f"{g['name']} starts with these from now on" if t else f"{g['name']} starts as usual", 3)
-        note = "Arguments for the game. Steam starts it, so variables and wrappers are set in Steam itself." if who else "Arguments for the game, or as in Steam: variables and a wrapper, then %command%, then arguments."
+        note = "Arguments for the game. Steam starts it, so variables and wrappers are set in Steam itself." if who and SYS == "linux" else "Arguments for the game, such as -windowed." if SYS != "linux" else "Arguments for the game, or as in Steam: variables and a wrapper, then %command%, then arguments."
         self.panel.open(f"Launch options: {g['name']}", [[e], [button("Save", keep), button("Clear", lambda: e.set_text("")), *([steam] if who else []), button("Cancel", self.panel.close)]], note, entry=e, ok=keep, wide=560)
         box = self.panel.card.get_child(); box.add(l); box.reorder_child(l, 3); l.show(); e.connect("changed", check); check()
 
@@ -3075,14 +3133,14 @@ class Updates:
         try: self.updates = json.load(open(STATE)).get("updates") is not False
         except (OSError, ValueError, AttributeError): self.updates = True
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
-    def ours(self): return os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
+    def ours(self): return SYS == "linux" and os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
     def update_button(self, top):
         def draw(w, c):
             c.set_source_rgb(*LOOK.get("hot", (.56, .78, 1))); c.set_line_width(2); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND); c.translate(0, (w.get_allocated_height() - 16) / 2)
             c.move_to(8, 1.5); c.line_to(8, 10); c.move_to(4.5, 6.8); c.line_to(8, 10.3); c.line_to(11.5, 6.8); c.move_to(1.5, 10.5); c.line_to(1.5, 14.5); c.line_to(14.5, 14.5); c.line_to(14.5, 10.5); c.stroke()
         b = self.fresher = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(16, 16); a.connect("draw", draw); box = Gtk.Box(spacing=7); box.add(a); self.fresher.word = Gtk.Label(label="Update"); self.fresher.word.get_style_context().add_class("key"); box.add(self.fresher.word); box.show_all(); b.add(box); b.get_style_context().add_class("dice")
         b.connect("clicked", lambda *_: self.update_panel()); top.pack_start(b, False, False, 0); self.win.connect("delete-event", lambda *_: self.updating == "busy" and self.gauge.sure)
-        self.updates and self.offer(self.remembered())
+        self.updates and SYS == "linux" and self.offer(self.remembered())
     def remembered(self):
         """What GitHub answered last time, and when that was."""
         try: d = json.load(open(NEWS)); self.asked = d["at"] if type(d["at"]) in (int, float) else 0; return {"version": d["version"], "notes": plain(d["notes"])}
@@ -3107,7 +3165,7 @@ class Updates:
             if not self.win or self.updating: return
             if not e or isinstance(e, Trouble):                              # an answer; without one it asks again the next time
                 self.asked = time.time(); new = self.newer if e else new
-                try: os.makedirs(DATA, exist_ok=True); json.dump({"at": self.asked, "version": new["version"] if new else "", "notes": new["notes"] if new else ""}, open(NEWS + ".new", "w")); os.replace(NEWS + ".new", NEWS)
+                try: os.makedirs(DATA, exist_ok=True); json.dump({"at": self.asked, "version": new["version"] if new else "", "notes": new["notes"] if new else ""}, open(NEWS + ".new", "w")); swap_in(NEWS + ".new", NEWS)
                 except OSError as x: print("updates:", x, file=sys.stderr)
                 (now or self.updates) and self.offer(new)
             if not now: return
@@ -3164,15 +3222,15 @@ class Updates:
     def extras(self, menu):
         super().extras(menu); menu.insert_row(9); row = Gtk.Box(spacing=1, margin_top=2); menu.attach(row, 0, 9, 3, 1); l = Gtk.Label(label="Version " + VERSION, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); self.news = {}
         def switch(): self.updates = not self.updates; self.save(); self.lit(); self.updating or self.offer(self.remembered() if self.updates else None); self.updates and self.ours() and self.check_updates()
-        for k, text, tip, do in (("on", "Look for updates", "Ask GitHub once a day for a newer version. Nothing is installed by itself", switch), ("now", "Check now", "Ask GitHub now", lambda: (self.menu.popdown(), self.check_updates(True)))): b = self.news[k] = Gtk.Button(label=text, tooltip_text=tip); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
+        for k, text, tip, do in (("on", "Look for updates", "Ask GitHub once a day for a newer version. Nothing is installed by itself", switch), ("now", "Check now", "Ask GitHub now", lambda: (self.menu.popdown(), self.check_updates(True)))): b = self.news[k] = Gtk.Button(label=text, tooltip_text=tip); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0); SYS == "linux" or (b.set_no_show_all(True), b.hide())      # Windows and Mac: a new version is a new download
     def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
-    def menu_rows(self): r = super().menu_rows(); r.insert(-1, list(self.news.values())); return r
+    def menu_rows(self): r = super().menu_rows(); r.insert(-1, [b for b in self.news.values() if not b.get_no_show_all()]); return r
 
 class XPad(Pad):
     """Windows: Xbox controllers (and what acts like one) through XInput, asked 60 times a second while the window is in front."""
-    MASKS = {0x1000: "play", 0x2000: "back", 0x4000: "random", 0x8000: "favorite", 0x100: "system-", 0x200: "system+", 0x20: "view-", 0x10: "view+", 0x40: "menu", 0x80: "theme+"}
+    MASKS = {0x1000: "play", 0x2000: "back", 0x4000: "random", 0x8000: "favorite", 0x100: "system-", 0x200: "system+", 0x20: "view+", 0x10: "options", 0x40: "menu", 0x80: "theme+"}
     def __init__(self, act):
-        super().__init__(act); self.lib = None; self.clock = 0; self.down = {}; self.rest = 0
+        super().__init__(act); self.lib = None; self.clock = 0; self.down = {}; self.rest = 0; self.leant = set()
         for n in ("xinput1_4", "xinput1_3", "xinput9_1_0"):
             try: self.lib = ctypes.WinDLL(n); break
             except (OSError, AttributeError): pass
@@ -3186,15 +3244,18 @@ class XPad(Pad):
         for n in range(4) if full else list(self.down):
             b = ctypes.create_string_buffer(16)
             if self.lib.XInputGetState(n, b): (o := self.down.pop(n, None)) and any(o[1:]) and self.pull(None); continue
-            _, keys, lt, rt, x, y, _, _ = struct.unpack("<IHBBhhhh", b.raw); now = (keys, lt > 100, rt > 100); old = self.down.get(n) or now; self.down[n] = now      # what is held as the window comes up doesn't count
+            _, keys, lt, rt, x, y, side, _ = struct.unpack("<IHBBhhhh", b.raw); now = (keys, lt > 100, rt > 100); old = self.down.get(n) or now; self.down[n] = now      # what is held as the window comes up doesn't count
+            if any(now) or max(abs(x), abs(y), abs(side)) > 8000: self.kind = "xbox"; self.stir()
             for mask, what in self.MASKS.items(): keys & mask and not old[0] & mask and self.act(what)
             for i, what in ((1, "letter-"), (2, "letter+")): now[i] != old[i] and self.pull(what if now[i] else None)
+            out = abs(side) > (9000 if n in self.leant else 22000); out and n not in self.leant and self.act("tilt"); (self.leant.add if out else self.leant.discard)(n)
             x = 32767 * (bool(keys & 8) - bool(keys & 4)) or x; y = 32767 * (bool(keys & 1) - bool(keys & 2)) or y; far = 11000 if self.held else 18000
             if max(abs(x), abs(y)) >= far: ways.append(("right" if x > 0 else "left") if abs(x) >= abs(y) else "up" if y > 0 else "down")
         self.hold(ways[0] if ways else None); return True
 class NoPad(Pad):
     """Mac: no controller, as there is no simple way to read one."""
     def on(self, front): pass
+PADS_HERE = {"linux": Pad, "win": XPad, "mac": NoPad}
 def day_clock():
     """Mac and Windows: whether the system shows the time as 24 hours."""
     if SYS == "win": return registry(r"Control Panel\International", "iTime") == "1"
@@ -3202,7 +3263,7 @@ def day_clock():
     except (OSError, subprocess.SubprocessError): return False
 # --- achievements. Steam's are read from what Steam itself keeps on the disk, without a login. RetroAchievements' come from its web API, with the user's own name and key, and only if those were given.
 RA_SITE = "https://retroachievements.org"; RA_PICTURES = "https://media.retroachievements.org/Badge"; STEAM_PICTURES = "https://cdn.steamstatic.com/steamcommunity/public/images/apps"
-RA_LOGIN = DATA + "/retroachievements.json"; FEATS = DATA + "/achievements"; BADGES = HOME + "/.cache/game-launcher/badges"; RA_AGE = 4 * 3600      # that long an answer is good, unless a game was played since
+RA_LOGIN = DATA + "/retroachievements.json"; FEATS = DATA + "/achievements"; BADGES = CACHE + "/badges"; RA_AGE = 4 * 3600      # that long an answer is good, unless a game was played since
 RA_SYSTEMS = dict(gc=16, wii=19, n64=2, n3ds=62, ps2=21, nes=7, famicom=7, fds=81, snes=3, sfc=3, gb=4, gbc=6, gba=5, vb=28, nds=18, ps1=12, ps3=82, psp=41, sg1000=33, sms=11, genesis=1, gg=15, segacd=9, sega32x=10, saturn=39, dreamcast=40, atari2600=25, atari7800=51, lynx=13, jaguar=17,
     pce=8, pcecd=76, neogeo=27, neogeocd=56, ngp=14, ngpc=14, wonderswan=53, intv=45, coleco=44, vectrex=46, odyssey2=23, channelf=57, msx=29, arcade=27, **{"3do": 43})      # its numbers for the consoles
 def tidy(t, most=400):
@@ -3218,7 +3279,7 @@ def keep(f, d, mode=0o644):
     os.makedirs(os.path.dirname(f), exist_ok=True); n = f"{f}.{threading.get_ident()}.new"
     try:
         with os.fdopen(os.open(n, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8") as o: json.dump(d, o)
-        os.replace(n, f)
+        swap_in(n, f)
     finally: os.path.exists(n) and os.remove(n)
 def key_values(b):
     """Steam's binary key-values as a dictionary. ValueError if they are damaged or have something new in them."""
@@ -3454,7 +3515,7 @@ def badge(url, size):
         except Refused: return None                                          # that one isn't there
         except Trouble: badge.wait = time.monotonic() + 120; return None     # offline: don't try for each of them
         if not b.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")): return None
-        os.makedirs(BADGES, exist_ok=True); n = f"{f}.{threading.get_ident()}"; open(n, "wb").write(b); os.replace(n, f)
+        os.makedirs(BADGES, exist_ok=True); n = f"{f}.{threading.get_ident()}"; open(n, "wb").write(b); swap_in(n, f)
     if not size: return None
     try:
         if max(GdkPixbuf.Pixbuf.get_file_info(f)[1:]) > 2048: return None
@@ -3485,7 +3546,7 @@ class Feat(Gtk.DrawingArea):
         c.restore(); right = W_ - 12
         def text(t, room, size, bold=False, lines=1): l = self.create_pango_layout(t); l.set_attributes(marks(size, bold)); l.set_width(int(max(40, room) * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-lines); l.set_ellipsize(Pango.EllipsizeMode.END); return l
         def marks(size, bold): l = Pango.AttrList(); l.insert(Pango.attr_scale_new(size)); bold and l.insert(Pango.attr_weight_new(Pango.Weight.BOLD)); return l
-        if done: l = text(time.strftime("%b %-d, %Y", time.localtime(a["at"])) if a["at"] else "Earned", 200, .86); wide = l.get_pixel_size()[0]; right -= wide; c.set_source_rgb(*hot); c.move_to(right, (H_ - l.get_pixel_size()[1]) / 2); PangoCairo.show_layout(c, l); right -= 14
+        if done: l = text(stamp("%b %-d, %Y", time.localtime(a["at"])) if a["at"] else "Earned", 200, .86); wide = l.get_pixel_size()[0]; right -= wide; c.set_source_rgb(*hot); c.move_to(right, (H_ - l.get_pixel_size()[1]) / 2); PangoCairo.show_layout(c, l); right -= 14
         left = x + z + 14; l1 = text(a["name"] or "One more", right - left, 1, True); l2 = text(a["what"], right - left, .88, lines=2) if a["what"] else None; h1 = l1.get_pixel_size()[1]; h = h1 + (l2.get_pixel_size()[1] + 1 if l2 else 0)
         for l, at, alpha in ((l1, (H_ - h) / 2, 1 if done else .82), (l2, (H_ - h) / 2 + h1 + 1, .72)): l and (c.set_source_rgba(ink.red, ink.green, ink.blue, alpha), c.move_to(left, at), PangoCairo.show_layout(c, l))
 class Tally(Gtk.Button):
@@ -3607,7 +3668,7 @@ class Achievements:
     # --- the account
     def ra_panel(self):
         """The user's own name and web API key. Only the user can enter them; they are never looked for anywhere."""
-        self.menu.popdown(); self.settle(); p = self.panel; site = ("Open the website", lambda: (spawn(["xdg-open", RA_SITE + "/settings"]), self.say("Opening retroachievements.org\u2026", 3)))
+        self.menu.popdown(); self.settle(); p = self.panel; site = ("Open the website", lambda: (show(RA_SITE + "/settings"), self.say("Opening retroachievements.org\u2026", 3)))
         if self.login:
             self.update_sheet("RetroAchievements", f"Signed in as {self.login['user']}. " + (self.ra_why or "Your emulator games show their achievements.") + "\n\nThe key is on this PC, in a file that only you can read. Signing out deletes it.", ("Look again", lambda: (p.close(), self.look_feats(now=True), self.say("Asking RetroAchievements\u2026", 3))), ("Sign out", self.ra_leave), ("Close", p.close)); return
         def step(title, note, e, ok, *more):
@@ -3642,10 +3703,10 @@ class Achievements:
             except OSError: bad = bad or f == RA_LOGIN
         try: keep(FEATS + "/counts.json", self.feats)
         except OSError: pass
-        self.say("The key can't be deleted: " + RA_LOGIN.replace(HOME, "~") if bad else "Signed out. The key is deleted", 9 if bad else 4)
+        self.say("The key can't be deleted: " + brief(RA_LOGIN) if bad else "Signed out. The key is deleted", 9 if bad else 4)
 
 # --- which controls an emulator game uses: the emulators' own way to say that for one game, with the profiles that they have already
-APPS = HOME + "/.var/app/"; DOLPHIN = "org.DolphinEmu.dolphin-emu"; GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
+GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
 GEAR = {**dict.fromkeys((DOLPHIN, PRIMEHACK), "In {0}, open Controllers, press Configure, and save what is there under a name, at Profile."), "net.pcsx2.PCSX2": "In {0}, open Settings, then Controllers, and press New Profile.",
         "info.cemu.Cemu": "In {0}, open Options, then Input settings, type a name at Profile and press Save.", "com.github.Rosalie241.RMG": "In {0}, open the settings of its input plugin and add a profile there."}
 RMG_PAD = "Rosalie's Mupen GUI - Input Plugin "
@@ -3693,7 +3754,7 @@ def ini_write(f, new, made=False):
         os.makedirs(os.path.dirname(f), exist_ok=True); n = f"{f}.{threading.get_ident()}.new"
         try:
             with open(n, "xb") as o: o.write(new); o.flush(); os.fsync(o.fileno())
-            old is not None and os.chmod(n, stat.S_IMODE(os.stat(f).st_mode)); os.replace(n, f)
+            old is not None and os.chmod(n, stat.S_IMODE(os.stat(f).st_mode)); swap_in(n, f)
         finally: os.path.exists(n) and os.remove(n)
     back and os.remove(kept)
 def gear_kept():
@@ -3715,7 +3776,7 @@ def gear_id(g, ask=True):
         elif g["system"] == "wiiu":
             m = re.search(r"<title_id[^>]*>\s*(0005[0-9a-f]{12})\s*<", read(os.path.dirname(f) + "/app.xml", 20000), re.I); i = m and m[1].lower()
             if not i:                                                        # inside a disc image: Cemu's own list of games knows
-                import html; l = re.findall(r'<title titleId="(00050000[0-9a-f]{8})".*?<path>(.*?)</path>', read(APPS + g["app"] + "/data/Cemu/title_list_cache.xml"), re.I | re.S); l = [(t.lower(), html.unescape(x)) for t, x in l]
+                import html; l = re.findall(r'<title titleId="(00050000[0-9a-f]{8})".*?<path>(.*?)</path>', read(place(g["app"], "data/Cemu/title_list_cache.xml")), re.I | re.S); l = [(t.lower(), html.unescape(x)) for t, x in l]
                 i = next((t for t, x in l if x == f), None) or next((t for t, x in l if os.path.basename(x) == os.path.basename(f)), None)
         elif g["system"] == "n64": i = (rom_hash("n64", f) or "").upper()
     except (OSError, ValueError, IndexError, struct.error, subprocess.SubprocessError) as e: print("controls: a file can't be read:", type(e).__name__, file=sys.stderr)
@@ -3729,7 +3790,7 @@ def disc_id(f, end):
         if at >= 0: i.seek(at); h = i.read(8)
     if at >= 0 and re.fullmatch(rb"[A-Z0-9]{6}", h[:6]): return h[:6].decode() + (f"r{h[7]}" if h[7] else "")
     if not installed(DOLPHIN): return None
-    t = subprocess.run(["flatpak", "run", "--command=dolphin-tool", DOLPHIN, "header", "-i", f], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20).stdout; m = re.search(r"^Game ID: ([A-Z0-9]{4,6})\s*$", t, re.M); r = re.search(r"^Revision: ([1-9]\d*)\s*$", t, re.M); return m and m[1] + (f"r{r[1]}" if r else "")
+    t = subprocess.run([*(["flatpak", "run", "--command=dolphin-tool", DOLPHIN] if SYS == "linux" else [os.path.dirname(emulator(DOLPHIN)) + ("/DolphinTool.exe" if SYS == "win" else "/dolphin-tool")]), "header", "-i", f], **QUIET, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=20).stdout; m = re.search(r"^Game ID: ([A-Z0-9]{4,6})\s*$", t, re.M); r = re.search(r"^Revision: ([1-9]\d*)\s*$", t, re.M); return m and m[1] + (f"r{r[1]}" if r else "")
 def ps2_id(f):
     """As PCSX2 names a game's settings: SLUS-20228_FE06A030."""
     import array, operator
@@ -3746,13 +3807,13 @@ def gear_names(top, end):
     except OSError: return {}
 def devices(l):
     """Dolphin's and PCSX2's names of devices, as people say them."""
-    l = ["Steam Deck" if d.startswith("Steam ") else "keyboard and mouse" if d in ("Virtual core pointer", "Keyboard", "Pointer") else "controller" if d == "SDL" else d.removesuffix(" Controller") for d in l]; l = [d for d in l if d != "keyboard and mouse"] + [d for d in l if d == "keyboard and mouse"]; return ", ".join(dict.fromkeys(l))
+    l = ["Steam Deck" if d.startswith("Steam ") else "keyboard and mouse" if d in ("Virtual core pointer", "Keyboard", "Pointer", "Keyboard Mouse") else "controller" if d == "SDL" else d.removesuffix(" Controller") for d in l]; l = [d for d in l if d != "keyboard and mouse"] + [d for d in l if d == "keyboard and mouse"]; return ", ".join(dict.fromkeys(l))
 def gear_about(f):
     """What a profile is for, in a few words, from the profile itself."""
     b = read_bytes(f) or b""; t = b.decode("utf-8", "replace")
     if f.lower().endswith(".xml"):
         import html; kind = html.unescape((re.search(r"<type>([^<]*)", t) or ["", ""])[1]); l = [html.unescape(n) for a, n in re.findall(r"<api>([^<]*)</api>.*?<display_name>([^<]*)", t, re.S) if not a.startswith("DSU")]; return "  \u00b7  ".join(filter(None, ({"Wiimote": "Wii Remote"}.get(kind, kind), and_all("keyboard" if n == "Keyboard" else n for n in l))))
-    if "/inputprofiles/" in f or re.search(r"^\[Pad1\]", t, re.M):
+    if "/inputprofiles/" in f.replace("\\", "/") or re.search(r"^\[Pad1\]", t, re.M):
         l = {k: v for _, k, v in ini_lines(b, "Pad1")[0]}; kind = l.pop("Type", ""); return "  \u00b7  ".join(filter(None, ({"DualShock2": "DualShock 2", "None": "Nothing connected"}.get(kind, kind), devices(re.findall(r"\b(SDL|Keyboard|Pointer)(?:-\d+)?/", " ".join(l.values()))))))
     l = {k: v for _, k, v in ini_lines(b, "Profile")[0]}; main = l.pop("Device", "").split("/", 2)[-1]; used = [v for k, v in l.items() if not k.startswith(("Options/", "Extension", "IMUIR/")) and v.strip()]
     if not used: return "No buttons: nothing is connected"
@@ -3760,17 +3821,17 @@ def gear_about(f):
     kind = "Held sideways" if l.get("Options/Sideways Wiimote") == "True" else {"Classic": "Classic Controller", "None": ""}.get(l.get("Extension", ""), "With " + l.get("Extension", "") if l.get("Extension") else ""); return "  \u00b7  ".join(filter(None, (kind, devices(own + named))))
 def gear_slots(g, i):
     """Where this game's choice is kept: [{what it is, file, section, key, what is in there now, the profiles and what they are for}]."""
-    app = g["app"]; top = APPS + app
+    app = g["app"]
     def slot(head, f, section, key, names, tail=""): v = ini_get(read_bytes(f) or b"", section, key); return dict(head=head, file=f, section=section, key=key, value=v.removesuffix(tail) if v else None, names=names, tail=tail, app=app)
     if app in (DOLPHIN, PRIMEHACK):
-        at = lambda key: next((f for f in ((f"{top}/data/dolphin-emu/GameSettings/{i}.ini",) if "r" in i else ()) if ini_get(read_bytes(f) or b"", "Controls", key)), f"{top}/data/dolphin-emu/GameSettings/{i.partition('r')[0]}.ini")
-        pads = lambda kind: {n: f for n, f in gear_names(f"{top}/config/dolphin-emu/Profiles/{kind}", ".ini").items() if "," not in n}
+        at = lambda key: next((f for f in ((place(app, f"data/dolphin-emu/GameSettings/{i}.ini"),) if "r" in i else ()) if ini_get(read_bytes(f) or b"", "Controls", key)), place(app, f"data/dolphin-emu/GameSettings/{i.partition('r')[0]}.ini"))
+        pads = lambda kind: {n: f for n, f in gear_names(place(app, "config/dolphin-emu/Profiles/" + kind), ".ini").items() if "," not in n}
         a, b = (("Wiimote", "WiimoteProfile1"), ("GCPad", "PadProfile1")); return [slot(h, at(k), "Controls", k, pads(d)) for h, (d, k) in ((("Wii Remote", a), ("GameCube controller, in games that take one", b)) if g["system"] == "wii" else (("", b),))]
     if g["system"] == "ps2":
-        top += "/config/PCSX2"; where = read_bytes(top + "/inis/PCSX2.ini") or b""; d = lambda key, usual: os.path.join(top, ini_get(where, "Folders", key) or usual); s = d("GameSettings", "gamesettings"); f = f"{s}/{i}.ini"; old = f"{s}/{i[-8:]}.ini"
+        top = place(app, "config/PCSX2"); where = read_bytes(top + "/inis/PCSX2.ini") or b""; d = lambda key, usual: os.path.join(top, ini_get(where, "Folders", key) or usual); s = d("GameSettings", "gamesettings"); f = f"{s}/{i}.ini"; old = f"{s}/{i[-8:]}.ini"
         return [slot("", old if os.path.exists(old) and not os.path.exists(f) else f, "EmuCore", "InputProfileName", gear_names(d("InputProfiles", "inputprofiles"), ".ini"))]      # its older name counts only while there is no newer one
-    if g["system"] == "wiiu": top += "/config/Cemu"; return [slot("", f"{top}/gameProfiles/{i}.ini", "Controller", "controller1", {n: f for n, f in gear_names(top + "/controllerProfiles", ".xml").items() if not re.fullmatch(r"controller\d", n)}, ".xml")]
-    f = top + "/config/RMG/mupen64plus.cfg"; b = read_bytes(f) or b""; mine = f"{RMG_PAD}Profile 0 Game {i}"; names = re.findall(rb'^\[' + re.escape((RMG_PAD + "User Profile").encode()) + rb' "([^"\r\n]+)"\]', b, re.M); names = {n.decode("utf-8", "replace"): "" for n in names}; now = rmg_said(b, mine); s = gear_kept()["set"].get(f + "\n" + mine, {})
+    if g["system"] == "wiiu": top = place(app, "config/Cemu"); return [slot("", f"{top}/gameProfiles/{i}.ini", "Controller", "controller1", {n: f for n, f in gear_names(top + "/controllerProfiles", ".xml").items() if not re.fullmatch(r"controller\d", n)}, ".xml")]
+    f = place(app, "config/RMG/mupen64plus.cfg"); b = read_bytes(f) or b""; mine = f"{RMG_PAD}Profile 0 Game {i}"; names = re.findall(rb'^\[' + re.escape((RMG_PAD + "User Profile").encode()) + rb' "([^"\r\n]+)"\]', b, re.M); names = {n.decode("utf-8", "replace"): "" for n in names}; now = rmg_said(b, mine); s = gear_kept()["set"].get(f + "\n" + mine, {})
     bare = lambda d: {k: x for k, x in (d or {}).items() if k != "UseGameProfile"}; v = None if now is None else s.get("value") if bare(s.get("said")) == bare(now) else next((n for n in names if rmg_said(b, rmg_user(n)) == bare(now)), ""); own = v == ""; v = None if now and now.get("UseGameProfile") == "False" else v
     for n in names: l = rmg_said(b, rmg_user(n)); names[n] = {"None": "Nothing connected", "Automatic": "Any controller"}.get(l.get("DeviceName", ""), l.get("DeviceName", "")) if l.get("PluggedIn") != "False" else "Nothing connected"
     return [dict(head="", file=f, section=mine, key="", value=v, names=names, tail="", app=app, own=own)]
@@ -3796,7 +3857,7 @@ def gear_set(g, s, name):
             v = name and name + (s["tail"] if "." in name else ""); b = ini_set(b, s["section"], s["key"], f'"{v}"' if v and re.search("[#;]", v) else v)
             if name is None: b = ini_set(b, s["section"], also, None) if also else b
             elif g["app"] in (DOLPHIN, PRIMEHACK):                           # a profile does nothing while the usual controller there is a real one, or none
-                top = f"{APPS}{g['app']}/config/dolphin-emu/"; file, part, key, there, fine, want = ("WiimoteNew.ini", "Wiimote1", "Source", "WiimoteSource0", ("1",), "1") if s["key"][0] == "W" else ("Dolphin.ini", "Core", "SIDevice0", "PadType0", ("6",), "6")
+                top = place(g["app"], "config/dolphin-emu") + "/"; file, part, key, there, fine, want = ("WiimoteNew.ini", "Wiimote1", "Source", "WiimoteSource0", ("1",), "1") if s["key"][0] == "W" else ("Dolphin.ini", "Core", "SIDevice0", "PadType0", ("6",), "6")
                 usual = ini_get(read_bytes(top + file) or b"", part, key)
                 if also or usual not in (None, *fine) and ini_get(b, "Controls", there) is None: b = ini_set(b, "Controls", there, want); new["also"] = there
         ini_write(f, b, made)
@@ -3814,8 +3875,7 @@ def gear_ready(g):
     return gone
 def app_open(app):
     """Whether this emulator runs; yes if that can't be found out."""
-    try: return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5, check=True).stdout.split()
-    except (OSError, subprocess.SubprocessError): return True
+    return emulator_open(app, True)
 class Gear:
     """Part of the launcher: which controls an emulator game uses, in the game's own menu."""
     def gear_choice(self, g):
@@ -3880,10 +3940,10 @@ class Saving:
         GLib.idle_add(self.say, f"Starting {g['name']}\u2026" + (f" {t}" if t else "")); return t
     def saves_after(self, g, kind, ident):
         who = emulator_of(g) if self.sync.c["way"] == "cloud" else None
-        try: who and spawn([os.path.abspath(sys.argv[0]), "--saves-after", kind, ident, who])
+        try: who and spawn(program(os.path.abspath(sys.argv[0]), "--saves-after", kind, ident, who))
         except OSError as e: print("saves won't be sent:", e, file=sys.stderr)
     def saves_run(self, *a):
-        try: spawn([os.path.abspath(sys.argv[0]), "--saves", *a])
+        try: spawn(program(os.path.abspath(sys.argv[0]), "--saves", *a))
         except OSError as e: self.say(f"Saves can't be synced: {e.strerror}.", 6)
     def saves_told(self):
         """After every look at the saves: say once what happened to them, and keep the panel fresh."""
@@ -3924,8 +3984,8 @@ class Saving:
             def go(): p = self.panel; at = next(((i, r.index(p.on)) for i, r in enumerate(p.rows) if p.on in r), None); d = p.list.get_vadjustment().get_value() if p.list else 0; do(); self.saves_panel(at, d)
             return go
         shared = [s for s in found if y.sharing(s)]; names = sorted({n for s in shared for v in y.sharing(s) for n, _, _ in v["there"]}); loose = [s for s in found if not y.sharing(s) and s["key"] not in c["skip"]]
-        t = {"syncthing": "Syncthing, straight between your own devices: " + ("isn't on this computer." + " Install the package syncthing, start it, and add your other device in its own page." * (way != "cloud") if not there else "is here, but isn't running." if there == "off" else f"running. It shares {len(shared)} of the {len(found)} save folders found here" + (f" with {' and '.join(names)}." if names else ".")),
-             "cloud": "Cloud drive, through rclone: " + ("rclone isn't on this computer." + " Install the package rclone, then sign in with its own setup." * (way != "syncthing") if not rc else f"copies go to {c['remote']}, folder {c['folder']}." if c["remote"] else "rclone is here. Choose a drive that you have signed in to with it.")}
+        t = {"syncthing": "Syncthing, straight between your own devices: " + ("isn't on this computer." + (" Install the package syncthing" if SYS == "linux" else " Get it from syncthing.net") * (way != "cloud") + ", start it, and add your other device in its own page." * (way != "cloud") if not there else "is here, but isn't running." if there == "off" else f"running. It shares {len(shared)} of the {len(found)} save folders found here" + (f" with {' and '.join(names)}." if names else ".")),
+             "cloud": "Cloud drive, through rclone: " + ("rclone isn't on this computer." + (" Install the package rclone" if SYS == "linux" else " Get it from rclone.org") * (way != "syncthing") + ", then sign in with its own setup." * (way != "syncthing") if not rc else f"copies go to {c['remote']}, folder {c['folder']}." if c["remote"] else "rclone is here. Choose a drive that you have signed in to with it.")}
         note = [t["syncthing"], t["cloud"]]
         if way == "off": note.append("Off: All Games does nothing with saves." + (" Syncthing goes on by itself; stop a folder there." if shared else ""))
         if way == "cloud" and any(y.tell_set(s) == "Syncthing has this one" for s in found): note.append("What Syncthing shares already is left to it, so that the two don't get in each other's way.")
@@ -3963,8 +4023,8 @@ class Saving:
             f"This computer and the cloud both had saves before they were synced for the first time, and {undecided} differ. The ones that aren't used go to Earlier saves. If an emulator is new here, its empty memory card can be the newer one; the cloud's is right then.", up=self.saves_panel, wide=440)
     def saves_drive(self):
         """Which of rclone's drives. Signing in is rclone's own business; only the names are asked for."""
-        back = self.saves_panel; term = shutil.which("x-terminal-emulator"); setup = [self.choice("Open rclone's setup in a terminal", lambda: (spawn([term, "-e", tool("rclone"), "config"]), self.panel.tell("Sign in there, then press Look again.")))] if term and tool("rclone") else []
-        if not tool("rclone"): self.panel.open("Cloud drive", [self.choice("Look again", self.saves_drive), self.choice("Back", back)], "This needs rclone, a program that knows Google Drive, Dropbox, OneDrive, Nextcloud and many more. It isn't on this computer, and All Games doesn't install it.\n\n1. Install the package rclone with your software manager, or get it from rclone.org.\n2. Run  rclone config  in a terminal, choose New remote, and sign in. All Games never sees your password.\n3. Come back here and choose that drive.", up=back, wide=440); return
+        back = self.saves_panel; term = ["open", tool("rclone"), "config"] if SYS == "win" else [shutil.which("x-terminal-emulator"), "-e", tool("rclone"), "config"]; setup = [self.choice("Open rclone's setup in a terminal", lambda: (spawn(term), self.panel.tell("Sign in there, then press Look again.")))] if term[0] and tool("rclone") else []
+        if not tool("rclone"): self.panel.open("Cloud drive", [self.choice("Look again", self.saves_drive), self.choice("Back", back)], "This needs rclone, a program that knows Google Drive, Dropbox, OneDrive, Nextcloud and many more. It isn't on this computer, and All Games doesn't install it.\n\n" + ("1. Install the package rclone with your software manager, or get it from rclone.org." if SYS != "win" else "1. In Windows' Terminal, run  winget install Rclone.Rclone  or get it from rclone.org.") + "\n2. Run  rclone config  in a terminal, choose New remote, and sign in. All Games never sees your password.\n3. Come back here and choose that drive.", up=back, wide=440); return
         def done(l):
             if isinstance(l, NoSync): self.panel.open("Cloud drive", [self.choice("Look again", self.saves_drive), self.choice("Back", back)], f"The drives can't be listed: {l}.", up=back, wide=440); return
             self.panel.open("Cloud drive", [*(self.choice(n + ("  \u2713" if n == self.sync.c["remote"] else ""), lambda n=n: self.saves_folder(n)) for n in l), *setup, self.choice("Look again", self.saves_drive), self.choice("Back", back)], ("These are the drives that rclone is signed in to. Choose one for your saves." if l else "rclone isn't signed in to a drive yet. Run  rclone config  in a terminal, choose New remote, and follow it.") + " All Games never sees your password.", up=back, wide=440)
@@ -3992,13 +4052,13 @@ class Saving:
         def line(s):
             try: t = about(s)
             except (OSError, NoSync): t = "can't be read"
-            return self.saves_line(f"{s['who']}: {s['name']}", t + "  \u00b7  " + s["at"].replace(HOME, "~").replace("/.var/app/" + (s["app"] or ""), "/\u2026"), lambda: turn(s["key"]), s["key"] in chosen)
+            return self.saves_line(f"{s['who']}: {s['name']}", t + "  \u00b7  " + brief(s["at"]).replace("/.var/app/" + (s["app"] or ""), "/\u2026"), lambda: turn(s["key"]), s["key"] in chosen)
         rows = [[*(self.saves_button(f"Share {many} with {name}", lambda d=d, name=name: go(d, name)) for d, name in devices if n), self.saves_button("Back", back)], *map(line, loose)]
         self.saves_sheet("Share folders", rows, "Syncthing will copy the saves in the folders with a \u2713 to the device you choose, and that device's saves here. It keeps replaced files for 90 days. Only saves are shared, not an emulator's keys, logins or system files. " + ("Choose a folder to add it or leave it out." if devices else "Syncthing doesn't know another device yet. Add one in its own page first."), up=back, fixed=1 if loose else None, first=rows[min(at[0], len(rows) - 1)][0] if at else None, down=down)
     def saves_earlier(self):
         """The copies that were made before saves were replaced."""
         back = self.saves_panel; y = self.sync; l = Cloud(y.c).backups()[:60]
-        def row(b): when, whose, k, u, files = b; s = y.sets[k]; t = datetime.datetime.strptime(when, "%Y-%m-%d %H.%M.%S"); day = t.strftime("%b %-d, ") + t.strftime("%H:%M" if self.hours == "24" else "%-I:%M %p"); return self.saves_line(f"{s['who']}: {os.path.basename(u) if s['deep'] < 2 else u}", ("from the cloud" if whose == "cloud" else "from this computer") + "  \u00b7  " + day, lambda: ask(b, day))
+        def row(b): when, whose, k, u, files = b; s = y.sets[k]; t = time.strptime(when, "%Y-%m-%d %H.%M.%S"); day = stamp("%b %-d, ", t) + stamp("%H:%M" if self.hours == "24" else "%-I:%M %p", t); return self.saves_line(f"{s['who']}: {os.path.basename(u) if s['deep'] < 2 else u}", ("from the cloud" if whose == "cloud" else "from this computer") + "  \u00b7  " + day, lambda: ask(b, day))
         def ask(b, day):
             when, whose, k, u, files = b; s = y.sets[k]
             def go(): why = Cloud(y.c).put_back(*b[:4]); self.panel.open("Earlier saves", [self.choice("Done", self.saves_earlier)], why or "The earlier save is in place." + (" It goes to the cloud with the next sync." if y.way() == "cloud" else ""), up=self.saves_earlier, wide=440)
@@ -4069,7 +4129,7 @@ def steam_facts(d):
 def heroic_facts():
     """What Heroic keeps about its games: {id: facts}."""
     out = {}
-    for top in (HOME + "/.config/heroic", HOME + "/.var/app/com.heroicgameslauncher.hgl/config/heroic"):
+    for top in heroic_folders():
         for path, key in [(p, k) for p in sorted(glob.glob(glob.escape(top) + "/store_cache/*_library.json")) + [top + "/sideload_apps/library.json"] for k in ("library", "games")]:
             for g in table(path, key):
                 if not isinstance(g, dict) or not g.get("app_name"): continue
@@ -4362,7 +4422,7 @@ class Details:
         if not games or self.unsure: return
         self.learning = True; self.unlearned = False; here = lambda: bool(self.win) and self.online
         def keep(web, disk):
-            text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); os.replace(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
+            text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); swap_in(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
         def work():
             web, disk = dict(self.web), dict(self.disk)
             try:
@@ -4400,7 +4460,7 @@ class Details:
         self.settle(); f = self.facts.get(g["id"], {}); line, who, text, credit = self.gist(g); page = f.get("page"); i = g["id"]; url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(page.replace(" ", "_")) if page else f"https://store.steampowered.com/app/{i[6:]}/" if re.fullmatch(r"steam:\d+", i) else ""
         def go():
             self.panel.close()
-            try: spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
+            try: show(url); self.say("Opening the web browser\u2026", 3)
             except OSError as e: self.say(f"The web browser couldn't open: {e.strerror}.", 5)
         nothing = "Nothing is known about this game." if self.online or line else "Nothing is known about this game. Looking details up online is switched off in the view menu."
         self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
@@ -4506,7 +4566,7 @@ class Saver(Gtk.EventBox):
     def start(self, asked=False):
         if self.on or not self.may(asked): return False
         self.drop(); self.on = True; self.run += 1; self.games = random.sample(self.pool(), len(self.pool())); N = len(self.games); self.t = 0.; self.fade = 0.; self.before = 0; self.looked = self.kept_at = -9.; self.front = None; self.next = 3.; self.scenes = []; self.turn = 0; self.recent = collections.deque(maxlen=max(0, min(12, N // 2)))
-        self.wall = self.app.scene == "wall" and N >= 7; self.rows = 0 if N >= 42 else 3 if N >= 33 else 2 if N >= 17 else 1; self.stride = self.rows or self.app.shelf.spread(N); self.tex, self.pics, self.shape, self.born, self.asked = {}, {}, {}, {}, set(); self.at = self.app.mouse.place(); self.began = time.monotonic(); self.hid = not self.app.mouse.gone; self.app.mouse.hide(); self.glass(os.environ.get("ALL_GAMES_NO_GL")); return True
+        self.wall = self.app.scene == "wall" and N >= 7; self.rows = 0 if N >= 42 else 3 if N >= 33 else 2 if N >= 17 else 1; self.stride = self.rows or self.app.shelf.spread(N); self.tex, self.pics, self.shape, self.born, self.asked = {}, {}, {}, {}, set(); self.at = self.app.mouse.place(); self.began = time.monotonic(); self.hid = not self.app.mouse.gone; self.app.mouse.hide(); self.glass(not with_gl()); return True
     def glass(self, plain):
         self.area and self.area.destroy(); a = self.area = Gtk.DrawingArea() if plain else Gtk.GLArea()
         if plain: self.wall = False; a.connect("draw", self.paint)
@@ -4540,7 +4600,7 @@ class Saver(Gtk.EventBox):
     def drop(self):
         """At once, and give everything back."""
         was, self.on, self.leaving, self.dark = self.on, False, False, False; self.run += 1; self.fade = 0.; self.hide(); self.set_above_child(True)
-        if self.area: a, self.area = self.area, None; self.remove(a); a.destroy(); self.pics = {}; self.scenes = []; ctypes.CDLL(None).malloc_trim(0)
+        if self.area: a, self.area = self.area, None; self.remove(a); a.destroy(); self.pics = {}; self.scenes = []; SYS == "linux" and ctypes.CDLL(None).malloc_trim(0)
         if was: self.stir(); self.hid and self.app.mouse.show()
         return False
     def covered(self, _w, e): self.hidden = e.state == Gdk.VisibilityState.FULLY_OBSCURED; self.hidden and self.drop(); return False
@@ -4549,6 +4609,7 @@ class Saver(Gtk.EventBox):
         if "ScreenSaver" in name: self.locked = v.unpack()[:1] == (True,); self.drop() if self.locked else self.stir()
     def asleep(self):
         """Has the screen been switched off to save power?"""
+        if SYS != "linux": return False
         try: x = ctypes.CDLL("libXext.so.6"); d = ctypes.CDLL("libgdk-3.so.0").gdk_x11_get_default_xdisplay; d.restype = ctypes.c_void_p; x.DPMSInfo.argtypes = x.DPMSQueryExtension.argtypes = [ctypes.c_void_p] * 3; level, on, n = ctypes.c_ushort(), ctypes.c_ubyte(), ctypes.c_int(); return bool(isinstance(self.app.win.get_window(), GdkX11.X11Window) and x.DPMSQueryExtension(d(), ctypes.byref(n), ctypes.byref(n)) and x.DPMSInfo(d(), ctypes.byref(level), ctypes.byref(on)) and on.value and level.value)
         except (OSError, AttributeError): return False
     # --- input: each kind says here that it came
@@ -4711,7 +4772,7 @@ class Saver(Gtk.EventBox):
         w, h = _w.get_allocated_width(), _w.get_allocated_height(); items, _ = self.frame(w, h); c.push_group(); c.set_source_rgb(0, 0, 0); c.paint(); n = self.NEAR
         for q in items:
             p = self.tex.get(q["k"])
-            if q["kind"] in (1, 3) or not p: continue
+            if not p or q["kind"] == 3 or q["kind"] == 1 and SYS == "linux": continue
             W_, H_ = (v * q["scale"] / n * h for v in q["s"][:2]); c.save(); c.translate(w / 2 + q["x"] / n * h - W_ / 2, h / 2 - q["y"] / n * h - H_); c.scale(W_ / p.get_width(), H_ / p.get_height()); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.paint_with_alpha(q["light"] * q["alpha"]); c.restore()
         c.pop_group_to_source(); c.paint_with_alpha(max(0., min(1., self.fade))); return True
 
@@ -4733,7 +4794,7 @@ class Night:
         self.saver.start(True) or self.say("The screensaver can't start right now", 2); return True
     def saver_panel(self):
         rows = []
-        for text, name, choices in (("Starts after", "rest", RESTS), ("Shows", "scene", SCENES)):
+        for text, name, choices in (("Starts after", "rest", RESTS), ("Shows", "scene", SCENES))[:2 if with_gl() or SYS == "linux" else 1]:
             row = []; rows.append(row)
             def pick(v, name=name, row=row): setattr(self, name, v); [getattr(b.get_style_context(), "add_class" if b.value == v else "remove_class")("on") for b in row]
             for v, t in choices: b = Gtk.Button(label=t); b.value = v; b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, v=v, pick=pick: (pick(v), self.lit(), self.save(), self.saver.stir(), self.saver.plan())); row.append(b)
@@ -4742,7 +4803,7 @@ class Night:
 
 class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = {"linux": Pad, "win": XPad, "mac": NoPad}[SYS](self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -4848,13 +4909,13 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder()
         try:
             rom_folders(); d = next(iter(rom_places(top)[s]), top) if s else top
-            show(d); self.say(f"Opening {d.replace(HOME, '~')}", 3)
-        except OSError as e: self.say(f"The ROMs folder {top.replace(HOME, '~')} can't be opened: {e.strerror}.", 9)
+            show(d); self.say(f"Opening {brief(d)}", 3)
+        except OSError as e: self.say(f"The ROMs folder {brief(top)} can't be opened: {e.strerror}.", 9)
     def roms_panel(self):
         """Which folder the ROMs are in, and another one if the user wants."""
         self.settle(); own = own_roms(); top = rom_folder(); n = in_roms(self.games); there = os.path.isdir(top)
         self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("RetroAchievements account\u2026", self.ra_panel), self.choice("Close", self.panel.close)],
-            f"{top.replace(HOME, '~')}\n" + (f"{n} game{'s' * (n != 1)} in it now. " if there else "It isn't there now. Is its drive connected? " if own else "It is made when you open it. ") + "Each console has its own folder in it, such as snes, N64 or Game Boy.", wide=440)
+            f"{brief(top)}\n" + (f"{n} game{'s' * (n != 1)} in it now. " if there else "It isn't there now. Is its drive connected? " if own else "It is made when you open it. ") + "Each console has its own folder in it, such as snes, N64 or Game Boy.", wide=440)
     def choose_roms(self):
         self.panel.close(); c = Gtk.FileChooserNative(title="Choose the folder with your ROMs", transient_for=self.win, action=Gtk.FileChooserAction.SELECT_FOLDER); os.path.isdir(rom_folder()) and c.set_current_folder(rom_folder())
         if c.run() == Gtk.ResponseType.ACCEPT and c.get_filename(): self.set_roms(c.get_filename())
@@ -4862,15 +4923,16 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def set_roms(self, d):
         """d: the folder with a folder for each console, or nothing for the usual one. No file is moved."""
         self.panel.close(); d = d.rstrip("/") or d
+        if SYS == "win": d = clean_path(d); d += "/" * d.endswith(":")          # a whole drive: D: alone would be another place
         if d and "\n" in d or d == "/": self.say("That folder can't be used. Choose another one.", 9); return
         up, n = os.path.split(d)
         if d and not any(rom_places(d).values()) and any(n.casefold() in called(s) for s in SYSTEMS): d = up      # one console's folder: its games are found from the folder around it
         try:
             os.makedirs(DATA, exist_ok=True)
-            if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder")
+            if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); swap_in(DATA + "/roms-folder.new", DATA + "/roms-folder")
             elif os.path.exists(DATA + "/roms-folder"): os.remove(DATA + "/roms-folder")
         except (OSError, UnicodeError) as e: self.say(f"The folder can't be saved: {getattr(e, 'strerror', None) or 'its name has letters that can\'t be read'}.", 9); return
-        self.say("Looking for games there\u2026", 60); at = rom_folder().replace(HOME, "~")
+        self.say("Looking for games there\u2026", 60); at = brief(rom_folder())
         def told(n): self.say(f"{n} game{'s' * (n != 1)} in {at}" + ("" if n else ". Put your games in a folder for each console there; Open this folder makes them."), 6 if n else 12)
         self.after_scan = told; self.refresh()
     def add_game(self, file=None, edit=None):
@@ -4888,7 +4950,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         d.note = Gtk.Label(xalign=0, wrap=True, max_width_chars=56); g.attach(d.note, 0, y, 2, 1); y += 1; low = Gtk.Box(spacing=6, margin_top=6); g.attach(low, 0, y, 2, 1); d.buttons = {}
         def show(note=""):
             o = d.o; how = o.get("how"); setup = how == ("program" if SYS == "win" else "windows") and bool(re.search(r"setup|install|\.msi$", os.path.basename(o["file"]), re.I)) and "/windows/" + d.id + "/" not in o["file"]
-            d.what.set_text(d.app_name if how == "app" else o.get("file", "").replace(HOME, "~", 1) or ("Or drag a file onto this window." if DROPS else "Nothing chosen yet.")); d.what.set_tooltip_text(o.get("file"))
+            d.what.set_text(d.app_name if how == "app" else (o.get("file", "").replace(HOME, "~", 1) if SYS != "win" else brief(o.get("file", ""))) or ("Or drag a file onto this window." if DROPS else "Nothing chosen yet.")); d.what.set_tooltip_text(o.get("file"))
             for w, on in ((d.system, how == "rom"), (d.tool, how == "windows"), (d.options, how in ("windows", "program", "app"))): w.set_visible(on); w.l.set_visible(on)
             d.note.set_text(note or ("This looks like an installer. Install it first; after that you choose the game itself." if setup else "")); d.note.set_visible(bool(d.note.get_text()))
             for n, on in (("Install", setup), ("Remove", d.id in mine), ("Save", not setup)): d.buttons[n].set_visible(on)
@@ -5431,7 +5493,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
-            early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
+            early = f"{g['name']} stopped right away. Details are in {brief(LOG)}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
                 self.gear_before(g); self.saves_before(g)
                 try: p = spawn(cmd, g.get("at"))
@@ -5459,10 +5521,10 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.saves_after(g, kind, ident)
                 if g["id"].startswith("rom:") and deck:
-                    try: spawn([os.path.abspath(sys.argv[0]), "--gamepad-while", kind, ident])
+                    try: spawn(program(os.path.abspath(sys.argv[0]), "--gamepad-while", kind, ident))
                     except OSError as e: print("the Deck keeps Steam's desktop layout:", e, file=sys.stderr)
                 m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
-                try: job["card"] = spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "app": self.win.get_window().get_xid(), "colors": self.colors(), "pad": self.kind if self.hand == "pad" else "", "at": [m.x, m.y, m.width, m.height]})])
+                try: job["card"] = SYS != "mac" and spawn(program(os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "app": window_id(self.win.get_window()), "colors": self.colors(), "pad": self.kind if self.hand == "pad" else "", "at": [m.x, m.y, m.width, m.height]})))
                 except OSError as e: print("no card:", e, file=sys.stderr)
                 self.stay(g, job, kind, ident, before)
         threading.Thread(target=work, daemon=True).start()
@@ -5475,20 +5537,21 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         except OSError: return False
     def stay(self, g, job, kind, ident, before):
         """All Games stays until the card has seen the game's window, then gets out of the way and frees the memory."""
-        card = job["card"]
+        card = job["card"]; there = still_on(kind, ident) if SYS != "linux" else lambda: running(kind, ident)
         def watch():
             if not self.win or self.job is not job: return False
             if self.canceled(job): self.starting = False; self.job = None; self.say(f"Canceled {g['name']}"); return False
             if card and card.poll() is None or not job["sure"]: return True
             game = opened(before)
-            if not game and not running(kind, ident): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); return False
-            if game and self.win.is_active(): run_quiet("wmctrl", "-ia", hex(game[-1]))      # or whatever was used before All Games would come to the front
+            if not game and not there(): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); return False
+            if game and self.win.is_active(): to_front(game[-1])      # or whatever was used before All Games would come to the front
             self.starting = False; self.win.close(); return False
         GLib.timeout_add(300, watch)
     def remember(self, g): self.played[g["id"]] = int(time.time()); self.save()
 
 def windows():
-    """{id: (class, width, height)} of the windows that are open."""
+    """{id: (class, width, height)} of the windows that are open. On Windows the class is the program's name, and a Mac tells nothing."""
+    if SYS != "linux": return seen_windows() if SYS == "win" else {}
     X = ctypes.CDLL("libX11.so.6"); P, U = ctypes.c_void_p, ctypes.c_ulong; X.XGetClassHint.argtypes = [P, U, P]; X.XFree.argtypes = [P]; g = ctypes.CDLL("libgdk-3.so.0"); g.gdk_x11_get_default_xdisplay.restype = P
     found = {}; t = Gdk.Display.get_default(); d = g.gdk_x11_get_default_xdisplay()
     for w in Gdk.Screen.get_default().get_window_stack() or []:
@@ -5496,11 +5559,36 @@ def windows():
         if t.error_trap_pop() or not ok: continue
         found[w.get_xid()] = (ctypes.string_at(h[1]).decode("utf-8", "replace").casefold() if h[1] else "", at.width, at.height); [X.XFree(p) for p in h if p]
     return found
+def seen_windows():
+    u = ctypes.WinDLL("user32"); P = ctypes.c_void_p; names = {p: os.path.splitext(os.path.basename(f))[0].casefold() for p, f in open_programs()}; found = {}
+    for f in ("IsWindowVisible", "GetWindowThreadProcessId", "GetWindowRect", "GetWindowLongW", "GetWindow"): getattr(u, f).argtypes = (P, *((P,) if f in ("GetWindowThreadProcessId", "GetWindowRect") else (ctypes.c_int,) if f != "IsWindowVisible" else ()))
+    u.GetWindow.restype = P
+    @ctypes.WINFUNCTYPE(ctypes.c_int, P, P)
+    def each(w, _):
+        if u.IsWindowVisible(w) and not u.GetWindow(w, 4) and not u.GetWindowLongW(w, -20) & 0x80:      # nothing's own small window, and not a tool's
+            p = ctypes.c_uint(); u.GetWindowThreadProcessId(w, ctypes.byref(p)); r = (ctypes.c_int * 4)(); u.GetWindowRect(w, r)
+            if p.value != os.getpid(): found[w] = (names.get(p.value, ""), r[2] - r[0], r[3] - r[1])
+        return 1
+    u.EnumWindows(each, None); return found
+OURS = {"steam", "steamwebhelper", "heroic", "lutris", "game-launcher"} | ({"python", "pythonw", "all games", "game artwork", "explorer", "epicgameslauncher", "epicwebhelper", "galaxyclient", "eadesktop", "ealauncher", "origin", "ubisoftconnect", "upc", "uplaywebcore", "battle.net", "amazon games ui", "itch", "conhost", "cmd", "applicationframehost", "textinputhost", "shellexperiencehost", "startmenuexperiencehost", "consent"} if SYS == "win" else set())      # the stores' programs and the system: none of them is a game
 def opened(before):
     """The windows that look like a game and weren't there before: {id: class}, as text."""
-    old = set(before.values()) | {"steam", "steamwebhelper", "heroic", "lutris", "game-launcher"}; return [x for x, (c, w, h) in windows().items() if str(x) not in before and c not in old and w >= 320 and h >= 200]
+    old = set(before.values()) | OURS; return [x for x, (c, w, h) in windows().items() if str(x) not in before and c not in old and w >= 320 and h >= 200]
 def run_quiet(*a): return subprocess.run(a, capture_output=True, text=True).stdout
-def title(x): return run_quiet("xprop", "-id", str(x), "-f", "_NET_WM_NAME", "8u", " $0", "_NET_WM_NAME")
+def title(x):
+    if SYS == "win": b = ctypes.create_unicode_buffer(300); ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(x), b, 300); return b.value
+    return run_quiet("xprop", "-id", str(x), "-f", "_NET_WM_NAME", "8u", " $0", "_NET_WM_NAME")
+def close_window(x): ctypes.windll.user32.PostMessageW(ctypes.c_void_p(x), 0x10, None, None) if SYS == "win" else run_quiet("wmctrl", "-ic", hex(x))
+def to_front(x): ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(x)) if SYS == "win" else run_quiet("wmctrl", "-ia", hex(x))
+def in_front():
+    """The id of the window that is used now, or 0."""
+    if SYS == "win": f = ctypes.windll.user32.GetForegroundWindow; f.restype = ctypes.c_void_p; return f() or 0
+    w = Gdk.Screen.get_default().get_active_window() if SYS == "linux" else None; return w.get_xid() if w else 0
+def window_id(w):
+    """The same for one of our own."""
+    if SYS == "linux": return w.get_xid()
+    if SYS == "mac": return None
+    c = ctypes.pythonapi.PyCapsule_GetPointer; c.restype = ctypes.c_void_p; c.argtypes = (ctypes.py_object, ctypes.c_char_p); f = ctypes.CDLL("libgdk-3-0.dll").gdk_win32_window_get_handle; f.restype = ctypes.c_void_p; f.argtypes = (ctypes.c_void_p,); return f(c(w.__gpointer__, None))
 def size(f):
     try: return os.path.getsize(f)
     except OSError: return 0
@@ -5513,11 +5601,10 @@ class Card:
     def __init__(self, job):
         self.job = job; self.known = set(job["open"]); self.at = list(job["logs"]); self.step = "" if job["steam"] else "Opening the game"; self.done = 0; self.began = self.news = time.monotonic(); self.win = None
         self.look() and GLib.timeout_add(400, self.look); self.loop = GLib.MainLoop()
-        self.pad = Pad(self.button); self.win and self.pad.on(True); GLib.timeout_add(150, self.told)
+        self.pad = PADS_HERE[SYS](self.button); self.win and self.pad.on(True); GLib.timeout_add(150, self.told)
     def button(self, a):
         """B cancels. In All Games it may close a menu instead, so there All Games decides; and once the game is there, B is the game's."""
-        w = Gdk.Screen.get_default().get_active_window()
-        if a == "back" and not (w and w.get_xid() == self.job.get("app")) and not opened(self.job["open"]): self.cancel()
+        if a == "back" and in_front() != self.job.get("app") and not opened(self.job["open"]): self.cancel()
     def told(self):
         """All Games asks for it with a file: that also works while this card is still being opened."""
         if not self.win: return self.step not in ("canceled", "gone")
@@ -5532,7 +5619,7 @@ class Card:
         if not self.win: return
         self.win.destroy(); self.win = None; self.pad.on(False); self.step = "canceled"; j = self.job; mine = str(os.getpid()); open(DATA + "/playing", "w").write(mine)      # the helper that waits for the game's end gives up
         for x, (c, _, _) in windows().items():                               # Steam's own "preparing to launch" window: closing it is its Cancel
-            if j["steam"] and str(x) not in self.known and c in ("steam", "steamwebhelper") and re.search(r"launch|shader|" + re.escape(j["name"]), title(x), re.I): run_quiet("wmctrl", "-ic", hex(x))
+            if j["steam"] and str(x) not in self.known and c in ("steam", "steamwebhelper") and re.search(r"launch|shader|" + re.escape(j["name"]), title(x), re.I): close_window(x)
         end = time.monotonic() + {"steam": 1200, "folder": 180}.get(j["kind"], 20); told = {}
         def stop():
             if self.turn() != mine or time.monotonic() > end: self.loop.quit(); return False      # something else was started: hands off
@@ -5540,7 +5627,7 @@ class Card:
                 try: os.kill(p, 9 if time.monotonic() - told.setdefault(p, time.monotonic()) > 5 else 15)
                 except OSError: pass
             return True
-        stop() and GLib.timeout_add(500, stop); os.environ["GAME_LAUNCHER_BACK"] = j["place"]; spawn([os.path.abspath(sys.argv[0])]); os.environ.pop("GAME_LAUNCHER_BACK")
+        stop() and GLib.timeout_add(500, stop); os.environ["GAME_LAUNCHER_BACK"] = j["place"]; spawn(program(os.path.abspath(sys.argv[0]))); os.environ.pop("GAME_LAUNCHER_BACK")
     def read(self):
         """New lines in Steam's logs about this game."""
         for n, f in enumerate(self.LOGS):
