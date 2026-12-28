@@ -1830,16 +1830,17 @@ class Covers(Gtk.Box):
         if m == "channels": n = (8 if far else 0) + more // 5; return key("s:", by((int(lo) - n) * 12, (int(hi) + n + 1) * 12, t // 12 * 12 + 5.5))
         n = 2 + more // 5; a, b = (int(lo) - n, int(hi) + n + 1) if far else (math.ceil(lo - 1.7), math.floor(hi + 1.7) + 1)      # far: also the shelves above and below those on screen
         return key("", by(t - 1 - more // 2, t + 2 + more // 2)) + key("b:", by(a * self.cols, b * self.cols))
-    def wish(self):
+    def wish(self, now=False):
         """Load what is near and let go of what is far."""
         if not self.get_mapped(): return
-        if self.quick and self.mode in self.ENDLESS:                         # many places to look through, and what comes next is there already
-            def then(): self.late = 0; self.quick, was = False, self.quick; self.wish(); self.quick = was; return False
+        if self.quick and not now and self.mode in self.ENDLESS:                      # many places to look through, and what comes next is there already
+            def then(): self.late = 0; self.wish(True); return False
             self.late = self.late or GLib.timeout_add(60, then); return
         keep = {k for k, _ in self.need(5)}
         with self.lock:
             self.want = [(k, g) for k, g in dict((k, (k, g)) for k, g in self.need()).values() if k not in self.born and k not in self.pics and k not in self.reading]; [self.pics.pop(k) for k in list(self.pics) if k not in keep]
-            self.first = {k for k, _ in self.need(0, False)} - self.born.keys(); self.want.sort(key=lambda x: (x[0] not in self.first, x[0][:2] != "b:" and self.little(x[0]) in self.born))      # these are waited for, most of all those with nothing to stand in: the rest comes after them, one at a time
+            self.first = {k for k, _ in self.need(0, False) + (self.all_little(0) if self.quick else [])} - self.born.keys()      # these are waited for: the rest comes after them, one at a time
+            self.want.sort(key=lambda x: (x[0] not in self.first, x[0][:2] != "b:" and (self.little(x[0]) in self.born or self.quick and self.little(x[0]) != x[0])))      # and of these, those with nothing to stand in
             while self.loading < min(3, len(self.want)): self.loading += 1; threading.Thread(target=self.load, daemon=True).start()
         old = [k for k in self.born if k not in keep]
         if old and self.gl and self.area.get_realized(): self.area.make_current(); [self.gl.forget(self.tex.pop(k)) for k in old if k in self.tex]
