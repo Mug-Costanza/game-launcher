@@ -1463,7 +1463,7 @@ class Page(Gtk.Box):
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
-        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"))
+        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g))
         if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
         c.set_source_surface(self.sheet[1]); c.paint()
     def compose(self, c, W_, H_, scale=1):
@@ -1472,12 +1472,20 @@ class Page(Gtk.Box):
         for at, a in ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
         c.set_source(dim); c.paint(); q = self.cover
         if not q: return
-        x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
+        self.story(c, W_, H_); x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
         t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1); size = 26 if W_ > 1000 else 20; mark = logo(self.g["group"], size * scale)
         c.move_to(left, max(8, mid - t.get_pixel_size()[1] - size - 34)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t); c.set_source_rgb(*LOOK.get("logo", (.87, .88, .9)))      # and the system below it: its logo, or its name
         if mark: c.translate(left, mid - 22 - size / 2 - mark.get_height() / scale / 2); c.scale(1 / scale, 1 / scale); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), 0, 0)
         else: t.set_font_description(Pango.FontDescription("Sans Bold " + str(size // 2 + 1))); t.set_height(-1); t.set_text(self.g["group"], -1); c.move_to(left, mid - 22 - size); PangoCairo.show_layout(c, t)
+    def story(self, c, W_, H_):
+        """What is known about the game, below the buttons: as much of the text as there is room for."""
+        x, *_, left, mid = self.spots(W_, H_); big = W_ > 1000; y = mid + 66; room = x - left - 28; ink = LOOK.get("ink", (.95, .95, .96)); line, who, text, credit = self.app.gist(self.g); end = H_ - 6
+        def put(t, size, alpha, bold=False, lines=1, gap=6):
+            nonlocal y
+            if not t or lines < 1: return
+            l = PangoCairo.create_layout(c); l.set_font_description(Pango.FontDescription(f"Sans {'Bold ' * bold}{size}")); l.set_width(int(room * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_ellipsize(Pango.EllipsizeMode.END); l.set_height(-lines); l.set_text(t, -1); c.set_source_rgba(*ink, alpha); c.move_to(left, y); PangoCairo.show_layout(c, l); y += l.get_pixel_size()[1] + gap
+        put(line, 13 if big else 11, 1, True, 2 if big else 1); put(who, 11 if big else 10, .8, gap=12 if big else 8); high = 21 if big else 17; put(text, 12 if big else 10, .95, lines=min(12, int((end - y - (18 if credit else 0)) // high))); put(credit, 9, .65)
 
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
@@ -1590,8 +1598,8 @@ class Pad:
 # A key is written as GTK names it, with Ctrl+ or Shift+ before it; "g t" is g and then t. Arrows, Enter, Esc, Home, End and Page Up and Down are fixed.
 SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up", "Up", ["k"]), ("right", "Right", ["l"]), ("on-left", "Left, as the arrow key", ["a"]), ("on-down", "Down, as the arrow key", ["s"]), ("on-up", "Up, as the arrow key", ["w"]), ("on-right", "Right, as the arrow key", ["d"]),
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
-        ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
-    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
+        ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("filter", "Filter the games", ["F"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
+    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("collect", "The game's collections", ["C"]), ("about", "About the game", ["A"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
     ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
@@ -1896,6 +1904,7 @@ class Extras:
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
+        items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g))]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
     def like(self, g):
@@ -1955,8 +1964,8 @@ class Keys:
         """The help's lines. A changed action shows all its keys, the others only the first."""
         ks = lambda *l, gap="  ": gap.join(shown(c) for a in l for c in (self.keys[a][:3] if self.keys[a] != USUAL[a] else self.keys[a][:1])); one = lambda a, t: f" ({t.format(self.of(a))})" if len(self.of(a)) == 1 else ""; views = [k for k, _ in VIEWS]
         return [(", ".join(t for t in (ks("left", "down", "up", "right", gap=" "), ks("on-up", "on-left", "on-down", "on-right", gap=" "), "arrows") if t), "move" + one("right", "5{0} moves 5")), (ks("first", "last"), "first, last" + one("last", "12{0}: number 12")), (ks("start", "end"), "start, end of the row"), (ks("letter-", "letter+"), "previous, next letter (or group)"), (ks("half+", "half-"), "half a page on, back"), (ks("page+", "page-"), "a page on, back"), (ks("search"), "search; Enter keeps it, Esc clears"), (ks("match+", "match-"), "next, previous match"), (ks("system+", "system-"), "next, previous system"),
-            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover"), "choose the cover"), (ks("add"), "add a game (or drop its file here)"), (ks("roms"), "open the ROMs folder"), (ks("random"), "random game"), (ks("menu"), "views, themes, accent, sorting"), (ks("sort"), "sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
-            ("Ctrl+1 to 9  " + ks(*views[9:]), "a view directly") if all(self.keys[k] == USUAL[k] for k in views) else (next(filter(None, map(self.of, views)), ""), "a view directly (the others: Shortcuts)"), (ks("size+", "size-", "size"), "cover size in Grid"), (ks("tilt"), "tilt the Infinite Wall"), ("Esc", "clear the search, or close")]
+            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover", "collect", "about"), "cover, collections, about it"), (ks("add"), "add a game (or drop its file here)"), (ks("roms"), "open the ROMs folder"), (ks("random"), "random game"), (ks("menu"), "views, themes, accent, sorting"), (ks("filter", "sort"), "filter, sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
+            ("Ctrl+1 to 9  " + ks(*views[9:]), "a view directly") if all(self.keys[k] == USUAL[k] for k in views) else (next(filter(None, map(self.of, views)), ""), "a view directly (the others: Shortcuts)"), (ks("size+", "size-", "size"), "cover size in Grid"), (ks("tilt"), "tilt the Infinite Wall"), ("Esc", "clear the search or filter, or close")]
     def toward(self, c):
         """What a key means in menus, panels and the header: a direction, play, back, or nothing."""
         c = self.plain(c); a = self.acts.get(c, ""); a = a[3:] if a.startswith("on-") else a
@@ -1985,7 +1994,7 @@ class Keys:
         elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
         elif a in dict(VIEWS): self.look(a)
         elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "filter": self.sift_panel, "collect": self.collect, "about": self.about_game, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
         return True
     # --- the panel
     def assign(self, new):
@@ -2245,7 +2254,330 @@ class Updates:
     def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
     def menu_rows(self): r = super().menu_rows(); r.insert(-1, list(self.news.values())); return r
 
-class Launcher(Gtk.Application, Updates, Extras, Keys):
+# --- what is known about a game: a few lines about it, its genres, who made it, when, and for how many. Steam's and Heroic's own files on the disk say most of it for their games;
+#     the rest is asked once per game: Steam's store by the game's number, Wikidata and Wikipedia by its title. What comes from there is only ever shown as plain text.
+ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?"}; PACE = 2.; LARGEST = 12 << 20
+TAGS = {int(n): genre for genre, l in {                                      # Steam's own numbers for its tags, as far as they say what kind of game it is
+    "Action": "19 4106", "Adventure": "21 4106 1698", "RPG": "122 4231 4474 4434 17305 21725 10695 1754", "Strategy": "9 1676 1741 4364 1670 14139 3813 1723 1645 1718", "Simulation": "599 4328 10235 87918 16598 15045 220585", "Sports": "701 1254546 1254552 5727 1746 7038 5914 324176", "Racing": "699 4102",
+    "Shooter": "1774 1663 3814 4637 4758 5547 353880 1023537 620519 1199779 4255 56690", "Platformer": "1625 5379 5395 3877", "Puzzle": "1664 5537 1730 1665", "Fighting": "1743 4736 6506 4158 1646", "Horror": "1667 3978", "Casual": "597", "Party": "7178 7108", "Music": "1621 1752", "Roguelike": "1716 3959 42804 1091588 454187 723991",
+    "Metroidvania": "1628", "Stealth": "1687", "Sandbox": "3810", "Survival": "1662 1100689", "Cards and board": "1666 1770 17389 32322 9271", "Visual novel": "3799", "Indie": "492", "MMO": "128 1754"}.items() for n in l.split()}
+STEAM_GENRES = {1: "Action", 2: "Strategy", 3: "RPG", 4: "Casual", 9: "Racing", 18: "Sports", 23: "Indie", 25: "Adventure", 28: "Simulation", 29: "MMO"}
+GENRES = [(k, re.compile(r)) for k, r in (("Shooter", r"shoot|\bfps\b|run.and.gun"), ("Platformer", "platform"), ("RPG", r"role.playing|\brpg"), ("Puzzle", "puzzle"), ("Fighting", r"fighting|beat ?'?em|brawler|hack.and.slash"), ("Racing", r"racing|\bkart"), ("Sports", "sport|football|soccer|basketball|baseball|golf|tennis|hockey|skateboard|snowboard|wrestling|boxing"),
+    ("Strategy", r"strateg|tactic|tower defen|\bmoba\b"), ("Simulation", "simulat"), ("Horror", "horror"), ("Survival", "survival(?! horror)"), ("Stealth", "stealth"), ("Party", "party"), ("Music", "music|rhythm"), ("Roguelike", "rogue"), ("Metroidvania", "metroidvania"), ("Sandbox", "sandbox"), ("MMO", r"massively|\bmmo"),
+    ("Cards and board", r"\bcards?\b|board game|pinball"), ("Visual novel", "visual novel"), ("Action", r"\baction\b"), ("Adventure", "adventure"), ("Casual", "casual"), ("Indie", r"\bindie"))]
+def genres(names):
+    """The launcher's own few names for them, the same whoever says it, so that a filter finds all of them."""
+    return list(dict.fromkeys(k for n in names if isinstance(n, str) for k, r in GENRES if r.search(n.casefold())))[:6]
+def words(t, most=120):
+    """Plain text on one line, cut at the end of a sentence if it is too long."""
+    import html; t = html.unescape(t[:20000]) if isinstance(t, str) else ""; t = " ".join("".join(c if c.isprintable() else " " for c in re.sub(r"<[^>]{0,200}>", " ", t)).split()); t = re.sub(r"\s*\(\s*(?:[;,][^()]*)?\)", "", t)      # what is left of how it is pronounced
+    if len(t) <= most: return t
+    t = t[:most]; at = max(t.rfind(e) for e in (". ", "! ", "? ")); return t[:at + 1] if at > most // 3 else t.rsplit(" ", 1)[0].rstrip(" ,;:") + "\u2026"
+def modes(alone, together, against, more=False): t = ["Single-player"] * bool(alone) + ["co-op"] * bool(together) + ["versus"] * bool(against); t = t or ["Multiplayer"] * bool(more); return ", ".join(t + ["multiplayer"] * bool(more and t == ["Single-player"])).capitalize()
+
+def steam_tree(b, i, end, names):
+    """One of Steam's packed lists: {name: text, number or another list}, and where it ends. names: the table they are numbered in, or None where they are written out."""
+    out = {}
+    while True:
+        t = b[i]; i += 1
+        if t in (8, 11) or i > end: return out, i
+        if names is None: e = b.index(0, i, end); k = b[i:e].decode("utf-8", "replace"); i = e + 1
+        else: k = names[struct.unpack_from("<I", b, i)[0]]; i += 4
+        if t == 0: out[k], i = steam_tree(b, i, end, names)
+        elif t == 1: e = b.index(0, i, end); out[k] = b[i:e].decode("utf-8", "replace"); i = e + 1
+        elif t in (2, 3, 4, 6): out[k] = struct.unpack_from("<i", b, i)[0]; i += 4
+        elif t in (7, 10): out[k] = struct.unpack_from("<Q", b, i)[0]; i += 8
+        else: raise ValueError(f"kind {t}")
+def app_files(): return sorted(glob.glob(STEAM + "/appcache/appinfo/*.vdf")) or [f for f in [STEAM + "/appcache/appinfo.vdf"] if os.path.exists(f)]
+def steam_infos(want):
+    """(number, what Steam keeps on the disk about it) for these games: from one large file, or in newer Steams many small ones."""
+    for f in app_files():
+        try:
+            b = open(f, "rb").read(); magic, _ = struct.unpack_from("<II", b); at = []; names = None
+            if magic == 0x0756442a:                                          # the small ones: a table of games, one of names, then the lists
+                n, wide, count, long, _ = struct.unpack_from("<5I", b, 16); top = 44 + wide; at = [(a, top + long + off + 20, top + long + off + size) for a, off, size in (struct.unpack_from("<3I", b, 44 + wide // n * k) for k in range(n)) if a in want] if n else []
+                names = [x.decode("utf-8", "replace") for x in b[top:top + long].split(b"\0")[:count]] if at else None
+            elif magic in (0x07564427, 0x07564428, 0x07564429):
+                i = 8; skip = 40 if magic == 0x07564427 else 60
+                if magic == 0x07564429: top = struct.unpack_from("<q", b, i)[0]; i += 8; count = struct.unpack_from("<I", b, top)[0]; names = [x.decode("utf-8", "replace") for x in b[top + 4:].split(b"\0", count)[:count]]
+                while (a := struct.unpack_from("<I", b, i)[0]):
+                    size = struct.unpack_from("<I", b, i + 4)[0]; a in want and at.append((a, i + 8 + skip, i + 8 + size)); i += 8 + size
+        except (OSError, struct.error, ValueError, IndexError) as e: print("details:", f, repr(e), file=sys.stderr); continue
+        for a, i, end in at:
+            try: d = steam_tree(b, i, end, names)[0]; d = d.get("appinfo", d); yield a, d
+            except (struct.error, ValueError, IndexError, KeyError, RecursionError, AttributeError) as e: print("details:", a, repr(e), file=sys.stderr)
+            time.sleep(.001)                                                 # the window comes first
+def year(t):
+    try: y = time.gmtime(int(t)).tm_year; return y if 1970 < y < 2100 else 0
+    except (TypeError, ValueError, OverflowError, OSError): return 0
+def steam_facts(d):
+    c = d.get("common"); c = c if isinstance(c, dict) else {}; own = d.get("extended"); own = own if isinstance(own, dict) else {}; l = lambda k: [v for v in c[k].values()] if isinstance(c.get(k), dict) else []; who = lambda k: [company(v.get("name")) for v in l("associations") if isinstance(v, dict) and v.get("type") == k][:2] or [company(own.get(k))]
+    tags = l("store_tags")[:8]; kinds = [TAGS[t] for n, t in enumerate(tags) if t in TAGS and (n < 3 or TAGS[t] != "Horror")]      # that one is often a joke when it is far down
+    cat = {k[9:] for k in c["category"]} if isinstance(c.get("category"), dict) else set(); has = lambda s: bool(cat & set(s.split()))
+    return {"genres": list(dict.fromkeys(kinds + [STEAM_GENRES[t] for t in l("genres") if t in STEAM_GENRES]))[:6], "made": ", ".join(filter(None, who("developer"))), "published": ", ".join(filter(None, who("publisher"))), "year": year(c.get("original_release_date")) or year(c.get("steam_release_date")), "players": modes(has("2"), has("9 38 39 48"), has("36 37 47 49"), has("1"))}
+def heroic_facts():
+    """What Heroic keeps about its games: {id: facts}."""
+    out = {}
+    for top in (HOME + "/.config/heroic", HOME + "/.var/app/com.heroicgameslauncher.hgl/config/heroic"):
+        for path, key in [(p, k) for p in sorted(glob.glob(glob.escape(top) + "/store_cache/*_library.json")) + [top + "/sideload_apps/library.json"] for k in ("library", "games")]:
+            for g in table(path, key):
+                if not isinstance(g, dict) or not g.get("app_name"): continue
+                x = g.get("extra"); x = x if isinstance(x, dict) else {}; a = x.get("about"); a = a if isinstance(a, dict) else {}; y = re.match(r"(19|20)\d\d(?=-)", str(x.get("releaseDate"))); t = words(a.get("shortDescription") or a.get("description") or "", 700)
+                out[f"heroic:{g.get('runner')}:{g['app_name']}"] = {"text": "" if t.casefold() == str(g.get("title")).casefold() else t, "genres": genres(x["genres"]) if isinstance(x.get("genres"), list) else [], "made": words(g.get("developer")), "year": int(y[0]) if y else 0}
+    return out
+
+class Later(Exception):
+    """The other side wants to be left alone for a while."""
+def company(t): return re.sub(r",? (Inc|Ltd|LLC|Corp|Co)\b\.?,?$", "", words(t))
+def ask(who, **q):
+    """One question to one of the three, slowly one after the other. Nothing goes along but the question itself."""
+    import urllib.request, urllib.error, zlib
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a): raise Later("sent elsewhere")
+    if who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
+    if not ask.go(): raise Later("switched off")
+    time.sleep(max(0, ask.next - time.monotonic())); ask.next = time.monotonic() + PACE
+    try:
+        with urllib.request.build_opener(Stay).open(urllib.request.Request(ASK[who] + urllib.parse.urlencode(q), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
+    except urllib.error.HTTPError as e: raise Later(f"{who}: {e.code}") from e
+    if packed: z = zlib.decompressobj(31); b = z.decompress(b, LARGEST + 1)
+    if len(b) > LARGEST: raise Later(who + ": too much")
+    d = json.loads(b)
+    if not isinstance(d, dict) or "error" in d: raise Later(f"{who}: {str(d)[:200]}")
+    return d
+ask.next = 0.; ask.go = lambda: True
+PLAYED_ON = {k: set(v.split()) for k, v in dict(                               # Wikidata's numbers for each console: a game counts only if it came out for the one it is here for
+    pc="Q1406 Q388 Q14116 Q47604", nes="Q172742 Q491640 Q135321", famicom="Q172742 Q491640 Q135321", fds="Q172742 Q491640 Q135321", snes="Q183259", sfc="Q183259", gb="Q186437 Q203992", gbc="Q203992 Q186437", gba="Q188642", vb="Q164651", nds="Q170323", n3ds="Q203597", switch="Q19610114", n64="Q184839", gc="Q182172", wii="Q8079", wiiu="Q56942",
+    ps1="Q10677", ps2="Q10680", ps3="Q10683", psp="Q170325", xbox="Q132020", xbox360="Q48263", sg1000="Q1136956", sms="Q209868", genesis="Q10676", gg="Q751719", segacd="Q1047516", sega32x="Q1063978", saturn="Q200912", dreamcast="Q184198", atari2600="Q206261", atari5200="Q743222", atari7800="Q753600", lynx="Q753657", jaguar="Q650601",
+    pce="Q1057377", pcecd="Q1057377", neogeo="Q1054350 Q192851", neogeocd="Q2703883 Q1054350", ngp="Q1977455", ngpc="Q1977455", wonderswan="Q1065792", cdi="Q1023103", intv="Q1061441", coleco="Q1046862", vectrex="Q767631", odyssey2="Q576932", channelf="Q1053294", c64="Q99775", amiga="Q100047", msx="Q853547", arcade="Q192851").items()} | {"3do": {"Q229429"}}
+A_GAME = {"Q7889", "Q865493", "Q4393107", "Q3331189", "Q16070115", "Q209163", "Q116634"}      # a game, a mod, a remake, an edition, a compilation, an expansion, an online game; not a series
+def same(t):
+    """A title as it is compared: without capitals, accents, signs and a leading The."""
+    import unicodedata; t = unicodedata.normalize("NFKD", t.casefold()).replace("&", " and "); return re.sub(r"[^a-z0-9\u0400-\uffff]", "", re.sub(r"^(the|a|an) ", "", "".join(c for c in t if not unicodedata.combining(c))))
+def searched(g): return " ".join(re.sub(r"[|#<>\[\]{}_\u2122\u00ae]", " ", re.sub(r"\s*\([^)]*\)|\s+\d+\.\d[\d.]*$", "", g["name"])).split())[:120]      # Minecraft 1.21.3 is Minecraft
+def items(ids):
+    """What Wikidata says about these: {number: {names, article, kinds, on, genre, made, ..., year}}, in its own numbers where those stand for a thing."""
+    out = {}
+    for n in range(0, len(ids), 10):
+        for i, e in (ask("data", action="wbgetentities", ids="|".join(ids[n:n + 10]), props="claims|labels|aliases|sitelinks", languages="en|mul", sitefilter="enwiki").get("entities") or {}).items():
+            if "claims" not in e: continue
+            def got(p): l = [c for c in e["claims"].get(p, []) if c.get("rank") != "deprecated"]; best = [c for c in l if c.get("rank") == "preferred"] or l; return [v for v in ((c["mainsnak"].get("datavalue") or {}).get("value") for c in best) if v]
+            num = lambda p: [int(float(v["amount"])) for v in got(p) if isinstance(v, dict) and re.fullmatch(r"\+\d{1,3}(\.0*)?", str(v.get("amount")))]; ids_ = lambda p: [v["id"] for v in got(p) if isinstance(v, dict) and "id" in v]
+            years = [int(v["time"][1:5]) for v in got("P577") if isinstance(v, dict) and v.get("precision", 0) >= 9 and re.match(r"\+(19|20)\d\d-", str(v.get("time")))]
+            out[i] = {"names": {same(x["value"]) for x in [*(e.get("labels") or {}).values(), *sum((e.get("aliases") or {}).values(), [])]}, "article": ((e.get("sitelinks") or {}).get("enwiki") or {}).get("title", ""), "kinds": set(ids_("P31")), "on": set(ids_("P400")), "genre": ids_("P136")[:6], "made": ids_("P178")[:2], "published": ids_("P123")[:1], "mode": ids_("P404"),
+                      "year": min(years, default=0), "least": min(num("P1872"), default=1), "most": next((n for n in [max(num("P1873"), default=0)] if n <= 8), 0), "steam": {str(v) for v in got("P1733")}}
+            out[i]["names"].add(same(re.sub(r" \([^)]*\)$", "", out[i]["article"])))
+    return out
+def item_facts(x, names):
+    say = lambda k: [names[i] for i in x[k] if i in names]; mode = " ".join(say("mode")); n = x["most"]
+    return {"genres": genres(say("genre")), "made": ", ".join(company(t) for t in say("made")), "published": ", ".join(company(t) for t in say("published")), "year": x["year"], "players": "Single-player" if n == 1 else f"{max(1, x['least'])} to {n} players" if n > x["least"] else f"{n} players" if n else modes("single" in mode, "co-op" in mode or "cooperative" in mode, False, "multiplayer" in mode)}
+def named(found):
+    """The English names of the things that these items mention."""
+    ids = list(dict.fromkeys(i for x in found for k in ("genre", "made", "published", "mode") for i in x[k])); out = {}
+    for n in range(0, len(ids), 50):
+        for i, e in (ask("data", action="wbgetentities", ids="|".join(ids[n:n + 50]), props="labels", languages="en|mul").get("entities") or {}).items():
+            l = e.get("labels") or {}; v = l.get("en") or l.get("mul")
+            if v: out[i] = v["value"]
+    return out
+def articles(titles):
+    """The beginning of these Wikipedia articles: {title: text}."""
+    out = {}
+    for n in range(0, len(titles), 20):
+        for p in (ask("wiki", prop="extracts", exintro=1, explaintext=1, exlimit=20, titles="|".join(titles[n:n + 20])).get("query") or {}).get("pages") or []: out[p.get("title")] = words(p.get("extract"), 700)
+    return out
+def look_up_steam(games):
+    """{id: facts} for some of Steam's games: the store has the text and the trailer, Wikidata when it first came out."""
+    n = [int(g["id"][6:]) for g in games]; out = {f"steam:{i}": {} for i in n}; by = {str(i): g for i, g in zip(n, games)}
+    d = ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True}}))
+    for x in (d.get("response") or {}).get("store_items") or []:
+        o = out.get(f"steam:{x.get('appid')}")
+        if o is None: continue
+        t = words((x.get("basic_info") or {}).get("short_description"), 700); t and o.update(text=t, source="Steam")
+        for v in (x.get("trailers") or {}).get("highlights") or []:
+            p = {a.get("encoding"): a.get("cdn_path") for a in v.get("adaptive_trailers") or []}.get("hls_h264")
+            if isinstance(p, str) and re.fullmatch(r"[\w./-]{1,300}\.m3u8", p) and ".." not in p: o["trailer"] = p; break
+    ids = []
+    for k in range(0, len(n), 18): ids += [s["title"] for s in (ask("data", list="search", srlimit=50, srprop="", srsearch="haswbstatement:" + "|".join(f"P1733={i}" for i in n[k:k + 18])).get("query") or {}).get("search") or [] if re.fullmatch(r"Q\d+", s.get("title", ""))]
+    found = {}
+    for x in items(ids).values():
+        for i in x["steam"] & by.keys(): found.setdefault(i, []).append(x)
+    pick = {}
+    for i, l in found.items(): mine = [x for x in l if same(searched(by[i])) in x["names"]]; pick[i] = (mine or l + l)[0] if len(mine or l) == 1 else None; pick[i] and pick[i].update(sure=bool(mine))      # a game that shares its number with an older one is taken only by its own name
+    pick = {i: x for i, x in pick.items() if x}; names = named(pick.values())
+    for i, x in pick.items(): f = item_facts(x, names); out["steam:" + i].update({k: v for k, v in f.items() if v and k != "year"}, **({"year": f["year"], "sure": x["sure"]} if f["year"] else {}))
+    less = {i: x["article"] for i, x in pick.items() if x["article"] and x["sure"] and "text" not in out["steam:" + i]}; text = articles(list(less.values()))
+    for i, t in less.items(): text.get(t) and out["steam:" + i].update(text=text[t], source="Wikipedia", page=t)
+    return out
+def look_up(games):
+    """{id: facts} for games that have only a title: the Wikipedia article and the Wikidata item with exactly that name, if that is a game that came out for this system. Else nothing."""
+    out = {g["id"]: {} for g in games}; may = {g["id"]: {} for g in games}; ask_ = {g["id"]: searched(g) for g in games}
+    def pages(q, wanted):
+        """Note which items the answer's pages stand for."""
+        q = q.get("query") or {}; to = {r["from"]: r["to"] for k in ("normalized", "redirects") for r in q.get(k) or []}; page = {p.get("title"): p for p in q.get("pages") or []}
+        for i, titles in wanted.items():
+            for t in titles or page:
+                for _ in range(3): t = to.get(t, t)
+                w = (page.get(t, {}).get("pageprops") or {}).get("wikibase_item")
+                if w: may[i][w] = t
+    def match():
+        new = list(dict.fromkeys(w for i, l in may.items() if i not in pick for w in l if w not in known)); known.update(items(new))
+        for g in games:
+            i = g["id"]; on = PLAYED_ON.get(g.get("system") or "pc", set()); fits = [known[w] for w in may[i] if w in known and known[w]["kinds"] & A_GAME and known[w]["on"] & on and same(ask_[i]) in known[w]["names"]]
+            if fits and i not in pick: pick[i] = fits[0]
+    known, pick = {}, {}
+    for n in range(0, len(games), 25): some = {g["id"]: [ask_[g["id"]], ask_[g["id"]] + " (video game)"] for g in games[n:n + 25]}; pages(ask("wiki", prop="pageprops", ppprop="wikibase_item", redirects=1, titles="|".join(dict.fromkeys(sum(some.values(), [])))), some)
+    match()
+    for g in games:
+        if g["id"] not in pick: pages(ask("wiki", prop="pageprops", ppprop="wikibase_item", redirects=1, generator="search", gsrlimit=5, gsrsearch=ask_[g["id"]] + " video game"), {g["id"]: None})
+    match(); names = named(pick.values()); text = articles(list(dict.fromkeys(x["article"] for x in pick.values() if x["article"])))
+    for i, x in pick.items():
+        out[i] = {k: v for k, v in item_facts(x, names).items() if v}
+        t = text.get(x["article"])
+        if t: out[i].update(text=t, source="Wikipedia", page=x["article"]); kind = re.search(r"\bis an? ([^.]{0,90}?)\bgame", t); out[i]["genres"] = genres([kind[1] if kind else ""] + out[i].get("genres", []))      # its first sentence says it best
+    return out
+YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
+def fine(d):
+    """What a file says about a game, without whatever makes no sense."""
+    d = d if isinstance(d, dict) else {}; o = {k: d[k] for k in ("text", "made", "published", "players", "source", "page", "trailer") if isinstance(d.get(k), str) and 0 < len(d[k]) <= 1000}; known = {k for k, _ in GENRES}
+    if isinstance(d.get("genres"), list): o["genres"] = [k for k in d["genres"] if isinstance(k, str) and k in known][:6]
+    if type(d.get("year")) is int and 1950 < d["year"] < 2100: o["year"] = d["year"]
+    if d.get("sure") is True: o["sure"] = True
+    if type(d.get("at")) in (int, float): o["at"] = d["at"]
+    return o
+def merged(web, disk):
+    """Both together. What the store's own files say goes first, except for the year: Steam may only know when a game came to Steam."""
+    out = {}
+    for i in web.keys() | disk.keys():
+        a, b = web.get(i, {}), disk.get(i, {}); d = out[i] = {**a, **{k: v for k, v in b.items() if v}}
+        if a.get("year") and (a.get("sure") or not b.get("year")): d["year"] = a["year"]
+        if b.get("text"): d.pop("source", 0); d.pop("page", 0)
+        d["genres"] = sorted(d.get("genres", []), key="Indie".__eq__)
+    return out
+TAKEN = {same(n) for n in ("All", "Recent", "Recently played", "Favorites", "Hidden", "Others", "All games", "PC", "Steam", "Emulators", *STORES.values())} | {same(n) for s in SYSTEMS for n in called(s)}
+class Details:
+    """Part of the launcher: what is known about each game, filters by it, and the user's own collections."""
+    web, disk, facts = {}, {}, {}                                              # not in recall: a thread may have read them by then
+    def recall(self):
+        super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None
+        try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
+        except (OSError, ValueError): s = {}
+        self.online = s.get("online") is not False; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
+    # --- finding out
+    def remember_facts(self):
+        """From the last time, before the window is there."""
+        try: d = json.load(open(ABOUT)); self.web, self.disk = ({i: fine(x) for i, x in d[k].items()} for k in ("web", "disk"))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): self.web, self.disk = {}, {}
+        self.facts = merged(self.web, self.disk)
+    def watch_facts(self): GLib.timeout_add(3500, lambda: self.learn() and False); GLib.timeout_add_seconds(900, lambda: bool(self.win) and (self.learn(), True)[1])
+    def learn(self):
+        """Read what is on the disk, and ask about the games that nobody was asked about yet, all in the background. Hidden games are left out."""
+        if self.learning: self.unlearned = True; return
+        games = [g for g in self.games if g["group"] != "Emulators" and g["id"] not in self.hidden]
+        if not games or self.unsure: return
+        self.learning = True; self.unlearned = False; here = lambda: bool(self.win) and self.online
+        def keep(web, disk):
+            text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); os.replace(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
+        def work():
+            web, disk = dict(self.web), dict(self.disk)
+            try:
+                steam = {int(g["id"][6:]) for g in games if re.fullmatch(r"steam:\d{1,10}", g["id"])}; now = steam, [(f, os.stat(f).st_mtime_ns) for f in app_files()]
+                if now != self.files:
+                    self.files = now; new = {f"steam:{a}": fine(steam_facts(d)) for a, d in (steam_infos(steam) if steam else ())}; ours = {g["id"] for g in games}
+                    if any(i.startswith("heroic:") for i in ours): new.update((i, fine(f)) for i, f in heroic_facts().items() if i in ours)
+                    new = {**{i: f for i, f in disk.items() if i in ours}, **new}
+                    if new != disk: disk = new; keep(web, disk)
+                if not here() or time.monotonic() < self.quiet: return
+                t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {})) > 1]]
+                for look, l, n in ((look_up, [g for g in todo if not g["id"].startswith("steam:")], 12), (look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36)):
+                    for k in range(0, len(l), n):
+                        if not here(): return
+                        some = look(l[k:k + n]); web = {**web, **{g["id"]: fine({**some.get(g["id"], {}), "at": int(time.time())}) for g in l[k:k + n]}}; keep(web, disk)
+            except Exception as e: self.quiet = time.monotonic() + (3600 if isinstance(e, Later) else 600); print("details:", repr(e)[:300], file=sys.stderr)      # offline, or they want to be left alone: later again, without a word
+            finally:
+                self.soon(over)
+        def over(): self.learning = False; self.win and self.unlearned and self.learn()
+        ask.go = here; threading.Thread(target=work, daemon=True).start()
+    def learned(self, web, disk, facts):
+        self.web, self.disk, self.facts = web, disk, facts
+        if self.win: self.page.area.queue_draw(); self.shelf.caption() if self.view in MOVING else self.tell_game()
+    # --- showing it
+    def short(self, g): f = self.facts.get(g["id"], {}); return [t for t in (str(f.get("year") or ""), ", ".join(f.get("genres", [])[:2])) if t]
+    def gist(self, g):
+        """The lines about a game on the right side of List: when and what, who, the text, and where that is from."""
+        f = self.facts.get(g["id"], {}); a, b = f.get("made", ""), f.get("published", ""); who = f"Made and published by {a}" if a and a == b else ", ".join(filter(None, (a and "Made by " + a, b and "published by " + b))); t = f.get("text", "")
+        return "  \u00b7  ".join(filter(None, (str(f.get("year") or ""), ", ".join(f.get("genres", [])[:3]), f.get("players", "")))), who[:1].upper() + who[1:], t, {"Wikipedia": "From Wikipedia, CC BY-SA 4.0", "Steam": "From the Steam store"}.get(f.get("source"), "") if t else ""
+    def about_game(self, g=None):
+        """All of it, with the way to where it is from."""
+        g = g or self.here()
+        if not g: return
+        self.settle(); f = self.facts.get(g["id"], {}); line, who, text, credit = self.gist(g); page = f.get("page"); i = g["id"]; url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(page.replace(" ", "_")) if page else f"https://store.steampowered.com/app/{i[6:]}/" if re.fullmatch(r"steam:\d+", i) else ""
+        def go():
+            self.panel.close()
+            try: spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
+            except OSError as e: self.say(f"The web browser couldn't open: {e.strerror}.", 5)
+        nothing = "Nothing is known about this game." if self.online or line else "Nothing is known about this game. Looking details up online is switched off in the view menu."
+        self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
+    # --- filters
+    def passes(self, g, but=None):
+        """Whether the filter lets this game through. but: a part of it that doesn't count."""
+        s = {k: v for k, v in self.sift.items() if k != but}; f = self.facts.get(g["id"], {}) if s else {}
+        return not s or g["group"] != "Emulators" and ("genre" not in s or s["genre"] in f.get("genres", [])) and ("years" not in s or f.get("year", 0) // 10 * 10 == s["years"]) and ("played" not in s or bool(self.when(g) or self.spent(g)) == (s["played"] == "Played"))
+    def sifted(self): s = self.sift; return ", ".join(filter(None, (s.get("genre"), "years" in s and f"{s['years']}s", s.get("played"))))
+    def sift_button(self, top):
+        """At the top, beside the search: what the filter lets through, and a cross that takes it off."""
+        def draw(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(0, (w.get_allocated_height() - 14) / 2); c.move_to(.5, .5); [c.line_to(*p) for p in ((15.5, .5), (9.6, 7), (9.6, 13.5), (6.4, 11.5), (6.4, 7))]; c.close_path(); c.set_line_join(cairo.LINE_JOIN_ROUND); c.fill()
+        a = Gtk.DrawingArea(); a.set_size_request(16, 16); a.connect("draw", draw); box = Gtk.Box(spacing=7); box.add(a); b = self.sifter = Gtk.Button(can_focus=False); b.word = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, no_show_all=True); b.word.get_style_context().add_class("key"); box.add(b.word); b.add(box); b.connect("clicked", lambda *_: self.sift_panel()); b.get_accessible().set_name("Filter")
+        x = self.unsifter = Gtk.Button(label="\u2715", can_focus=False, no_show_all=True, tooltip_text="Take the filter off"); x.connect("clicked", lambda *_: self.unsift()); row = self.sieve = Gtk.Box(); row.add(b); row.add(x); top.pack_start(row, False, False, 0); self.tip(b, lambda: "Filter by genre, years, or what you have played" + self.paren("filter"))
+    def sift_lit(self):
+        t = self.sifted(); self.sifter.word.set_text(t); self.sifter.word.set_visible(bool(t)); c = self.sifter.get_style_context(); (c.add_class if t else c.remove_class)("dice"); self.bar is self.unsifter and not t and self.aim(None); self.unsifter.set_visible(bool(t))
+    def unsift(self): self.sift = {}; self.cur = self.here_id(); self.show(); self.typing() or self.normal(); self.say("The filter is off", 1.5)
+    def sift_panel(self, first=None, at=0):
+        """Every genre and decade there is, and how many games of the open tab each would leave."""
+        self.settle(); here = [g for g in self.wanted_here() if g["group"] != "Emulators"]; rows = []; aim = None; chosen = None
+        def pick(k, v):
+            self.sift = {n: x for n, x in self.sift.items() if n != k} | ({k: v} if self.sift.get(k) != v else {}); self.cur = self.here_id(); self.show(); self.sift_panel((k, v), self.panel.list.get_vadjustment().get_value() if self.panel.list else 0)
+        for k, head, values in (("genre", "Genre", sorted({x for g in self.games for x in self.facts.get(g["id"], {}).get("genres", [])})), ("years", "First released", sorted({f["year"] // 10 * 10 for g in self.games if (f := self.facts.get(g["id"], {})).get("year")})), ("played", "Played", ["Played", "Not played"])):
+            left = [g for g in here if self.passes(g, k)]; was = self.sift; line = []
+            for v in values:
+                self.sift = {k: v}; n = sum(self.passes(g) for g in left); self.sift = was; b = Gtk.Button(); l = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); l.set_text(f"{v}s" if k == "years" else v); q = Gtk.Label(label=str(n)); q.get_style_context().add_class("note"); box = Gtk.Box(spacing=6, margin_start=6, margin_end=4); box.pack_start(l, True, True, 0); box.pack_end(q, False, False, 0); b.add(box); b.set_size_request(140, -1); b.room = 1; on = was.get(k) == v
+                b.get_style_context().add_class("do"); b.get_style_context().add_class("mini"); on and b.get_style_context().add_class("on"); b.set_sensitive(on or n > 0); b.connect("clicked", lambda _b, k=k, v=v: pick(k, v)); line.append(b); aim = b if first == (k, v) else aim; chosen = chosen or on and b or None
+            for n in range(0, len(line), 4): rows.append(line[n:n + 4])
+            if line: line[0].head = head
+        n = sum(self.passes(g) for g in here); none = sum(not self.facts.get(g["id"], {}).get("genres") for g in here); rows.append([self.update_choice("Take it off", lambda: (self.unsift(), self.sift_panel())), self.update_choice("Done", self.panel.close)]); [b.set_margin_top(12) for b in rows[-1]]; rows[-1][0].set_sensitive(bool(self.sift)); done = rows[-1][1]
+        self.panel.open("Filter", rows, f"{n} game{'s' * (n != 1)} in {self.group}" + (f" with {self.shown.strip()} in the name" if self.shown.strip() else "") + (f". Nothing is known about {none} of them, so only what you played counts for those." if none else ""), wide=600, first=aim if aim and aim.get_sensitive() else chosen or next((b for r in rows for b in r if b.get_sensitive()), done), down=at)
+    # --- the user's own collections
+    def fit_name(self, t): t = " ".join("".join(c for c in t if c.isprintable()).split())[:40].strip() if isinstance(t, str) else ""; return t if t and same(t) not in TAKEN else ""
+    def collect(self, g=None, first=0, down=0):
+        """In which collections a game is; the first button of each puts it in or takes it out."""
+        g = g or self.here()
+        if not g: return
+        self.settle(); i = g["id"]; rows = []
+        def put(n, name): l = self.sets[name]; l.remove(i) if i in l else l.append(i); self.save(); self.cur = self.here_id(); self.show(); self.collect(g, n, self.panel.list.get_vadjustment().get_value() if self.panel.list else 0)
+        for n, (name, l) in enumerate(self.sets.items()): a = self.choice(name + "  \u2713" * (i in l), lambda n=n, name=name: put(n, name))[0]; b = self.update_choice("Change\u2026", lambda name=name: self.edit_set(name, lambda: self.collect(g))); b.room = 1; rows.append([a, b])
+        own = rows; new, done = self.choice("New collection\u2026", lambda: self.edit_set(None, lambda: self.collect(g), g)), self.choice("Done", self.panel.close); many = len(own) > 8; rows = [new + done, *own] if many else [*own, new, done]      # many scroll below these two
+        self.panel.open("Collections: " + g["name"], rows, "Choose where this game belongs. A collection with games in it has a tab next to Favorites." if self.sets else "A collection is a tab of your own, next to Favorites, with the games that you put in it.", wide=440, first=(own[min(first, len(own) - 1)] if own else new)[0], fixed=1 if many else None, down=down)
+    def edit_set(self, name=None, back=None, g=None):
+        """A name for a new collection, with this game in it, or another name for one that is there."""
+        e = Gtk.Entry(text=name or "", placeholder_text="Name", max_length=40, hexpand=True); e.get_accessible().set_name("Name of the collection"); back = back or (lambda: (self.normal(), self.hint()))
+        def keep():
+            t = self.fit_name(e.get_text())
+            if not t: self.panel.tell("Give it a name." if not e.get_text().strip() else "That name is taken: there is a tab with it already. Choose another one."); return
+            if any(same(t) == same(n) and n != name for n in self.sets) or not same(t): self.panel.tell("You have a collection with that name. Choose another one." if same(t) else "Use some letters or numbers in the name."); return
+            self.cur = self.here_id(); self.sets = {t if n == name else n: l for n, l in self.sets.items()}; self.group = t if name and self.group == name else self.group
+            if not name: self.sets[t] = [g["id"]] if g else []
+            self.save(); self.show(); self.panel.shut(); back(); self.say(f"{g['name']} is in {t} now" if g and not name else f"The collection is called {t} now", 2.5)
+        def drop(): self.cur = self.here_id(); self.sets.pop(name, None); self.save(); self.show(); self.panel.shut(); back(); self.say(f"{name} is deleted. Its games are still here", 3)
+        sure = lambda: self.panel.open(f"Delete {name}?", [self.choice("Keep it", lambda: self.edit_set(name, back)), self.choice("Delete this collection", drop)], "Only the collection goes away. Its games stay where they are.", up=lambda: self.edit_set(name, back))
+        self.panel.open("Change the collection" if name else "New collection", [[e], [self.update_choice("Save", keep), *([self.update_choice("Delete\u2026", sure)] if name else []), self.update_choice("Cancel", lambda: (self.panel.shut(), back()))]], "", entry=e, ok=keep, wide=440, up=back)
+    # --- in the view menu
+    def extras(self, menu):
+        super().extras(menu); b = self.news["online"] = Gtk.Button(label="Details online", tooltip_text="Ask Steam's store and Wikipedia about each game once, for a description, genres and the year. Only the game's number or title is sent"); b.get_style_context().add_class("mini"); self.news["now"].get_parent().pack_start(b, True, True, 0)
+        def switch(*_): self.online = not self.online; self.quiet = 0.; self.save(); self.lit(); self.online and self.learn(); self.say("Details are looked up online" if self.online else "Details are not looked up online any more. What is known already stays", 3)
+        b.connect("clicked", switch)
+    def lit(self): super().lit(); q = self.news["online"].get_style_context(); q.add_class("on") if self.online else q.remove_class("on")
+
+class Launcher(Gtk.Application, Details, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -2262,7 +2594,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         self.recall()
     def place(self, g):
         """Where the window is and what it shows, for when it comes back."""
-        w = self.win; big = w.is_maximized(); return json.dumps({"group": self.group, "game": g["id"], "big": big, "pad": self.kind if self.hand == "pad" else "", "at": [*w.get_position(), *w.get_size()]})
+        w = self.win; big = w.is_maximized(); return json.dumps({"group": self.group, "game": g["id"], "big": big, "filter": self.sift, "pad": self.kind if self.hand == "pad" else "", "at": [*w.get_position(), *w.get_size()]})
     def put_back(self):
         at = self.back.get("at")
         if not at: return
@@ -2272,9 +2604,9 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "online": self.online, "collections": self.sets}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates()
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_facts()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -2284,7 +2616,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); v.pack_start(top, False, False, 0)
-        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.update_button(top)
+        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="ROMs", can_focus=False); self.tip(b, lambda: "Open the ROMs folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
@@ -2314,7 +2646,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
     def look_ahead(self):
         """Looking for the games begins before the window is built, so that its first picture can have them."""
-        try: g = scan(); self.times(); [logo(n, 20) for n in {"All", "Recent", "Favorites", *(x["group"] for x in g)}]
+        try: self.remember_facts(); g = scan(); self.times(); [logo(n, 20) for n in {"All", "Recent", "Favorites", *(x["group"] for x in g)}]
         except Exception as e: print("looking for games:", repr(e), file=sys.stderr); g = []
         self.ahead.append(g)
     def refresh(self):
@@ -2328,7 +2660,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             self.busy = False
             if self.more: self.refresh(); return                             # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
-            if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal()
+            if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal(); self.ready and self.learn()
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
             if not self.ready: self.ready = True; GLib.timeout_add(2500, lambda: threading.Thread(target=prepare, args=(g,), daemon=True).start())      # once the first view is there
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
@@ -2483,7 +2815,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
         threading.Thread(target=work, daemon=True).start()
-    def about(self, g): return "  \u00b7  ".join(t for t in (ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
+    def about(self, g): return "  \u00b7  ".join(t for t in (*(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
     def spent(self, g):
         i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
     def times(self):
@@ -2699,7 +3031,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         elif self.here(): self.toggle_game(self.here()); self.shelf.caption(); self.body.queue_draw()
     # --- the header without a mouse: up from the topmost games goes to the systems, then to the row with the search box, and B straight to that row; the games keep their place
     def rows_above(self):
-        top = [w for w in self.top.get_children() if w is not self.ends] + self.ends.get_children(); tabs = [c.get_child() for c in self.tabs.get_children()]
+        top = [x for w in self.top.get_children() for x in (w.get_children() if w in (self.ends, self.sieve) else [w])]; tabs = [c.get_child() for c in self.tabs.get_children()]
         return [[w for w in row if isinstance(w, (Gtk.Button, Gtk.Entry)) and w.get_mapped() and w.get_sensitive()] for row in (top, tabs, list(self.sorts.values()) if self.view == "list" else []) if row]
     def aim(self, w):
         for x, on in ((self.bar, False), (w, True)):
@@ -2783,28 +3115,32 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         self.toggle_game(r.g); on = r.g["id"] in self.fav; r.key = (r.key[0], on); self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
     def toggle_game(self, g):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
+    def bare(self, t): return re.sub(r"[^\w\s]", "", t.casefold())
+    def wanted_here(self):
+        """The games of the open tab that the search finds, before any filter."""
+        words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
+        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
         self.groups = groups
         if self.group not in groups: self.group = "All"
         if groups == self.tabbed: [getattr(c.get_child().get_style_context(), "add_class" if n == self.group else "remove_class")("on") for c, n in zip(self.tabs.get_children(), groups)]      # the same tabs: only another one is lit
         else:
             self.tabbed = groups; [c.destroy() for c in self.tabs.get_children()]
             for n in groups:
-                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); self.tabs.add(b); b.get_parent().set_can_focus(False)
+                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); n in self.sets and b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and (self.edit_set(n) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
             self.tabs.show_all()
-        words = self.search.get_text().casefold().split(); plain = lambda t: re.sub(r"[^\w\s]", "", t.casefold())
-        hits = [g for g in self.ordered(seen if self.group != "Hidden" else [g for g in self.games if g["id"] in self.hidden]) if (self.group in ("All", "Hidden") or g["group"] == self.group or self.group == "Favorites" and g["id"] in self.fav or self.group == "Recent" and self.when(g)) and all(plain(w) in plain(g["name"] + " " + g["group"]) for w in words)]
+        words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; self.sift_lit()
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
-        if words: hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
+        if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
         elif self.group != "All": parts = [("", hits)]
         else:
             recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
             parts = [("Recently played", recent), ("Favorites", fav), *((o, [g for g in hits if g["group"] == o]) for o in order), ("Others", [g for g in hits if g["group"] not in order])]
         if self.view != "grid" and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
         self.boxes = []; now = {g["id"] for g in self.games}; names = ["Recently played", "Favorites", *order, "Others", "Hidden", "All games"]
-        wanted = {title or ("All games" if words else {"Recent": "Recently played"}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
+        wanted = {title or ("All games" if words else {"Recent": "Recently played", **dict.fromkeys(self.sets, "All games")}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
         for title in names if self.view == "grid" else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
@@ -2834,8 +3170,9 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             (self.lscroll if self.view == "list" else self.scroll).get_vadjustment().set_value(0)      # from the top, as far as needed: the places from before don't count
         self.cur = None
         n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
-        text = f"{n} games" if not words and self.group == "All" else f"{len(hits)} shown"
+        text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{len(hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
         self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
+        if self.sift and not hits and self.games: self.say(f"No games here with this filter: {self.sifted()}", 4)
         if self.coat() != self.over: self.put_on()
         return False
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
@@ -2878,7 +3215,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         if held and c in ("Return", "Escape"): return True
         if c == "Escape":
             if had or g or self.settle(): return True
-            self.clear() if self.search.get_text() else w.close(); return True
+            self.clear() if self.search.get_text() else self.unsift() if self.sift else w.close(); return True
         if g: a = self.acts.get("g " + chord(k, ctrl, shift), "")
         elif c == "g": self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
         elif c in ("Left", "Right", "Up", "Down"): a = "on-" + c.lower()
