@@ -1714,13 +1714,14 @@ class Panel(Gtk.EventBox):
         for w in sum(b.rows, []): w.get_style_context().add_class("osk"); w.show()
 
 ORDERS = (("name", "Name"), ("group", "System"), ("when", "Last played"), ("time", "Play time")); SIZES = (("Small", 100), ("Medium", W), ("Large", 180), ("Larger", 230), ("Largest", 290))
+CLOCKS = ("", "system"), ("24", "24-hour"), ("12", "12-hour")
 class Extras:
     """The accent color, cover sizes, hidden games, sorting, launch options and the controller's hints: the parts of the window that belong to those."""
     def recall(self):
         """What the state file says about these. Older files don't have them, and whatever makes no sense is left out."""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.tilted = s.get("tilt") is True; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
+        self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
         p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
@@ -1784,14 +1785,16 @@ class Extras:
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(9, "Settings", self.binder, [("clock", "", "The clock: 12-hour or 24-hour like the system, or always one of them", self.set_clock), ("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
         for n, (name, v) in enumerate(SIZES): self.tip(self.sizes[v], lambda name=name: name + " (" + ", ".join([" and ".join(filter(None, (self.of("size+"), self.of("size-")))), "or Ctrl and the wheel"]).removeprefix(", or ") + ")")
         for b in self.orders.values(): self.tip(b, lambda: "In every view" + (f" ({self.of('sort')} for the next)" if self.of("sort") else ""))
     def lit(self):
         """Mark what is chosen."""
+        self.binder["clock"].get_child().set_text("Clock: " + dict(CLOCKS)[self.hours])
         for store, now in ((self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
     def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.make], *(list(d.values()) for d in (self.hues, self.sizes, self.orders, self.binder))]
+    def set_clock(self): k = list(dict(CLOCKS)); self.hours = k[(k.index(self.hours) + 1) % len(k)]; self.lit(); self.tell(); self.save()
     # --- how large covers are in Grid
     def cover_size(self, step=0, to=None):
         """step: 1 larger, -1 smaller, 0 as it was made. The chosen game stays where it is on the screen, or what is in the middle if that one is out of sight."""
@@ -1918,7 +1921,7 @@ class Keys:
         elif a == "on-up": self.rise(lambda: self.go("up", n, True), held)
         elif a in ("on-left", "on-right"):
             if self.view == "grid": items = self.flat(); items and self.number((items.index(self.mark) if self.mark in items else 0) + (n if a == "on-right" else -n))
-            elif self.view != "list": self.go(a[3:], n, True)
+            else: self.go(a[3:], n, True)
         elif a == "on-down": self.go("down", n, True)
         elif a in ("first", "last"): self.number(had - 1) if had else self.number(0) if a == "first" else self.go("last")
         elif a[:-1] in ("half", "page"): self.go(a[:-1], m)
@@ -1982,7 +1985,7 @@ class Keys:
 
 class Launcher(Gtk.Application, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -2007,7 +2010,7 @@ class Launcher(Gtk.Application, Extras, Keys):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -2292,7 +2295,7 @@ class Launcher(Gtk.Application, Extras, Keys):
         d.buttons["Save"].get_style_context().add_class("on"); show(); d.show_all()
     def tell(self):
         """Show the time, and again when the next minute begins."""
-        self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.system and self.system.get_boolean("clock-use-24h")
+        self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.hours == "24" if self.hours else self.system and self.system.get_boolean("clock-use-24h")
         for l, t in ((self.date, "%a, %b %-d"), (self.time, "%H:%M" if full else "%-I:%M %p")): t = time.strftime(t).strip(); l.get_text() != t and l.set_text(t)
         return False
     def wear(self, name, keep=True):
@@ -2362,6 +2365,8 @@ class Launcher(Gtk.Application, Extras, Keys):
     def go(self, way, n=1, wrap=False):
         """Move in any view, n times; see Covers.nav."""
         if self.view in MOVING: self.shelf.nav(way, n, wrap); return
+        if self.view == "list" and way in ("left", "right"):                   # over to the buttons on the right side; from the first of them left comes back
+            row = self.page_row(); way == "right" and row and self.aim(row[0]); return
         items = self.flat()
         if not items: return
         i = items.index(self.mark) if self.mark in items else 0; last = len(items) - 1; sc = self.lscroll if self.view == "list" else self.scroll; high = max(1, items[i].get_allocated_height()); page = max(1, int(sc.get_allocated_height() / high))
@@ -2421,7 +2426,7 @@ class Launcher(Gtk.Application, Extras, Keys):
     def favorite(self):
         if self.view == "list": self.mark in self.flat() and self.star_row(self.mark)
         elif self.here(): self.toggle_game(self.here()); self.shelf.caption(); self.body.queue_draw()
-    # --- the header without a mouse: up from the topmost games, or B, goes to the systems, then to the row with the search box; the games keep their place
+    # --- the header without a mouse: up from the topmost games goes to the systems, then to the row with the search box, and B straight to that row; the games keep their place
     def rows_above(self):
         top = [w for w in self.top.get_children() if w is not self.ends] + self.ends.get_children(); tabs = [c.get_child() for c in self.tabs.get_children()]
         return [[w for w in row if isinstance(w, (Gtk.Button, Gtk.Entry)) and w.get_mapped() and w.get_sensitive()] for row in (top, tabs, list(self.sorts.values()) if self.view == "list" else []) if row]
@@ -2434,8 +2439,15 @@ class Launcher(Gtk.Application, Extras, Keys):
         was = self.here_id(); go()
         if not again and self.here_id() == was: rows = self.rows_above(); self.aim(self.lit_tab() if len(rows) < 3 else rows[2][list(self.sorts).index(self.sort)])
     def lit_tab(self): return self.tabs.get_children()[self.groups.index(self.group)].get_child()
+    def page_row(self): return [b for b in self.page.buttons.values() if b.get_mapped()] if self.view == "list" else []
     def steer(self, a):
         """A step or a choice in the header. False if this isn't one: then it is for the games again."""
+        row = self.page_row()
+        if self.bar in row:
+            x = row.index(self.bar) + {"left": -1, "right": 1}.get(a, 0); w = self.bar
+            if a in ("left", "right"): return self.aim(row[min(x, len(row) - 1)] if x >= 0 else None)
+            if a == "play" and w is self.page.buttons["star"]: w.clicked(); return True      # stays there, to change it back
+            self.aim(None); a == "play" and w.clicked(); return a in ("play", "back")          # up and down go on in the list
         rows = [q for q in self.rows_above() if q]; y = next((n for n, q in enumerate(rows) if self.bar in q), None)
         if y is None: self.aim(None); return False
         row = rows[y]; x = row.index(self.bar)
@@ -2449,6 +2461,7 @@ class Launcher(Gtk.Application, Extras, Keys):
             if to < 0: return True
             edge = (min if a == "down" else max)(at(w)[1] for w in rows[to]); return self.aim(self.lit_tab() if to == 1 and y != 1 else min((w for w in rows[to] if abs(at(w)[1] - edge) < 5), key=lambda w: abs(at(w)[0] - mine[0])))
         w = self.bar; self.aim(None)
+        if y == 0: self.last_top = w
         if a == "back": return True
         if a != "play": return False
         if w is self.search: self.settle(); w.grab_focus()
@@ -2467,8 +2480,7 @@ class Launcher(Gtk.Application, Extras, Keys):
             elif self.starting: self.cancel_start()
             elif time.monotonic() < self.calm: pass                            # B pressed once more, to be sure
             elif self.search.get_text(): self.clear()
-            elif self.group != "All": self.group = "All"; self.show(); self.normal()
-            else: self.settle(); self.aim(self.lit_tab())
+            else: self.settle(); row = self.rows_above()[0]; self.aim(self.last_top if self.last_top in row else row[0])      # the top row, where it was left; the systems are below it, and on LB and RB
             return
         if a == "play" and self.guide.get_visible(): self.guide.hide(); self.shortcuts(); return
         self.guide.hide()
