@@ -5740,6 +5740,10 @@ class Behind:
     """The chosen game's trailer behind the words in List and Spotlight, in place of its wide picture: only if that is switched on, once the choice has rested for a moment, and while nothing else goes on."""
     COME, GO = .5, .18
     def __init__(self, app): self.app = app; self.key = self.reel = self.frame = self.id = self.new = self.kept = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
+    def fitting(self):
+        """Its newest picture. None while it is one for the other way of drawing: from List to a view with OpenGL, or back, the last one is still there for a moment."""
+        f = self.last; return f if f and isinstance(f[3], bytes) == (self.app.view != "list" and bool(self.app.shelf.gl)) else None
+    frame = property(fitting, lambda self, f: setattr(self, "last", f))
     def wire(self):
         a = self.app; w = a.win; look = lambda *_: self.look(); w.connect("notify::is-active", look); [x.connect(k, look) for x in (a.panel, a.guide, a.saver) for k in ("show", "hide")]; [a.menu.connect(k, look) for k in ("map", "unmap")]; w.connect("visibility-notify-event", lambda *_: self.look() and False); n = Gtk.Settings.get_default(); n = n, n.connect("notify::gtk-enable-animations", look)
         def end(*_): r = self.reel; self.stop(); n[0].disconnect(n[1]); self.timer and GLib.source_remove(self.timer); self.timer = 0; r and r.join(.5)
