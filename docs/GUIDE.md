@@ -2,7 +2,7 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [The first start](#the-first-start) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
@@ -98,7 +98,9 @@ After five minutes without any input, your games drift by on black, inside the w
 
 ### Sound
 
-All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds, and a folder for files of your own.
+A calm hum plays in the background at first; `M` mutes it. In Settings, under **Sound**, you can turn it off or choose another one, and turn on soft menu sounds, each quiet, normal or loud; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
+
+For **your own sounds**, open that line and drag a sound file onto what it should play for, or press the button there to choose one. Nearly every kind of sound file works, whatever it is called. All Games makes its own copy, and the cross brings the usual sound back. You can also drop a sound anywhere on the window: then All Games asks when it should play.
 
 ## About each game
 
@@ -116,7 +118,9 @@ Games that have a trailer get a **Trailer** button, in List if there is room and
 
 The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 
-Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**. When you rest on a game in List or Spotlight for a moment, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. **Views** there has a switch for each view: List, Spotlight, Cover Flow, Carousel, Stack and Wheel at first, and Channels, Shelf and Stadium if you like. When you rest on a game in one of them for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+
+**Another trailer for a game**: open the game's menu and press **Choose the trailer**, or drag a video file onto the window while the game is chosen. The usual one, or none at all, is one press away there too. The video isn't copied, so leave it where it is.
 
 <p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
@@ -144,6 +148,8 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 ## Games
 
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
+- **Installed games**: games from the Software Manager, Flathub or the Snap store show up by themselves under PC.
+- **A game's page**: the button with the arrow in List and Spotlight, the game's menu, or `U`. Steam games open their page in Steam; games from Epic, GOG, Lutris and Flathub open theirs in the web browser.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings opens it too, and changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
 - **PC games in the same place**: the ROMs folder also has a folder called `PC`. Put each game's folder in there, for Windows or Linux, and it shows up under PC. All Games finds the program that starts it; if it picked the wrong one, choose the right one with **Add game**. An installer has to be run first, also with **Add game**.
@@ -170,7 +176,7 @@ All Games closes while you play and comes back, in the same place, as soon as th
 
 ### Covers
 
-**Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
+**Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once. If you don't want it to look by itself, turn off **Find covers and pictures by itself** in Settings, under **Games**; the buttons still work.
 
 <p align="center"><img src="artwork.webp" width="700" alt="Game Artwork: all games with their covers, a search box and a choice of system"></p>
 
@@ -212,6 +218,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `c` | Choose the cover |
 | `i` | The game's own menu |
 | `I` | About the game |
+| `U` | The game's page in Steam, or in the store it is from |
 | `A` | Its achievements |
 | `C` | Its collections |
 | `S` | Sort by something else |
@@ -250,9 +257,20 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 - **From the source**: see [Developing](DEVELOPING.md#from-the-source).
 - **You had All Games in your home folder before the .deb**: your settings stay. If the menu still opens the old version, press its Update button and then Restart; from then on there is only the package. The old program files are kept in `~/.local/share/game-launcher/before-update`.
 
+## The first start
+
+After the welcome, All Games asks once what it may get from the internet. Until you answer, it asks no website for anything. Press **Show my games** to take it as it is, or switch off what you don't want:
+
+- **Covers and pictures** (on): about 1 MB of disk space per game.
+- **Descriptions, genres and years** (on): next to no space.
+- **Trailers** (off): nothing is saved, but they use your internet connection each time one plays. They need the descriptions.
+- **Look for updates** (on): once a day. Nothing is installed until you say so.
+
+All of it can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
+
 ## Storage
 
-All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures** shows how much they take, and **Clear** frees it. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are only saved if you switch on **Save trailers on this computer** there: then each one that has played behind your games for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 2 GB together, and the ones you haven't seen for the longest time go first. Once they take 1 GB, All Games tells you and offers to delete them with one press. **Delete saved trailers**, beside the switch, does the same at any time, and switching it off deletes them, too. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
 
 ## Updates
 

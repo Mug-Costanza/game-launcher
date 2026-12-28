@@ -172,6 +172,21 @@ class Platforms(unittest.TestCase):
             g = self.quiet(m)[0]; self.assertEqual(m.gone(g["Orbit"]), ""); __import__("shutil").rmtree(h + "/Epic/Orbit"); self.assertEqual(m.gone(g["Orbit"]), "gone"); f = h + "/lib/steamapps/appmanifest_1000.acf"; self.assertEqual(m.gone(g["Star Miner"]), "")
             put(f, open(f).read().replace('"StateFlags" "4"', '"StateFlags" "1026"')); self.assertEqual(m.gone(g["Star Miner"]), "busy"); os.remove(f); self.assertEqual(m.gone(g["Star Miner"]), "gone")
             r = m.rom_folder(); put(r + "/nes/videos/Block Hero (USA)-video.mp4"); put(os.path.dirname(r) + "/downloaded_media/gc/videos/Wind Isle (USA).mp4"); found = m.local_films(self.quiet(m)[0].values()); self.assertEqual(sorted(os.path.basename(x) for x in found.values()), ["Block Hero (USA)-video.mp4", "Wind Isle (USA).mp4"])
+    def test_pages_and_saved(self):
+        """A game's page in its store, saved trailers and files of one's own, and nothing from Linux's software manager elsewhere."""
+        h = self.home; env = {"LOCALAPPDATA": h + "/L", "ProgramFiles(x86)": h + "/PF86", "ProgramFiles": h + "/PF", "APPDATA": h + "/R", "ProgramData": h + "/D"}; put(h + "/PF86/Steam/steam.exe"); s = {"id": "steam:7", "name": "A B"}; found = []
+        for p, open_, start in (("linux", "xdg-open", ["steam"]), ("darwin", "open", ["open"]), ("win32", "open", [h + "/PF86/Steam/steam.exe"])):
+            with mock.patch.object(subprocess, "run"): m = self.load(p, env)
+            self.assertEqual(m.page_of(s), ("Steam", start + ["steam://nav/games/details/7"])); self.assertEqual(m.page_of({"id": "heroic:gog:5", "name": "A B"}), ("GOG", [open_, "https://www.gog.com/en/games?query=A%20B"])); self.assertIsNone(m.page_of({"id": "rom:nes:x", "name": "x"})); self.assertIsNone(m.page_of(None))
+            if p != "linux": self.assertEqual(m.page_of({"id": "epic:x", "name": "A B"})[0], "Epic Games"); self.assertIsNone(m.page_of({"id": "ea:1", "name": "x"}))
+            with mock.patch.object(m, "installed_games", lambda: found.append(p) or []), mock.patch.dict(os.environ, env): self.quiet(m)
+            u = "https://x.y/a/film.m3u8"; self.assertIsNone(m.saved_film(u)); put(m.saved_at(u), b"12345"); put(m.HOARD + "/half.mp4.video", b"1"); self.assertEqual(m.saved_films(), (1, 5)); self.assertTrue(m.file_of(m.saved_film(u)).startswith(m.HOARD + "/")); self.assertTrue(m.HOARD.startswith(m.CACHE))
+            m.drop_oldest(0); self.assertEqual((m.saved_films(), os.listdir(m.HOARD)), ((0, 0), []))
+            f = h + "/new.wav"; put(f, b"RIFF"); m.keep_sound("move", f); self.assertEqual(os.path.basename(m.own_sounds()["move"]), "move.wav"); self.assertEqual(m.own_titles(), {"move": "new.wav"})
+            with mock.patch.object(m.Gio.File, "new_for_path", side_effect=m.GLib.Error("no trash")): m.keep_sound("move", "")
+            self.assertEqual(m.own_sounds(), {}); self.assertTrue(os.path.exists(m.DATA + "/sounds/move.wav.old"))
+        self.assertEqual(found, ["linux"])
+        with mock.patch.object(m.GLib, "filename_from_uri", return_value=("C:\\a\\b.mp4", None)): self.assertEqual(m.file_of("file:///C:/a/b.mp4"), "C:/a/b.mp4")
     def test_xinput(self):
         with mock.patch.object(subprocess, "run"): m = self.load("win32", {"LOCALAPPDATA": self.home + "/L"})
         seen = []; pad = m.XPad(seen.append); now = {"b": 0, "lt": 0, "x": 0, "y": 0}

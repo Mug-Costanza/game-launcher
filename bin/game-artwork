@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Game Artwork: finds missing covers for All Games (game-launcher) and for Steam, and lets you swap any picture.
-"game-artwork" opens the window, "game-artwork --game ID" at once for that game; "game-artwork --auto" fills in what is missing without a window (game-artwork.timer and All Games run that),
+"game-artwork" opens the window, "game-artwork --game ID" at once for that game; "game-artwork --auto" fills in what is missing without a window (game-artwork.timer and All Games run that; not if it is switched off in All Games),
 and "--now" does so at once for everything (the Find artwork button in All Games).
 Pictures come from the libretro box art collection (ROMs) and Steam's store (PC games); no account needed. With a free SteamGridDB key
 (the Key button) it also finds the rest. Automatic runs fill gaps and swap a small, blurry cover for a larger one of the same game; a picture you
@@ -183,6 +183,7 @@ def widen(say, force, state, key_time):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
     tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
     for e in entries():
+        if not force and not L.may_fetch(): break
         to = L.wide_file(e["id"])
         small = os.path.exists(to) and scenes.get(e["id"]) == os.path.getmtime(to)      # only a screenshot so far: a new key may find something better
         if e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
@@ -223,8 +224,11 @@ def auto(say=lambda text: None, force=False, wait=False):
     os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
     try: L.hold(lock, wait)
     except OSError: return [], [], None
+    go = lambda: force or L.may_fetch()                                      # it can be switched off in All Games, also while this runs
+    if not go(): return [], [], None
     state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0
     for e in entries():
+        if not go(): break
         if not e["missing"]: continue
         if not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time: left.append(e["name"]); continue
         say(f"Looking for {e['name']}\u2026")
@@ -236,7 +240,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
     added += tidy(say); soft = state.setdefault("small", {})
     for e in entries():
-        if broken: break
+        if broken or not go(): break
         if not small(e) or not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time: continue
         say(f"Looking for a sharper {e['name']}\u2026")
         try: ok = sharpen(e)
@@ -244,7 +248,7 @@ def auto(say=lambda text: None, force=False, wait=False):
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); soft.pop(e["id"], None)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
-    if not broken: widen(say, force, state, key_time)
+    if not broken and go(): widen(say, force, state, key_time)
     write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; } button:checked { background: #dfe2e7; } button:checked label { color: #111316; font-weight: bold; } stackswitcher button { margin: 0 4px; }

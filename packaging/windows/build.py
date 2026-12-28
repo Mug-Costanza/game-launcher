@@ -23,8 +23,8 @@ for x in glob.glob(f"{rt}/lib/{py}/**/*.py", recursive=True) + [f"{repo}/bin/gam
 # Of the readers for kinds of pictures only SVG's: gdk-pixbuf has all the others built in as well (checked below). Of the icons only Adwaita, where every icon is that GTK's own parts ask for: the programs draw theirs themselves
 for d in ("lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/hicolor", "share/fontconfig", "share/themes", "etc/ssl"):
     if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors", "libpixbufloader-*"))
-# --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs, the menu sounds, and sound files of one's own, out of some 240
-PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
+# --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs (isomp4 also saves it as one file), the menu sounds, and videos and sound files of one's own, out of some 240
+PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 matroska avi vpx aiff id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
 for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"])):
     os.makedirs(f"{rt}/{d}", exist_ok=True); [shutil.copy(f"{film}/{d}/{n}", f"{rt}/{d}") for n in l]
 # --- the descriptions of libraries for Python (typelibs): what the programs name, what PyGObject loads by itself on Windows, and what those ask for in turn, out of some 40
