@@ -2188,12 +2188,18 @@ def glyph(c, kind, what, x, y, h):
     c.restore(); return w
 class Hints(Gtk.DrawingArea):
     """Buttons, each with what it does: [(("l1", "r1"), "System"), ...]."""
-    def __init__(self, items=(), kind="generic", h=20): super().__init__(valign=Gtk.Align.CENTER); self.h = h; self.set(items, kind); self.connect("draw", lambda _w, c: self.run(c) and False); self.connect("style-updated", lambda *_: self.set(self.items, self.kind, self.most))
+    def __init__(self, items=(), kind="generic", h=20): super().__init__(valign=Gtk.Align.CENTER); self.h = h; self.set(items, kind); self.connect("draw", self.paint); self.connect("style-updated", lambda *_: self.set(self.items, self.kind, self.most))
     def set(self, items, kind, most=0):
         """most: how wide it may be; what doesn't fit is left out from the end."""
+        self.pic = None
         self.items, self.kind, self.most = list(items), kind if kind in PADS else "generic", most; self.shown = self.items; c = cairo.Context(cairo.ImageSurface(cairo.FORMAT_A8, 1, 1))
         while most and len(self.shown) > 1 and self.run(c) > most: self.shown = self.shown[:-1]
         self.set_size_request(math.ceil(self.run(c)), self.h); self.queue_draw()
+    def paint(self, _w, c):
+        """Drawn once and kept: beside the moving covers it is on every picture again."""
+        q = self.get_style_context().get_color(Gtk.StateFlags.NORMAL); key = q.to_string(), self.get_allocated_width()
+        if not self.pic or self.pic[0] != key: p = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, max(1, key[1]), self.h); self.run(cairo.Context(p)); self.pic = key, p
+        c.set_source_surface(self.pic[1]); c.paint(); return False
     def run(self, c):
         x = 0
         for whats, text in self.shown:
