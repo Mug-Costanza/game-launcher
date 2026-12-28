@@ -2,7 +2,7 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [The first start](#the-first-start) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
@@ -170,7 +170,7 @@ All Games closes while you play and comes back, in the same place, as soon as th
 
 ### Covers
 
-**Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
+**Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once. If you don't want it to look by itself, turn off **Find covers and pictures by itself** in Settings, under **Games**; the buttons still work.
 
 <p align="center"><img src="artwork.webp" width="700" alt="Game Artwork: all games with their covers, a search box and a choice of system"></p>
 
@@ -249,6 +249,17 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 - **Fedora, Arch, openSUSE and others**: download [AllGames-Setup](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/AllGames-Setup) and run `bash ~/Downloads/AllGames-Setup` in a terminal. It asks once if something is missing, installs All Games in your home folder and opens it.
 - **From the source**: see [Developing](DEVELOPING.md#from-the-source).
 - **You had All Games in your home folder before the .deb**: your settings stay. If the menu still opens the old version, press its Update button and then Restart; from then on there is only the package. The old program files are kept in `~/.local/share/game-launcher/before-update`.
+
+## The first start
+
+After the welcome, All Games asks once what it may get from the internet. Until you answer, it asks no website for anything. Press **Show my games** to take it as it is, or switch off what you don't want:
+
+- **Covers and pictures** (on): about 1 MB of disk space per game.
+- **Descriptions, genres and years** (on): next to no space.
+- **Trailers** (off): nothing is saved, but they use your internet connection each time one plays. They need the descriptions.
+- **Look for updates** (on): once a day. Nothing is installed until you say so.
+
+All of it can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
 
 ## Storage
 
