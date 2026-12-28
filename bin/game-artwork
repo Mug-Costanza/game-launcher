@@ -11,7 +11,7 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib
 HOME = os.path.expanduser("~"); LINUX = sys.platform not in ("win32", "darwin")
-_l = importlib.machinery.SourceFileLoader("game_launcher", HOME + "/.local/bin/game-launcher" if LINUX else os.path.join(os.path.dirname(os.path.abspath(__file__)), "game-launcher")); L = importlib.util.module_from_spec(importlib.util.spec_from_loader("game_launcher", _l)); _l.exec_module(L)
+_l = importlib.machinery.SourceFileLoader("game_launcher", os.path.dirname(os.path.realpath(__file__)) + "/game-launcher"); L = importlib.util.module_from_spec(importlib.util.spec_from_loader("game_launcher", _l)); _l.exec_module(L)
 DATA = os.environ.get("ARTWORK_DATA", HOME + "/.local/share/game-artwork" if LINUX else L.DATA + "/artwork"); STATE = DATA + "/state.json"; KEY = HOME + "/.config/game-artwork/steamgriddb-key" if LINUX else DATA + "/steamgriddb-key"
 SHARP = 500                                                                # a cover whose longer side has fewer pixels looks blurry in the big views
 RETRY = 7 * 86400                                                          # look again for a game that wasn't found after a week
@@ -30,7 +30,7 @@ def fetch(url, limit=12 << 20, **headers):
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True); f, t = tempfile.mkstemp(dir=os.path.dirname(path))
     with os.fdopen(f, "wb") as o: o.write(data)
-    os.chmod(t, 0o644); os.replace(t, path)
+    os.chmod(t, 0o644); L.swap_in(t, path)
 def load_state():
     try: return json.load(open(STATE))
     except (OSError, ValueError): return {}
@@ -250,7 +250,7 @@ def window():
         def do_activate(self):
             if self.win: self.win.present_with_time(Gdk.CURRENT_TIME); return
             css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
-            w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); L.SYS == "mac" or w.set_icon_from_file(L.ICONS + "game-artwork.svg")
+            w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); L.SYS == "mac" or w.set_icon_from_file(L.OWNICONS + "game-artwork.svg")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=12); self.status = Gtk.Label(xalign=0, wrap=True); top.pack_start(self.status, True, True, 0)
             for name, cb in (("Find missing now", self.run_auto), ("Key", self.ask_key)): b = Gtk.Button(label=name); b.connect("clicked", cb); top.pack_start(b, False, False, 0)
             v.pack_start(top, False, False, 0)
@@ -339,7 +339,7 @@ def window():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--auto"]:
         added, left, broken = auto(); print("added:", added, "| still incomplete:", left, "| unreachable:", broken)
-        if added and LINUX and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", HOME + "/.local/share/icons/game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
+        if added and LINUX and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", L.OWNICONS + "game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
     elif sys.argv[1:] == ["--now"]:                                        # the button in All Games: also what was looked for lately; the answer is the last line
         added, _, broken = auto(force=True, wait=True); print(json.dumps({"added": added, "without": [e["name"] for e in entries() if "p" in e["missing"]], "offline": bool(broken)}))
     else: window().run(sys.argv)

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Game Artwork
+Comment=Finds missing covers for All Games and Steam, and lets you change any picture
+Exec=/usr/bin/game-artwork
+Icon=game-artwork
+Categories=Game;
+Keywords=covers;artwork;box art;steam;

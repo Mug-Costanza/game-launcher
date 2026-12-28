@@ -5,21 +5,30 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); name="All Games"; yes=; timer=1; folders=1; share=$HOME/.local/share; version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' "$here/bin/game-launcher")
 for a in "$@"; do case $a in --yes) yes=1;; --no-timer) timer=;; --no-folders) folders=;; *) echo "Unknown option: $a"; exit 2;; esac; done
 [ "$(id -u)" != 0 ] || { echo "Run this as yourself, without sudo."; exit 1; }
-if [ -t 0 ] || [ -n "$yes" ] || [ -z "${DISPLAY:-}" ] || ! command -v zenity >/dev/null; then window=; else window=1; fi
-tell() { if [ -n "$window" ]; then zenity --info --no-markup --width=420 --title="$name" --text="$1" 2>/dev/null || true; else echo "$1"; fi; }
-fail() { if [ -n "$window" ]; then zenity --error --no-markup --width=420 --title="$name" --text="$1" 2>/dev/null || true; else echo "$1" >&2; fi; exit 1; }
-ask() { [ -z "$yes" ] || return 0; if [ -n "$window" ]; then zenity --question --no-markup --width=420 --title="$name" --text="$1" 2>/dev/null; else [ -t 0 ] || return 1; read -rp "$1 [Y/n] " a; [[ ! $a =~ ^[Nn] ]]; fi; }
+window=; if [ ! -t 0 ] && [ -z "$yes" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then for w in zenity kdialog; do if command -v $w >/dev/null; then window=$w; break; fi; done; fi
+show() { if [ "$window" = zenity ]; then zenity "--$1" --no-markup --width=420 --title="$name" --text="$2" 2>/dev/null; else case $1 in info) set -- --msgbox "$2";; error) set -- --error "$2";; *) set -- --yesno "$2";; esac; kdialog --title "$name" "$@" 2>/dev/null; fi; }
+tell() { if [ -n "$window" ]; then show info "$1" || true; else echo "$1"; fi; }
+fail() { if [ -n "$window" ]; then show error "$1" || true; else echo "$1" >&2; fi; exit 1; }
+ask() { [ -z "$yes" ] || return 0; if [ -n "$window" ]; then show question "$1"; else [ -t 0 ] || return 1; read -rp "$1 [Y/n] " a; [[ ! $a =~ ^[Nn] ]]; fi; }
 trap 'fail "$name could not be installed (line $LINENO). Run ./install.sh in a terminal to see why."' ERR
 
+if [ -z "$yes" ] && [ -e /usr/share/game-launcher/package ]; then tell "$name is on this computer already, as a package. Open it from the menu; its Update button gets new versions."; exit; fi
+
 # --- what it needs
-if ! command -v dpkg-query >/dev/null; then echo "Not a Debian, Ubuntu or Mint system: please see to it yourself that you have the equivalent of: python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0"
-else
-    missing=()
-    for p in python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0; do dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing+=("$p"); done
-    if [ ${#missing[@]} -gt 0 ]; then
-        ask "$name needs these packages from your system's own software source: ${missing[*]}. Install them now? It asks for your password." || fail "Nothing was installed. $name needs: sudo apt install ${missing[*]}"
-        if [ -n "$window" ]; then pkexec apt-get install -y "${missing[@]}"; else sudo apt-get install -y "${missing[@]}"; fi || fail "The packages could not be installed. Try: sudo apt update && sudo apt install ${missing[*]}"
-    fi
+works() { /usr/bin/python3 -I -c 'import gi, cairo; gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); from gi.repository import Gtk, PangoCairo; gi.require_foreign("cairo")' >/dev/null 2>&1; }
+more() { command -v wmctrl >/dev/null && /usr/bin/python3 -I -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None); f = Gst.ElementFactory.find; raise SystemExit(not (f("gtksink") and f("souphttpsrc")))' >/dev/null 2>&1; }
+get=()
+if command -v apt-get >/dev/null; then get=(apt-get install -y python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl gir1.2-gstreamer-1.0 gstreamer1.0-{gtk3,plugins-base,plugins-good,plugins-bad,libav})
+elif command -v dnf >/dev/null; then get=(dnf install -y python3 python3-gobject python3-cairo gtk3 wmctrl gstreamer1-plugins-{base,good,good-gtk,bad-free})
+elif command -v pacman >/dev/null; then get=(pacman -S --needed --noconfirm python python-gobject python-cairo gtk3 wmctrl gst-plugins-{base,good,bad} gst-plugin-gtk gst-libav)
+elif command -v zypper >/dev/null; then get=(zypper --non-interactive install python3 python3-gobject python3-gobject-Gdk python3-gobject-cairo typelib-1_0-Gtk-3_0 wmctrl gstreamer-plugins-{base,good,good-gtk,bad}); fi
+fetch() { if [ -n "$window" ]; then pkexec "${get[@]}"; else sudo "${get[@]}"; fi; }
+if ! works; then
+    [ ${#get[@]} -gt 0 ] || fail "$name needs Python 3 with PyGObject, pycairo and GTK 3. Install those with your system's package manager and open this again."
+    ask "$name needs a few packages from your system's own software source. Install them now? It asks for your password." || fail "Nothing was installed. $name needs: sudo ${get[*]}"
+    fetch && works || fail "The packages could not be installed. Try in a terminal: sudo ${get[*]}"
+elif [ -z "$yes" ] && [ ${#get[@]} -gt 0 ] && ! more; then      # it works without these
+    if ask "Install the parts for trailers and for switching windows too? It asks for your password. $name also works without them."; then fetch || tell "Those parts could not be installed. $name goes on without them. To try again: sudo ${get[*]}"; fi
 fi
 [ "${XDG_DATA_HOME:-$share}" = "$share" ] || fail "This program keeps its files in ~/.local/share, but XDG_DATA_HOME is set to something else."
 
