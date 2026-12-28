@@ -2265,9 +2265,10 @@ class Saver(Gtk.EventBox):
     def plan(self):
         """One look when the time is up, instead of many."""
         self.timer and GLib.source_remove(self.timer); self.timer = 0
-        if not self.app.rest: return
         def due():
-            self.timer = 0; left = self.last + self.app.rest * self.MINUTE - time.monotonic()
+            self.timer = 0
+            if not self.app.rest: return False
+            left = self.last + self.app.rest * self.MINUTE - time.monotonic()
             if left <= 0 and not self.on: self.start(); left = 5
             self.timer = GLib.timeout_add(max(50, int((left if left > 0 else 5) * 1000)), due); return False
         due()
@@ -2495,7 +2496,7 @@ class Night:
             def pick(v, name=name, row=row): setattr(self, name, v); [getattr(b.get_style_context(), "add_class" if b.value == v else "remove_class")("on") for b in row]
             for v, t in choices: b = Gtk.Button(label=t); b.value = v; b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, v=v, pick=pick: (pick(v), self.lit(), self.save(), self.saver.stir(), self.saver.plan())); row.append(b)
             row[0].text = text; pick(getattr(self, name))
-        self.panel.open("Screensaver", [*rows, [self.update_choice("Start now", lambda: (self.panel.close(), self.act("saver"))), self.update_choice("Done", self.panel.close)]], "After this time without any input, your games drift by in this window. Any key, button or mouse movement brings everything back; Enter or A chooses the game in front.", wide=560)
+        self.panel.open("Screensaver", [*rows, [self.update_choice("Start now", lambda: (self.panel.close(), self.act("saver"))), self.update_choice("Done", self.panel.close)]], "After this time without any input, your games drift by in this window. Any key, button or mouse movement brings everything back; Enter or A chooses the game in front.", wide=560, first=next(b for b in rows[0] if b.value == self.rest))
 
 class Launcher(Gtk.Application, Night, Updates, Extras, Keys):
     def __init__(self, **k):
