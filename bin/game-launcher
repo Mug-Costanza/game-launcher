@@ -6800,7 +6800,7 @@ class Chimes(threading.Thread):
     def pack(self, data): return self.G.Buffer.new_wrapped(data)
     def line(self, title, rate, n, each, slack):
         """n sources, mixed, to the computer's sound output. each: how much is mixed at a time, in ms, and slack: how much waits in the output."""
-        G = self.G; p = G.Pipeline.new(None); p.on = False
+        G = self.G; p = G.Pipeline.new(None); p.on = False; live = n == self.VOICES
         def add(name, **k):
             e = G.ElementFactory.make(name)
             if not e: raise RuntimeError(f"no {name or 'sound output'} in GStreamer")
@@ -6808,14 +6808,24 @@ class Chimes(threading.Thread):
         def tune(e):
             has = e.find_property
             if has("buffer-time") and has("latency-time"): e.set_property("buffer-time", slack * 1000); e.set_property("latency-time", slack * 500)
+            if live and SYS == "win" and has("processing-deadline") and not isinstance(e, G.Bin): e.set_property("processing-deadline", 40 * G.MSECOND)      # Windows' output goes by this, not by the two above: each piece is there 40 ms before it is played, not 20
             if has("client-name"): e.set_property("client-name", "All Games")
             if has("stream-properties"): s = G.Structure.new_empty("props"); [s.set_value(a, v) for a, v in (("application.name", "All Games"), ("application.icon_name", "game-launcher"), ("media.name", title))]; e.set_property("stream-properties", s)
         caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.ins = []
         for s in p.src: s.link(last); p.ins.append(s.get_static_pad("src").get_peer())
+        p.still = add("appsrc", format=G.Format.TIME, caps=caps, is_live=True, max_bytes=0) if live and SYS == "win" else None; p.quiet = p.woke = 0; p.zero = G.Buffer.new_wrapped(bytes(rate * 16)) if p.still else None; p.still and p.still.link(last)
         out = add(next((x for x in ([self.sink] if self.sink else ("autoaudiosink", "pulsesink", "wasapi2sink", "directsoundsink", "osxaudiosink")) if G.ElementFactory.find(x)), "")); tune(out); isinstance(out, G.Bin) and out.connect("element-added", lambda _b, e: tune(e))
         wait = [add("queue", max_size_time=200 * G.MSECOND, max_size_buffers=0, max_size_bytes=0)] if SYS == "win" and n == self.VOICES else []      # Windows' output takes each piece at the last moment, and of live sound that came out in bits (measured: half of a tone, with 70 holes). With room to wait in, all of it is there
         for e in (add("capsfilter", caps=caps), p.vol, add("audioconvert"), add("audioresample"), *wait, out): last.link(e); last = e
         p.last = out; return p                                                 # the mixer keeps to the rate of what comes in, or it may settle on that of the output before the sounds have told theirs
+    def hold(self, p, woken):
+        """Windows: between two sounds the mixer hands on pieces that say "nothing here", and the output keeps each of those back until its very moment. So the beginning of the next sound came with no time to spare and was played in bits: a crackle at the start of every sound after a pause.
+        So there is always silence to mix, which goes on like sound. And the first sound after the line has rested comes 60 ms later, when the silence is on its way."""
+        G = self.G; clock = p.get_clock()
+        if not clock: return
+        t = clock.get_time() - p.get_base_time(); long = 4 * G.SECOND
+        if woken: p.woke = t + 60 * G.MSECOND
+        while p.quiet < t + int((self.REST + 2) * G.SECOND): c = p.zero.copy_region(G.BufferCopyFlags.MEMORY, 0, p.zero.get_size()); c.pts = max(p.quiet, t); c.duration = long; p.quiet = c.pts + long; p.still.emit("push-buffer", c)
     # --- styles
     def change(self, style, bedstyle):
         """Another style, or the user's own once more: their files may have changed."""
@@ -6846,14 +6856,16 @@ class Chimes(threading.Thread):
             if now - self.sick < 2: return
             self.out = self.line("Menu sounds", self.rate, self.VOICES, 10, 20); self.free = [0] * self.VOICES
         p = self.out; self.until = max(self.until, now + self.REST)
-        if not p.on: p.set_state(G.State.PLAYING); p.on = True; p.get_state(300 * G.MSECOND)
+        woken = not p.on
+        if woken: p.set_state(G.State.PLAYING); p.on = True; p.get_state(300 * G.MSECOND)
         if self.broken(p): self.drop("out"); return
+        if p.still: self.hold(p, woken)
         if not name: return                                                    # only getting ready
         if (name, turn) not in self.made: turn = next((t for n, t in self.made if n == name), None)      # not made yet: one that differs a little, but in time
         if turn is None: self.later = name, turn or 0, gain, now; return       # the very first time: as soon as it is there
         b, soft = self.made[name, turn]; clock = p.get_clock()
         if not clock: return
-        at = clock.get_time() - p.get_base_time() + 3 * G.MSECOND; k = min(range(self.VOICES), key=self.free.__getitem__)      # a moment ahead, or the mixer would miss the beginning
+        at = max(clock.get_time() - p.get_base_time() + 3 * G.MSECOND, p.woke); k = min(range(self.VOICES), key=self.free.__getitem__)      # a moment ahead, or the mixer would miss the beginning
         if self.free[k] > at: return
         long = b.get_size() * G.SECOND // (4 * self.rate); self.free[k] = at + long; c = b.copy_region(G.BufferCopyFlags.MEMORY, 0, b.get_size()); c.pts = at; c.duration = long; p.ins[k].set_property("volume", gain * soft); p.src[k].emit("push-buffer", c)
     # --- the background
