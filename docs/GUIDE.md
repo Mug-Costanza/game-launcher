@@ -112,7 +112,7 @@ Games that have a trailer get a **Trailer** button, in List if there is room and
 
 1. **This computer**, for console games: the videos that ES-DE, EmuDeck, RetroPie or Skyscraper downloaded for your ROMs. These play without the internet.
 2. **Steam's store**, for Steam games and for other games that Steam sells too.
-3. **The Internet Archive**, [archive.org](https://archive.org), for all other games: old trailers and TV commercials.
+3. **The Internet Archive**, [archive.org](https://archive.org), for all other games. TV commercials are left out, as many show actors instead of the game.
 
 The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 

@@ -4621,13 +4621,14 @@ def spelled(t):
     """A title as a list of words, for comparing: without capitals, accents and signs."""
     import unicodedata; t = "".join(c for c in unicodedata.normalize("NFKD", t.casefold().replace("&", " and ")) if not unicodedata.combining(c)); return re.findall(r"\w+", re.sub("['\u2019\u2018`]", "", t).replace("_", " "))
 def g4_year(n): return next((y for least, y in ((56900, 2012), (51000, 2011), (43300, 2010), (36000, 2009), (20000, 2008)) if n >= least), 0)      # that station's many clips have no date, but they are numbered in order
+AN_AD = re.compile(r"(?<!non-)(?<!non )\bcommercials?\b|\badvert|\b(?:tv|television)[ -](?:ads?|spots?)\b", re.I)      # made for TV: often actors, and little of the game
 def film_fit(d, names, system, on, born, who=""):
     """How well something in the archive fits as the trailer of a game: a number, or None if it is or may be of anything else. d: what the archive says about it. names: the game's.
     system: the console it is here for. on: all that it came out for. born: its first year, or 0. who: who made it."""
     plain = lambda v: " ".join(map(str, v)) if isinstance(v, list) else str(v or ""); title = plain(d.get("title")); text = plain(d.get("description"))[:3000]; own = re.match(r"g4tv\.com-video(\d+)", title); year = g4_year(int(own[1])) if own else 0
     if UNLIKE.search(title + "\n" + text) or born and year and abs(year - born) > 2: return None
     title = re.sub(r"\[[\w-]{11}\]|^(?:g4tv\.com-video\d+(?:-flvhd)?|youtube(?: video)?(?:: ?[\w-]{11} (?=- ))?|vimeo: \d+)\s*[-:]*", " ", title, flags=re.I); w = spelled(title); proof = False
-    if not {"trailer", "teaser", "promo", "commercial", "ad", "advert"} & set(w): return None
+    if not {"trailer", "teaser", "promo"} & set(w) or AN_AD.search(" ".join((title, text, plain(d.get("subject"))))): return None
     for name in sorted({tuple(spelled(n)) for n in names}, key=len, reverse=True):
         name = name[1:] if name[:1] == ("the",) and len(name) > 1 else name; at = next((i for i in range(len(w) - len(name) + 1) if tuple(w[i:i + len(name)]) == name), None) if name else None
         if at is None: continue
@@ -4663,7 +4664,7 @@ def archived(g, names, on, born, who=""):
     """The best trailer that the archive has for this game, or nothing."""
     system = g.get("system") or "pc"; system = {"famicom": "nes", "fds": "nes", "sfc": "snes", "neogeocd": "neogeo", "ngpc": "ngp"}.get(system, system); names = [n for n in dict.fromkeys(names) if n == names[0] or len(spelled(n)) > 1]; ask_ = list({tuple(spelled(n)): " ".join(re.sub(r'[^\w\' ]+', " ", n).split()) for n in reversed(names[:5])}.values())[::-1]; ask_ = [n for n in ask_ if n and not set(spelled(n)) <= NEUTRAL]
     if not ask_: return ""
-    d = ask("archive", q='mediatype:movies AND title:(%s) AND title:(trailer OR teaser OR promo OR commercial)' % " OR ".join(f'"{n}"' for n in ask_), **{"fl[]": "identifier title date year description subject creator collection language downloads".split()}, rows=100, output="json"); fits = []
+    d = ask("archive", q='mediatype:movies AND title:(%s) AND title:(trailer OR teaser OR promo)' % " OR ".join(f'"{n}"' for n in ask_), **{"fl[]": "identifier title date year description subject creator collection language downloads".split()}, rows=100, output="json"); fits = []
     for x in (d.get("response") or {}).get("docs") or []:
         n = film_fit(x, names, system, on, born, who) if re.fullmatch(r"[\w.-]{1,120}", str(x.get("identifier"))) else None; n is None or fits.append((n, x.get("downloads") or 0, x["identifier"]))
     got = []
