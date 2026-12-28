@@ -2533,7 +2533,8 @@ class Details:
     def trailer(self, g=None):
         g = g or self.here()
         if not self.has_trailer(g): return
-        self.settle(); G = self.films; p = self.film = G.ElementFactory.make("playbin"); see = G.ElementFactory.make("gtksink"); w = see.get_property("widget"); W_, H_ = self.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 230) * 16 / 9, 1280))); w.set_size_request(wide, wide * 9 // 16); on = [True, False, False]      # playing, begun, waiting for more
+        self.settle(); G = self.films; p = self.film = G.ElementFactory.make("playbin"); see = G.ElementFactory.make("gtksink"); w = see.get_property("widget"); W_, H_ = self.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 300) * 16 / 9, 1280))); room = Gtk.Overlay(); q = Gtk.Box(); q.set_size_request(wide, wide * 9 // 16); room.add(q); room.add_overlay(w)      # by itself the film would ask for its own size
+        on = [True, False, False]      # playing, begun, waiting for more
         p.set_property("uri", TRAILERS + self.facts[g["id"]]["trailer"]); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); self.speaker and p.set_property("audio-sink", G.ElementFactory.make(self.speaker)); bus = p.get_bus(); bus.add_signal_watch()
         def stop(): bus.remove_signal_watch(); p.set_state(G.State.NULL); self.film = None
         def hold(): on[0] = not on[0]; p.set_state(G.State.PLAYING if on[0] else G.State.PAUSED); a.set_label("Pause" if on[0] else "Play")
@@ -2541,12 +2542,12 @@ class Details:
         def told(_b, m):
             if self.film is not p: return
             if m.type == G.MessageType.EOS: self.panel.close()
-            elif m.type == G.MessageType.ERROR: print("trailer:", m.parse_error()[0].message, file=sys.stderr); p.set_state(G.State.NULL); w.hide(); a.set_sensitive(False); b.set_sensitive(False); self.panel.aim(c); self.panel.tell("The trailer can't be played now. Try again later.")
+            elif m.type == G.MessageType.ERROR: print("trailer:", m.parse_error()[0].message, file=sys.stderr); p.set_state(G.State.NULL); room.hide(); a.set_sensitive(False); b.set_sensitive(False); self.panel.aim(c); self.panel.tell("The trailer can't be played now. Try again later.")
             elif m.type == G.MessageType.BUFFERING: 
                 low = m.parse_buffering() < 100                              # hundreds of these come at once: only a change counts
                 if low != on[2]: on[2] = low; on[0] and p.set_state(G.State.PAUSED if low else G.State.PLAYING)
             elif m.type == G.MessageType.ASYNC_DONE and not on[1]: on[1] = True; self.panel.tell("")
-        a, b, c = self.update_choice("Pause", hold), self.update_choice("Sound off", hush), self.update_choice("Close", self.panel.close); self.panel.open(g["name"], [[a, b, c]], "Loading the trailer\u2026", wide=wide, after=stop, first=c); box = self.panel.card.get_child(); box.add(w); box.reorder_child(w, 2); w.show(); bus.connect("message", told); p.set_state(G.State.PLAYING)
+        a, b, c = self.update_choice("Pause", hold), self.update_choice("Sound off", hush), self.update_choice("Close", self.panel.close); self.panel.open(g["name"], [[a, b, c]], "Loading the trailer\u2026", wide=wide, after=stop, first=c); box = self.panel.card.get_child(); box.add(room); box.reorder_child(room, 2); room.show_all(); bus.connect("message", told); p.set_state(G.State.PLAYING)
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
