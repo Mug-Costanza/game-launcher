@@ -201,6 +201,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `S` | Sort by something else |
 | `Ctrl` with `+` or `-` | Larger, smaller covers in Grid |
 | `z` | Tilt the Infinite Wall |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
 | `f` | Open the ROMs folder |
 
 | Xbox controller | |

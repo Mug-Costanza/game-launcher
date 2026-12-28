@@ -2483,7 +2483,7 @@ SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up"
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
         ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("filter", "Filter the games", ["F"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
     ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("achievements", "The game's achievements", ["A"]), ("collect", "The game's collections", ["C"]), ("about", "About the game", ["I"]), ("account", "RetroAchievements account", []), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]), ("saves", "Save syncing", []))),
-    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []), ("saver", "Start the screensaver", []),
+    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []), ("full", "Full screen on or off", ["F11"]), ("saver", "Start the screensaver", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
 DOES = {a: what for _, l in SHORTCUTS for a, what, _ in l}; USUAL = {a: k for _, l in SHORTCUTS for a, _, k in l}
@@ -2916,7 +2916,7 @@ class Keys:
         elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
         elif a in dict(VIEWS): self.look(a)
         elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "achievements": self.achievements, "account": self.ra_panel, "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "saves": self.saves_panel, "filter": self.sift_panel, "collect": self.collect, "about": self.about_game, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "achievements": self.achievements, "account": self.ra_panel, "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "full": self.full_screen, "saves": self.saves_panel, "filter": self.sift_panel, "collect": self.collect, "about": self.about_game, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
         return True
     # --- the panel
     def assign(self, new):
@@ -4797,6 +4797,8 @@ class Night:
         super().recall()
         try: s = json.load(open(STATE)); r, k = s.get("saver"), s.get("scene")
         except (OSError, ValueError, AttributeError): r = k = None
+        try: self.full = json.load(open(STATE)).get("full") is True
+        except (OSError, ValueError, AttributeError): self.full = False
         self.rest = r if type(r) is int and r in dict(RESTS) else 5; self.scene = k if isinstance(k, str) and k in dict(SCENES) else "wall"
     # A window in which OpenGL was used once is painted through it by GTK for good, and that takes ten times as long for Grid and List (35 ms instead of 3 at 2560x1440). So what is in the window gets an X window of its own for those, which OpenGL never sees.
     # Not the other way round: in a window within the window GTK can't tell what changed with OpenGL, and would paint all of it for each picture.
@@ -4815,8 +4817,9 @@ class Night:
     def around(self, v, low): over = super().around(v, low); self.saver = Saver(self, v); over.add_overlay(self.saver); return over
     def extras(self, menu):
         super().extras(menu); b = self.make; menu.remove(b); row = Gtk.Box(spacing=2, homogeneous=True); menu.attach(row, 0, 5, 3, 1); row.add(b); b.set_hexpand(True); b = self.dozer = Gtk.Button(label="Screensaver\u2026", hexpand=True, tooltip_text="Your games drift by after a while without input"); b.connect("clicked", lambda *_: (self.menu.popdown(), self.saver_panel())); row.add(b)
-    def lit(self): super().lit(); self.dozer.set_label(f"Screensaver: {dict(RESTS)[self.rest].lower()}\u2026")
-    def menu_rows(self): return [r + [self.dozer] if r == [self.make] else r for r in super().menu_rows()]
+        b = self.filler = Gtk.Button(label="Full screen", hexpand=True); b.connect("clicked", lambda *_: (self.menu.popdown(), self.full_screen())); self.tip(b, lambda: "All of the screen, without a title bar" + self.paren("full")); row.add(b)
+    def lit(self): super().lit(); q = self.filler.get_style_context(); (q.add_class if self.full else q.remove_class)("on"); self.dozer.set_label(f"Screensaver: {dict(RESTS)[self.rest].lower()}\u2026")
+    def menu_rows(self): return [r + [self.dozer, self.filler] if r == [self.make] else r for r in super().menu_rows()]
     def act(self, a, *k, **m):
         if a != "saver": return super().act(a, *k, **m)
         self.saver.start(True) or self.say("The screensaver can't start right now", 2); return True
@@ -4846,24 +4849,36 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         self.recall()
     def place(self, g):
         """Where the window is and what it shows, for when it comes back."""
-        w = self.win; big = w.is_maximized(); return json.dumps({"group": self.group, "game": g["id"], "big": big, "filter": self.sift, "pad": self.kind if self.hand == "pad" else "", "at": [*w.get_position(), *w.get_size()]})
+        big, at = self.windowed if self.full and self.windowed else (self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]); return json.dumps({"group": self.group, "game": g["id"], "big": big, "filter": self.sift, "pad": self.kind if self.hand == "pad" else "", "at": at})
+    windowed = None
+    def full_screen(self):
+        """All of the screen, without a title bar or a panel, or back to the window. It stays so for the next start."""
+        self.full = not self.full
+        if self.full: self.windowed = self.win.is_maximized(), [*self.win.get_position(), *self.win.get_size()]; self.win.fullscreen()
+        else: self.win.unfullscreen()
+        self.save(); self.lit(); self.say(f"Full screen. {self.of('full') or 'The view menu'} goes back to the window" if self.full else "", 3 if self.full else 1)
+    def new_state(self, _w, e):                                              # the window manager's own keys can do it too
+        if e.changed_mask & Gdk.WindowState.FULLSCREEN and not (self.film and self.film.full) and self.full != bool(e.new_window_state & Gdk.WindowState.FULLSCREEN) and self.settled: self.full = not self.full; self.save(); self.lit()
+        self.settled = self.settled or not self.full or bool(e.new_window_state & Gdk.WindowState.FULLSCREEN); return False
+    settled = False
     def put_back(self):
-        at = self.back.get("at")
-        if not at: return
+        at = self.back.get("at"); at and self.put_at(at)
+        if self.full: self.windowed = (bool(self.back.get("big")), at) if at else None; self.win.fullscreen()
+    def put_at(self, at):
         x, y, w, h = at; d = Gdk.Display.get_default(); on = [d.get_monitor(i).get_geometry() for i in range(d.get_n_monitors())]
         if any(m.x <= x + w // 2 < m.x + m.width and m.y <= y + h // 2 < m.y + m.height for m in on):      # that screen is still there
             if not self.back.get("big"): self.win.set_default_size(w, h)
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
         w = self.win; t = self.triggers = Gtk.GestureMultiPress(widget=w, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE); t.connect("pressed", lambda t, *_: self.pad.clicked(t.get_current_button()) and t.set_state(Gtk.EventSequenceState.CLAIMED))      # before anything in the window sees the click
-        w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w.connect("window-state-event", self.new_state); w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); self.mouse.moved = self.under; w.connect("leave-notify-event", lambda _w, e: e.detail != Gdk.NotifyType.INFERIOR and e.mode == Gdk.CrossingMode.NORMAL and self.under(()) and False); w.connect("map", lambda *_: self.mouse.show())
     def build(self):
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
