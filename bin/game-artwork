@@ -226,7 +226,7 @@ def auto(say=lambda text: None, force=False, wait=False):
     if not broken: widen(say, force, state, key_time)
     write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
-CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; } button:hover { background: #33373e; }
+CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; }
 .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; }"""
 def window():
     gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")

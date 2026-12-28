@@ -18,7 +18,7 @@ if [ -z "$yes" ] && [ -e /usr/share/game-launcher/package ]; then tell "$name is
 works() { /usr/bin/python3 -I -c 'import gi, cairo; gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); from gi.repository import Gtk, PangoCairo; gi.require_foreign("cairo")' >/dev/null 2>&1; }
 more() { command -v wmctrl >/dev/null && /usr/bin/python3 -I -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None); f = Gst.ElementFactory.find; raise SystemExit(not (f("gtksink") and f("souphttpsrc")))' >/dev/null 2>&1; }
 get=()
-if command -v apt-get >/dev/null; then get=(apt-get install -y python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl gir1.2-gstreamer-1.0 gstreamer1.0-{gtk3,plugins-base,plugins-good,plugins-bad,libav})
+if command -v apt-get >/dev/null; then get=(apt-get install -y python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 wmctrl gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-{x,gl,gtk3,plugins-base,plugins-good,plugins-bad,libav})
 elif command -v dnf >/dev/null; then get=(dnf install -y python3 python3-gobject python3-cairo gtk3 wmctrl gstreamer1-plugins-{base,good,good-gtk,bad-free})
 elif command -v pacman >/dev/null; then get=(pacman -S --needed --noconfirm python python-gobject python-cairo gtk3 wmctrl gst-plugins-{base,good,bad} gst-plugin-gtk gst-libav)
 elif command -v zypper >/dev/null; then get=(zypper --non-interactive install python3 python3-gobject python3-gobject-Gdk python3-gobject-cairo typelib-1_0-Gtk-3_0 wmctrl gstreamer-plugins-{base,good,good-gtk,bad}); fi
