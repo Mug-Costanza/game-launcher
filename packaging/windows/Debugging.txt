@@ -34,6 +34,8 @@ MAKING THE ZIP AND THE SETUP
 Only on Linux, with Wine: python3 packaging/windows/build.py 1.1.0 WORK OUT 3d
 It downloads GTK, Python, a compiler and NSIS from MSYS2 into WORK (checked), and puts both zips and the setup in OUT.
 On Windows, to try a change in a build: copy bin\game-launcher over app\bin\game-launcher in the unzipped or installed folder.
+Or make the setup and the zip again from the old zip, with the two programs as they are now: python packaging\windows\rebuild.py OLD.zip WORK OUT
+That needs Python 3.8 or later, tar, zstd and 7-Zip; it fetches NSIS into WORK the first time. Python, GTK and the .exe files stay as they were.
 
 GIT
 The folder is a full clone, on branch windows-next, with origin on GitHub. That is a private repository, so git asks you to sign in when you fetch or push.
