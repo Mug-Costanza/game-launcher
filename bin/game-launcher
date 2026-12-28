@@ -162,6 +162,8 @@ def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
     mine = own_file(id); cover = mine if os.path.exists(mine) else cover
     try: more["stamp"] = os.stat(cover).st_mtime_ns if cover else 0           # another picture in the same place is a change too
     except OSError: more["stamp"] = 0
+    try: more["wide"] = os.stat(wide_file(id)).st_mtime_ns
+    except OSError: more["wide"] = 0
     return dict(id=id, name=name, group=group, cmd=cmd, cover=cover, icon=icon, played=played, **more)
 
 def steam_games():
@@ -2167,7 +2169,7 @@ class Covers(Gtk.Box):
             x += step
         return out, h, .5, 0., False
     def eased(self, x): x = max(0., min(1., x)); return x * x * (3 - 2 * x)
-    def wide(self, g): return f"w:{g['id']}@{self.name(g)}"
+    def wide(self, g): return f"w:{g['id']}@{g.get('wide', 0)}@{self.name(g)}"
     def scene(self, g): return [(self.wide(g), g), *([(self.name(g), g)] if self.bare(g) else [])]      # the pictures it takes
     def scenery(self, now):
         """The chosen game's picture comes over the one before as soon as it is there. True while something fades."""
@@ -2555,7 +2557,7 @@ class Thumb(Gtk.DrawingArea):
         if not self.asked: self.asked = True; GLib.idle_add(self.load)
         if self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (34 - self.pic.get_width()) / 2, (48 - self.pic.get_height()) / 2); c.paint()
 
-def wide_file(i): return f"{DATA}/wide/{hashlib.sha1(i.encode()).hexdigest()[:20]}.jpg"      # where Game Artwork puts one for a game that isn't Steam's
+def wide_file(i): return f"{DATA}/wide/{hashlib.sha1(i.encode()).hexdigest()[:20]}.jpg"      # where Game Artwork puts one: found for a game that isn't Steam's, or chosen for any game
 def soft(p):
     """A cover's colors as a calm, wide background. Doubled step by step, as one big step shows its few pixels."""
     w, h = p.get_width(), p.get_height(); high = min(h, max(1, w * 9 // 16)); p = p.new_subpixbuf(0, (h - high) // 3, w, high).scale_simple(12, 7, GdkPixbuf.InterpType.BILINEAR)
@@ -2601,8 +2603,9 @@ class Page(Gtk.Box):
                 for text, kind in ((k, "head"), (t, "fact")): l = Gtk.Label(label=text, xalign=0, ellipsize=Pango.EllipsizeMode.END); l.get_style_context().add_class(kind); v.add(l)
                 self.facts.add(v)
             self.facts.show_all()
-        if self.g and (self.g["id"], self.g["stamp"]) == (g["id"], g["stamp"]): self.g = g; return
-        self.g = g; self.want += 1; mine = self.want; key = (g["id"], g["stamp"])
+        now_ = lambda g: (g["id"], g["stamp"], g.get("wide", 0))
+        if self.g and now_(self.g) == now_(g): self.g = g; return
+        self.g = g; self.want += 1; mine = self.want; key = now_(g)
         if key in self.known: self.known.move_to_end(key); self.wide, self.cover = self.known[key]; self.area.queue_draw(); return
         def read():
             wide = hero(g); c = g["cover"]; big = None      # at the size it is shown, also on a large screen

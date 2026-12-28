@@ -164,7 +164,7 @@ All Games closes while you play and comes back, in the same place, as soon as th
 
 <p align="center"><img src="artwork.webp" width="700" alt="Game Artwork: all games with their covers, a search box and a choice of system"></p>
 
-The **Covers** button opens it, so that you can pick another picture for any game or use your own. `c`, or Choose the cover in a game's own menu, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
+The **Covers** button opens it, so that you can pick another picture for any game or use your own. `c`, or Choose the cover in a game's own menu, goes straight to that game. **Wide picture** there changes the large one in List and Spotlight in the same way, also when none was found for a game. Type to search there, or show one console or store, or only what is missing a picture.
 
 ## Saves on all your computers
 
