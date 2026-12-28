@@ -172,7 +172,7 @@ def steam_games():
         for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf"):
             t = read(f); i, name = field(t, "appid"), field(t, "name").strip().replace("™", "").replace("®", "")
             if not i.isdigit() or i in seen or NOT_GAMES.search(name) or not int(field(t, "StateFlags") or 0) & 4 or not os.path.isdir(f"{lib}/steamapps/common/{field(t, 'installdir')}"): continue
-            seen.add(i); yield game("steam:" + i, name, "Steam", ["steam", "steam://rungameid/" + i], capsule(i), played=int(field(t, "LastPlayed") or 0))
+            seen.add(i); yield game("steam:" + i, name, "Steam", ["steam", "steam://rungameid/" + i], capsule(i), played=int(field(t, "LastPlayed") or 0), lib=lib)
 def steam_shortcuts():
     """Games that were added to Steam by hand and that nothing else here covers. Steam wants a 64-bit number for these."""
     for f in glob.glob(STEAM + "/userdata/*/config/shortcuts.vdf"):
@@ -180,6 +180,8 @@ def steam_shortcuts():
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0.*?(?:\x02LastPlayTime\0(.{4})|\x08\x08)", b, re.S | re.I):
             i = struct.unpack("<I", m[1])[0]
+            exe = re.search(rb'\x01exe\0"?(/[^"\0]+)', m[0], re.I); exe = os.fsdecode(exe[1]).rstrip() if exe else ""
+            if exe and not os.path.exists(exe) and not os.path.exists(exe.split(" ")[0]): continue      # uninstalled, and Steam doesn't know
             if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", ["steam", f"steam://rungameid/{i << 32 | 0x02000000}"], art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0)
 STORES = {"legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
           "itchio": "itch.io", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
@@ -208,7 +210,9 @@ def heroic_games():
                 if not isinstance(g, dict) or not g.get("app_name") or not g.get("title"): continue
                 i, r = str(g["app_name"]), str(g.get("runner")); inst = g.get("install") if isinstance(g.get("install"), dict) else {}
                 if r == "steam" or inst.get("is_dlc") or i.startswith("gog-redist") or (i not in there[r] if r in there else not g.get("is_installed")) or (r, i) in seen: continue
-                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/"); t = times.get(i); t = t if isinstance(t, dict) else {}
+                seen.add((r, i)); folder = str(there.get(r, {}).get(i) or inst.get("install_path") or g.get("folder_name") or "").rstrip("/")
+                if folder.count("/") > 2 and not os.path.exists(folder): continue      # deleted by hand
+                t = times.get(i); t = t if isinstance(t, dict) else {}
                 try: last = int(datetime.datetime.fromisoformat(str(t.get("lastPlayed"))).timestamp())
                 except (ValueError, OverflowError): last = 0
                 art = next((u for u in (g.get("art_square"), g.get("art_cover")) if isinstance(u, str) and u), ""); kept = f"{top}/images-cache/{hashlib.sha256(art.encode()).hexdigest()}"; c = art[7:] if art.startswith("file://") else art if art.startswith("/") else kept
@@ -224,7 +228,9 @@ def lutris_games():
         finally: db.close()
         for i, name, slug, folder, last, hours, service in rows:
             if service in ("steam", "steamwindows", "steamfamily", "xdg", "flathub"): continue      # here already, or not games
-            folder = (folder or "").rstrip("/"); c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
+            folder = (folder or "").rstrip("/")
+            if folder.count("/") > 2 and not os.path.exists(folder): continue      # deleted by hand: Lutris marks these as missing
+            c = next((f for d in (data, cache) for f in (f"{d}/coverart/{slug}.jpg", f"{d}/coverart/{slug}.png") if os.path.exists(f)), None)
             yield game(f"lutris:{i}", name, STORES.get(service, "PC"), [*run, f"lutris:rungameid/{i}"], c, played=int(last or 0), minutes=int(float(hours or 0) * 60), folder=folder if folder.count("/") > 2 else "")
 
 def pc_games():
@@ -993,7 +999,9 @@ def guess(f):
 def own_games():
     for k, o in own_list().items():
         try:
-            f, how, name = o.get("file") or "", o.get("how"), str(o["name"]); more = shlex.split(o.get("options") or ""); i = "own:" + k
+            f, how, name = o.get("file") or "", o.get("how"), str(o["name"])
+            if how in ("rom", "windows", "program") and f and not os.path.exists(f): continue      # it stays in the list of added games, and shows again when the file is back
+            more = shlex.split(o.get("options") or ""); i = "own:" + k
             if how == "app":
                 a = Gio.DesktopAppInfo.new(o["app"])
                 if a: yield game(i, name, "PC", [*(w for w in shlex.split(a.get_commandline()) if not re.fullmatch(r"%[a-zA-Z]|@@u?", w)), *more], icon=a.get_string("Icon"), at=a.get_string("Path") or HOME)
@@ -1073,6 +1081,26 @@ def get_core(names, stop):
         if d[:5] != b"\x7fELF\2" or d[18:20] != b"\x3e\0": raise Trouble("The download was damaged. Try again.")
         os.makedirs(CORES, exist_ok=True); open(f"{CORES}{f}.new", "wb").write(d); os.replace(f"{CORES}{f}.new", CORES + f); return
     raise Trouble("RetroArch's site doesn't have the part for these games now. Try again later.")
+def away(p):
+    """Whether this place is on a drive that isn't connected."""
+    if p[1:2] == ":": return not os.path.isdir(p[:2] + "/")
+    m = re.match(r"/mnt/[^/]+|/(run/)?media/[^/]+/[^/]+", p); top = m[0] if m else ""
+    try: return bool(top) and not os.path.ismount(top) and not os.listdir(top)
+    except OSError: return True
+def gone(g):
+    """Whether a game was uninstalled since the last look: "gone", "drive" if only its drive isn't connected, "busy" while Steam works on it, or "". Its own store or launcher is asked again."""
+    kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
+    if kind == "rom": here = os.path.exists(at)
+    else:
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "emulator": emulators}.get(kind, pc_games)())
+        except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
+    if here: return ""
+    if at and away(at): return "drive"
+    if kind == "steam":
+        for lib in re.findall(r'"path"\s+"(.*?)"', read(STEAM + "/steamapps/libraryfolders.vdf")):
+            m = f"{lib}/steamapps/appmanifest_{g['id'][6:]}.acf"
+            if os.path.exists(m) and not int(field(read(m), "StateFlags") or 0) & 4: return "busy"
+    return "gone"
 def trouble(g):
     """Why this can't start, in plain words, or None."""
     s = g.get("system"); app = g.get("app")
@@ -5882,7 +5910,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             threading.Thread(target=keep_seen, args=(g,), daemon=True).start(); self.look_feats(0 if self.feats_seen else 2); self.feats_seen = True
             if self.unsure:                                                  # what was asked for while last time's list was showing
                 self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
-                if w: self.start(now) if now else self.say("That game isn't here any more.", 6)
+                if w: self.start(now) if now else self.vanished(self.wished_for, gone(self.wished_for) or "gone")
         def artwork():
             try: out = subprocess.run([ARTWORK, "--auto"], capture_output=True, text=True, timeout=180).stdout
             except (OSError, subprocess.SubprocessError): return
@@ -6560,10 +6588,12 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
-        if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
+        if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         if self.missing(g): return
         self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
+            how = gone(g)
+            if how: GLib.idle_add(self.vanished, g, how); return
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
             early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
@@ -6599,6 +6629,19 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 except OSError as e: print("no card:", e, file=sys.stderr)
                 self.stay(g, job, kind, ident, before)
         threading.Thread(target=work, daemon=True).start()
+    def vanished(self, g, how):
+        """It was asked for, but it isn't installed any more: say so, and take it off the list. Favorites and play times stay for when it comes back."""
+        self.starting = False; self.job = None; self.chime("cant"); name = g["name"]; kind = g["id"].split(":")[0]; close = ("OK", self.panel.close); self.note.hide() if hasattr(self.note, "hide") else None; self.settle()
+        if how == "busy": self.big_sheet(f"{name} isn't ready yet", "Steam is still installing or updating it. Try again when Steam is done.", "", close); return False
+        if how == "drive": self.big_sheet(f"The drive with {name} isn't connected", "Connect the drive, then start the game again.", "", close); return False
+        again = {"steam": ("Install it again", "Steam", lambda: ["steam", "steam://install/" + g["id"][6:]]), "heroic": ("Open Heroic", "Heroic", lambda: starter("heroic", "com.heroicgameslauncher.hgl")), "lutris": ("Open Lutris", "Lutris", lambda: starter("lutris", "net.lutris.Lutris"))}.get(kind)
+        def reopen():
+            self.panel.close(); cmd = again[2]()
+            try: spawn(cmd) if cmd else self.say(f"{again[1]} isn't installed.", 5)
+            except OSError as e: self.say(f"{again[1]} couldn't open: {e.strerror}.", 5)
+        if kind == "rom" or g.get("file"): self.big_sheet(f"{name} isn't there any more", "Its file was moved or deleted, so All Games took the game off the list. It comes back by itself when the file is back.", "", close)
+        else: self.big_sheet(f"{name} isn't installed any more", "All Games took it off the list. It comes back by itself when you install it again.", "", close, *([(again[0], reopen)] if again else []))
+        self.refresh(); return False
     def cancel_start(self):
         self.calm = time.monotonic() + 1.5; self.say(f"Canceling {self.starting}\u2026")
         try: os.makedirs(DATA, exist_ok=True); open(DATA + "/stop", "w").write(str(self.job["since"]))
