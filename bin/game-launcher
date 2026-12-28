@@ -2243,17 +2243,17 @@ class Covers(Gtk.Box):
     def at_shelf(self, w, h):
         px = h / 2.36; U = w / 2 / px; one = self.SW + self.GAP; N = len(self.games); cols = max(3, int((2 * U - .35 - .95) / one)); out = []
         if cols != self.cols: self.cols = cols; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing: that may go on for a while
-        T = min(N, cols) * one + .72; eye = .52; c0 = self.cam
+        T = min(N, cols) * one + .72; eye = .52; c0 = self.cam; soft = lambda p: p * p * (3 - 2 * p); all_ = sum(map(soft, self.pop.values())); part = min(1., 1.01 * sum(self.pop.values())) / all_ if all_ else 0.      # however many are on their way out or in: together they get the room of one, and always the same, however wide a cover is: the rest of the shelf stands still
         for r in range(max(0, math.ceil(c0 - 1.7)), max(0, math.floor(c0 + 1.7)) + 1):
             if r * cols >= N: break
             Y = (c0 - r) * self.ROW; out.append(self.item(None, "", 0., .04, Y - .05, s=(T + .12, .05, 1, 1), light=1.5, rad=.006, order=-3)); out.append(self.item(None, "", 0., -.02, Y - .03, s=(T + .12, self.ROW - .05, 1, 1), light=LOOK.get("panel", .78), rad=.006, order=-4)); x = -T / 2
             for i in range(r * cols, min(N, (r + 1) * cols)):
                 g = self.games[i]; p = self.pop.get(i, 0.); b = "b:" + self.name(g); s = self.shape.get(b, (self.SW, 1, 1, 1)); far = abs(i - self.target())
                 if p < .002: out.append(self.item(i, b, x + self.SW / 2, 0., Y, s=s, light=.80, rad=.008, order=-abs(x) * .01)); x += one; continue
-                k = self.name(g); cw = self.shape.get(k, (2 / 3, 1, 1, 1)); e = p * p * (3 - 2 * p); psi = math.pi / 2 - (math.pi / 2 - .27) * e; full = cw[0] * .95; hinge = x + .04 * e + self.SW * math.sin(psi); z = .30 * math.sin(min(1, p * 1.6) * math.pi / 2)
+                k = self.name(g); cw = self.shape.get(k, (2 / 3, 1, 1, 1)); e = soft(p); psi = math.pi / 2 - (math.pi / 2 - .27) * e; hinge = x + .04 * e + self.SW * math.sin(psi); z = .30 * math.sin(min(1, p * 1.6) * math.pi / 2)
                 out.append(self.item(i, b, hinge - self.SW / 2 * math.sin(psi), z - self.SW / 2 * math.cos(psi), Y, turn=psi - math.pi / 2, s=s, light=.80 + .1 * e, rad=.006, order=20 + p)); out.append(self.item(i, k, hinge + cw[0] / 2 * math.cos(psi), z - cw[0] / 2 * math.sin(psi), Y, turn=psi, light=.55 + .45 * e, alpha=1. if self.gl else min(1., p * 4), rad=.010, order=20.5 + p))
                 if hinge * math.sin(psi) - (2.6 - z) * math.cos(psi) >= 0: out.pop()      # seen from behind: the box hides it
-                x += one + (full + .06) * e
+                x += one + .72 * e * part
         return out, px, eye, 0., False
     def at_channels(self, w, h):
         """Pages of six by two. Every cover in its own shape, as big as its place allows."""
