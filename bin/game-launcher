@@ -1572,15 +1572,16 @@ def text_tile(g, w=300, h=450):
 
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
-    HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n"      # what differs from cover to cover, set with one call for each
+    HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n#define odd it[4].y\n"      # what differs from cover to cover, set with one call for each
     VERT = """uniform vec4 view; uniform float mirror; out vec2 uv; out vec2 spot;
     void main() { uv = (vec2(gl_VertexID & 1, gl_VertexID >> 1) - .5) * 1.02 + .5; vec2 p = (uv - .5) * size.xy * place.w; float c = cos(more.x), s = sin(more.x); p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
       float y = look.z + size.y * place.w * .5 + p.y, X = place.x + p.x * cos(place.z), Z = place.y - p.x * sin(place.z), w = 1. - Z / 2.6; if (mirror > .5) y = -y - .012;
       gl_Position = vec4(X * view.x, (y - view.z) * view.y + (view.z * view.y + view.w) * w, w - .3, w); spot = gl_Position.xy / w; }"""
-    FRAG = """uniform sampler2D pic; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
+    FRAG = """uniform sampler2D pic; uniform sampler2D tint; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+    vec3 film(vec2 at) { float full = step(1.5, odd); float y = (texture(pic, at).r - mix(.0627, 0., full)) * mix(1.1644, 1., full); vec2 c = (texture(tint, at).rg - .502) * mix(1.1384, 1., full); return clamp(mod(odd, 2.) > .5 ? vec3(y + 1.402 * c.y, y - .3441 * c.x - .7141 * c.y, y + 1.772 * c.x) : vec3(y + 1.5748 * c.y, y - .1873 * c.x - .4681 * c.y, y + 1.8556 * c.x), 0., 1.); }      // a trailer's picture: how light, and two numbers for the color; odd: 1 the older colors (BT.601), 2 all of the range
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
-      if (more.y > 3.5 && more.y < 4.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
+      if (more.y > 3.5 && more.y < 4.5 || more.y > 5.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(more.y > 5.5 ? film(.5 + m * size.zw) : texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture or trailer, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
       if (more.y > 4.5) { c = mix(texture(pic, vec2(.5)).rgb * look.x, dusk, .7 * (1. - smoothstep(-1., .05, spot.y))) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // one color instead, darker only toward the row
       if (more.y > 2.5) { a = smoothstep(0., .22, -box((uv - .5) * s, s, .12)) * look.w; o = vec4(0., 0., 0., a); return; }
       if (more.y > 1.5) { vec4 t = texture(pic, .5 + m * size.zw); a = t.a * look.w; o = vec4(t.rgb * look.x * a, a); return; }
@@ -1594,12 +1595,12 @@ class GL:
     def __init__(self):
         lib = ctypes.CDLL("libGL.so.1"); f, i, u, p = ctypes.c_float, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p
         for name, res, *args in (("CreateShader", u, u), ("ShaderSource", None, u, i, p, p), ("CompileShader", None, u), ("GetShaderiv", None, u, u, p), ("CreateProgram", u), ("AttachShader", None, u, u), ("LinkProgram", None, u), ("GetProgramiv", None, u, u, p),
-                ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("Uniform4fv", None, i, i, p), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
+                ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform1i", None, i, i), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("Uniform4fv", None, i, i, p), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
                 ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u), ("TexSubImage2D", None, u, i, i, i, i, i, u, u, p),
                 ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u), ("DeleteShader", None, u)):
             g = getattr(lib, "gl" + name); g.restype = res; g.argtypes = args; setattr(self, name, g)
         self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("it", "view", "mirror", "back", "hot", "wait", "dusk")}; self.its = (ctypes.c_float * 20)(); self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
-        v = u(); self.GenVertexArrays(1, ctypes.byref(v)); self.vao = v.value
+        v = u(); self.GenVertexArrays(1, ctypes.byref(v)); self.vao = v.value; self.UseProgram(self.prog); self.Uniform1i(self.GetUniformLocation(self.prog, b"tint"), 1); self.UseProgram(0)
         if self.GetError(): raise RuntimeError("OpenGL error while preparing")
     def build(self, *parts):
         p = self.CreateProgram(); ok = ctypes.c_int()
@@ -1629,6 +1630,14 @@ class GL:
             for k, v in ((0x2801, 0x2703), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)): self.TexParameteri(0x0DE1, k, v)
             self.TexParameterf(0x0DE1, 0x84FE, 8.); self.GetError(); done = t.value; t = None; yield done
         finally: t and self.forget(t.value)
+    def film(self, old, f):
+        """One picture of a trailer, as NV12: a texture for how light it is and one of half the size for the color. old: two such textures to use again, or None."""
+        w, h, odd, data = f; wide = (w + 3) // 4 * 4; at = ctypes.cast(data, ctypes.c_void_p).value; two = old or [ctypes.c_uint() for _ in range(2)]; two = two if old else [self.GenTextures(1, ctypes.byref(t)) or t.value for t in two]; self.PixelStorei(0x0CF5, 4)
+        for n, (t, W_, H_, row, kind, inside, off) in enumerate(((two[0], w, h, wide, 0x1903, 0x8229, 0), (two[1], (w + 1) // 2, (h + 1) // 2, wide // 2, 0x8227, 0x822B, wide * ((h + 1) // 2 * 2)))):
+            self.ActiveTexture(0x84C0); self.BindTexture(0x0DE1, t); self.PixelStorei(0x0CF2, row)
+            if old: self.TexSubImage2D(0x0DE1, 0, 0, 0, W_, H_, kind, 0x1401, at + off)
+            else: self.TexImage2D(0x0DE1, 0, inside, W_, H_, 0, kind, 0x1401, at + off); [self.TexParameteri(0x0DE1, *x) for x in ((0x2801, 0x2601), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F))]
+        self.PixelStorei(0x0CF2, 0); return two
     def forget(self, t): self.DeleteTextures(1, ctypes.byref(ctypes.c_uint(t)))
     def draw(self, items, view, line, tex, deep=False, hot=None):
         """deep: what is behind something else is hidden by it, whatever the order; otherwise the later one covers the earlier."""
@@ -1636,7 +1645,8 @@ class GL:
         self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; put = at["it"]; its = self.its; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *(hot or LOOK.get("hot", (.36, .72, 1)))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.Uniform3f(at["dusk"], *dusk()[0]); self.ActiveTexture(0x84C0)
         if deep: self.DepthMask(1); self.ClearDepth(1.); self.Clear(0x100); self.Enable(0x0B71); self.DepthFunc(0x0203)
         for q in items:
-            t = tex.get(q["k"]); self.BindTexture(0x0DE1, tex[""] if t is None else t); struct.pack_into("20f", its, 0, q["x"], q["z"], q["turn"], q["scale"], *q["s"], q["light"], q["seen"], q["y"], q["alpha"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.), q["rad"], 0, 0, 0); self.Uniform4fv(put, 5, its)
+            if q["kind"] == 6: self.ActiveTexture(0x84C1); self.BindTexture(0x0DE1, tex["tint" + q["k"][4:]]); self.ActiveTexture(0x84C0)
+            t = tex.get(q["k"]); self.BindTexture(0x0DE1, tex[""] if t is None else t); struct.pack_into("20f", its, 0, q["x"], q["z"], q["turn"], q["scale"], *q["s"], q["light"], q["seen"], q["y"], q["alpha"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.), q["rad"], q.get("odd", 0.), 0, 0); self.Uniform4fv(put, 5, its)
             for m in ((1, 0) if q["mirror"] else (0,)): self.Uniform1f(at["mirror"], m); self.DrawArrays(5, 0, 4)
         self.BindVertexArray(0); self.UseProgram(0); self.BindTexture(0x0DE1, 0); self.Disable(0x0BE2); self.Disable(0x0B71)
 
@@ -1878,7 +1888,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0;
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0; self.behind = self.front = None; self.filmed = (None, 0)
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1897,7 +1907,7 @@ class Covers(Gtk.Box):
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
-        self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
+        self.behind = app.behind; self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
     def tooled(self):
         """Its buttons for the chosen game, as many as fit."""
         g = self.here() if self.mode == "spotlight" and not self.spin else None; t = self.tools
@@ -2070,6 +2080,7 @@ class Covers(Gtk.Box):
         if d: self.slide(d)
         return True
     def go(self):
+        self.front = None
         if not self.tick and self.area: self.last = 0; self.tick = self.area.add_tick_callback(self.move)
     def again(self): self.area and (self.area.queue_render() if self.gl else self.area.queue_draw())
     def move(self, _w, clock):
@@ -2203,6 +2214,8 @@ class Covers(Gtk.Box):
             for *_, since, high in self.scenes[n + 1:]: over = max(over, self.eased((now - since) / .16)); top += max(0, high - top) * over      # as fast as the new words come, which may be longer and reach higher
             come = self.eased((now - t) / .35); deep, thin = deepened(self.plain[k], *dusk()) if k in self.plain else (1, False); edge += (thin - edge) * come
             if k in self.tex: a = self.shape[k][0]; s = max(1, w / h / a); out.append(self.item(None, k, 0, y=(1 - s) * .65, scale=s, light=deep, alpha=come, kind=5 if k in self.plain else 4, glow=top, s=(a, 1, 1, 1), order=-99 + n)); out[-1]["edge"] = over
+            f = self.behind and self.behind.of(g)                            # its trailer, over its picture
+            if f: a = f[0] / f[1]; s = max(1, w / h / a); q = self.item(None, "film%d" % self.filmed[1], 0, y=(1 - s) * .5, scale=s, alpha=come * self.behind.seen(), kind=6, glow=top, s=(a, 1, 1, 1), order=-98.8 + n); q["edge"], q["odd"] = over, f[2]; out.append(q)
             at = k in self.tex and self.bare(g) and self.name(g) in self.tex and self.large_at(w, h, g)
             if at: x, y, W_, H_ = at; q = self.item(None, self.name(g), X(x), y=1 - (y + H_) / h, scale=H_ / h, alpha=come, order=-98.5 + n, s=(W_ / H_, 1, 1, 1), rad=.018); out += [self.shadow(q, -98.6 + n, .75), q]
         for n, (k, x, y, W_, H_, t) in enumerate(self.words): k in self.tex and out.append(self.item(None, k, X(x + W_ / 2), y=1 - (y + H_) / h, alpha=(self.eased((now - t) / .16) if n == len(self.words) - 1 else 1 - self.eased((now - self.words[-1][5]) / .16)), kind=2, s=(W_ / h, H_ / h, 1, 1), order=-9 + n))
@@ -2226,7 +2239,7 @@ class Covers(Gtk.Box):
         if not self.games: S.clear()
         elif all(x in self.tex for x, _ in self.scene(g)) and not self.quick and not self.spin and (not S or S[-1][0] != k) and len(S) < 3: S.append([k, g, now, S[-1][3] if S else -.2])
         while len(S) > 1 and now - S[1][2] > .35: S.pop(0)
-        return bool(S and now - S[-1][2] < .4 or self.words and now - self.words[-1][5] < .2 or self.strip or any(p[:2] == "w:" for p in self.pics))
+        return bool(S and now - S[-1][2] < .4 or self.words and now - self.words[-1][5] < .2 or self.strip or self.gl and self.behind and self.behind.fading() or any(p[:2] == "w:" for p in self.pics))
     def say(self, w, h):
         """The name, and below it the system's logo and what is known, as one picture: words of their own would have GTK mix all of the window again."""
         g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and g["group"], w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), t.all["more"].get_child().get_pango_context().get_font_description().get_family() if t else None)
@@ -2543,7 +2556,7 @@ class Covers(Gtk.Box):
         """Another view is showing: give the memory back."""
         with self.lock: self.want = []; self.first = set(); self.kept.clear()
         if self.gl and self.tex and self.area.get_realized(): self.area.make_current(); self.strip and self.strip[1].close(); [self.gl.forget(t) for t in self.tex.values()]
-        self.strip = self.told = None; self.scenes = []; self.words = []; self.lacks = {}; self.plain = {}; self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.hover = Hover(); self.mouse = None; self.quick = False; self.pos = self.aim = float(self.target())
+        self.strip = self.told = None; self.front = None; self.filmed = (None, 0); self.scenes = []; self.words = []; self.lacks = {}; self.plain = {}; self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.hover = Hover(); self.mouse = None; self.quick = False; self.pos = self.aim = float(self.target())
     # --- drawing
     def render(self, a, _c):
         if not self.gl: return False
@@ -2561,13 +2574,27 @@ class Covers(Gtk.Box):
             self.tex[k] = self.gl.upload(self.pics.pop(k))
             if k[:6] != "words:": self.born[k] = self.last or time.monotonic(); GLib.idle_add(lambda: self.go() and False)      # to fade it in
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(LOOK.get("tile", 0x2a2d33) << 8 | 255); self.tex[""] = self.gl.upload(b)
-        items, view, line, _ = self.frame(); self.gl.draw(items, view, line, self.tex, self.mode == "shelf", dusk()[2] if self.mode == "spotlight" else None); self.frames.append(time.perf_counter() - start); del self.frames[:-600]; return True
+        self.mode == "spotlight" and self.reel(); items, view, line, _ = self.frame(); self.gl.draw(items, view, line, self.tex, self.mode == "shelf", dusk()[2] if self.mode == "spotlight" else None); self.frames.append(time.perf_counter() - start); del self.frames[:-600]; return True
+    def reel(self):
+        """A trailer's newest picture goes to the card. In turns into two places, so that it never waits for the one being drawn."""
+        f = self.behind and self.behind.frame; was, n = self.filmed
+        if f is was: return
+        same = f and was and f[:2] == was[:2]
+        if not same: [self.gl.forget(self.tex.pop(k)) for k in ("film0", "tint0", "film1", "tint1") if k in self.tex]
+        if f: n = 1 - n; k, t = "film%d" % n, "tint%d" % n; self.tex[k], self.tex[t] = self.gl.film([self.tex[k], self.tex[t]] if k in self.tex else None, f)
+        self.filmed = f, n
     def paint(self, _w, c):
         self.mode == "spotlight" and self.say(max(1, _w.get_allocated_width()), max(1, _w.get_allocated_height()))
         for k, p in list(self.pics.items()): self.tex[k] = p; k[:6] == "words:" or self.born.setdefault(k, 1e-9); k[:2] == "w:" and GLib.idle_add(lambda: self.go() and False)
-        self.pics.clear(); items, view, _, size = self.frame(); c.set_source_rgb(*GL.BACK); c.paint()
+        self.pics.clear(); items, view, _, size = self.frame(); c.set_source_rgb(*GL.BACK); c.paint(); film = next((q for q in items if q["kind"] == 6), None)
+        if film and not self.tick:                                            # only the trailer moves: what lies over it is drawn once
+            if not self.front or self.front[0] != size: f = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, *map(int, size[:2])); self.front = size, f; self.put(cairo.Context(f), [q for q in items if q["kind"] < 4], view, size)
+            self.put(c, [q for q in items if q["kind"] > 3], view, size); c.set_source_surface(self.front[1]); c.paint(); return True
+        self.put(c, items, view, size); return True
+    def put(self, c, items, view, size):
         for q in items:
             if q["kind"] == 3: continue
+            if q["kind"] == 6: self.behind.paint(c, *size[:2], self.shade(c, q, size)); continue
             if q["kind"] > 3: self.backed(c, q, size); continue
             P = self.quad(q, view, size); p = self.tex.get(q["k"]) if q["k"] else None; cu, cv = q["s"][2:]
             if max(a[0] for a in P) < 0 or min(a[0] for a in P) > size[0] or abs(P[1][0] - P[0][0]) < 1: continue
@@ -2582,16 +2609,22 @@ class Covers(Gtk.Box):
                     pw, ph = p.get_width() * cu, p.get_height() * cv; c.transform(cairo.Matrix((x1 - x0) / pw, (y1 - y0) / pw, (x3 - x0) / ph, (y3 - y0) / ph, x0, y0)); c.rectangle(0, 0, pw, ph); c.clip(); Gdk.cairo_set_source_pixbuf(c, p, -p.get_width() * (1 - cu) / 2, -p.get_height() * (1 - cv) / 2); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.paint_with_alpha(min(1, shade))
                 c.restore()
             if q["glow"] > .05: c.move_to(*P[0]); [c.line_to(*a) for a in P[1:]]; c.close_path(); c.set_source_rgba(*(dusk()[2] if self.mode == "spotlight" else LOOK.get("hot", (.36, .72, 1))), q["glow"]); c.set_line_width(3); c.stroke_preserve(); c.set_source_rgba(*dusk()[0], q["glow"] * q.get("edge", 0)); c.set_line_width(1); c.stroke()
-        return True
-
+    def shade(self, c, q, size):
+        """What darkens a trailer there, alone."""
+        w, h = size[:2]; dark = dusk()[0]; key = w, h, dark, q["glow"]
+        if getattr(self, "shaded", (0,))[0] != key: s = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, w, h); self.darken(cairo.Context(s), w, h, dark, q["glow"]); self.shaded = key, s
+        return self.shaded[1]
+    def darken(self, d, w, h, dark, top, flat=False):
+        y = (1 - top) / 2 * h
+        for (x0, y0, x1, y1), stops in (((0, h * .475, 0, h), ((0, 0), (.25, .11), (.5, .35), (.75, .59), (1, .7))),) if flat else (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
+            l = cairo.LinearGradient(x0, y0, x1, y1); [l.add_color_stop_rgba(at, *dark, a) for at, a in stops]; d.set_source(l); d.paint()
     def backed(self, c, q, size):
         """Spotlight's picture without OpenGL: put together once for each game and size."""
         w, h = size[:2]; dark = dusk()[0]; key = q["k"], w, h, dark, q["glow"], q["light"]; self.sheets = {k: v for k, v in getattr(self, "sheets", {}).items() if k[0] in self.tex}
         if key not in self.sheets:
-            p = self.tex[q["k"]]; s = self.sheets[key] = c.get_target().create_similar(cairo.CONTENT_COLOR, w, h); d = cairo.Context(s); z = q["scale"] * h / p.get_height(); d.translate(w / 2 - p.get_width() * z / 2, (1 - q["y"] - q["scale"]) * h); d.scale(z, z); Gdk.cairo_set_source_pixbuf(d, p, 0, 0); d.get_source().set_filter(cairo.FILTER_BILINEAR); d.get_source().set_extend(cairo.EXTEND_PAD); d.paint(); d.identity_matrix(); y = (1 - q["glow"]) / 2 * h; flat = q["kind"] == 5
+            p = self.tex[q["k"]]; s = self.sheets[key] = c.get_target().create_similar(cairo.CONTENT_COLOR, w, h); d = cairo.Context(s); z = q["scale"] * h / p.get_height(); d.translate(w / 2 - p.get_width() * z / 2, (1 - q["y"] - q["scale"]) * h); d.scale(z, z); Gdk.cairo_set_source_pixbuf(d, p, 0, 0); d.get_source().set_filter(cairo.FILTER_BILINEAR); d.get_source().set_extend(cairo.EXTEND_PAD); d.paint(); d.identity_matrix(); flat = q["kind"] == 5
             if flat: d.set_source_rgba(0, 0, 0, 1 - q["light"]); d.paint()
-            for (x0, y0, x1, y1), stops in (((0, h * .475, 0, h), ((0, 0), (.25, .11), (.5, .35), (.75, .59), (1, .7))),) if flat else (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
-                l = cairo.LinearGradient(x0, y0, x1, y1); [l.add_color_stop_rgba(at, *dark, a) for at, a in stops]; d.set_source(l); d.paint()
+            self.darken(d, w, h, dark, q["glow"], flat)
         c.set_source_surface(self.sheets[key]); c.paint_with_alpha(q["alpha"])
 
 class Thumb(Gtk.DrawingArea):
@@ -2674,14 +2707,22 @@ class Page(Gtk.Box):
         if not self.g or not self.wide: self.sheet = None; return
         key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g), self.app.text)
         if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
-        c.set_source_surface(self.sheet[1]); c.paint()
+        c.set_source_surface(self.sheet[1]); c.paint(); b = self.app.behind
+        if not b.of(self.g): self.veil = None; return
+        if not self.veil or self.veil[0] != key: v = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, key[3], key[4]); self.cloak(cairo.Context(v), key[3], key[4], key[5], film=True); self.veil = key, v      # all that lies over the trailer, drawn once
+        b.paint(c, key[3], key[4], self.veil[1])
+    veil = None
     def compose(self, c, W_, H_, scale=1):
         p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); flat = isinstance(p, tuple)
         if flat: c.set_source_rgb(*under_words(p, LOOK.get("ink", (.95, .95, .96)), (LOOK.get("logo", (.87, .88, .9)),))); c.paint()
         else: k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
+        self.cloak(c, W_, H_, scale, flat)
+    def cloak(self, c, W_, H_, scale=1, flat=False, film=False):
+        """What lies over the picture: its shade, the cover and the words."""
         back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
         for at, a in ((0, 0), (.6, 0), (.8, .4), (1, 1)) if flat else ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
         c.set_source(dim); c.paint(); q = self.cover
+        if film: l = cairo.LinearGradient(0, 0, self.spots(W_, H_)[0] * 1.1, 0); [l.add_color_stop_rgba(at, *back, a) for at, a in ((0, .5), (.6, .4), (1, 0))]; c.set_source(l); c.paint()      # a trailer can turn white or black at any moment: more behind the words
         if not q: return
         self.story(c, W_, H_); x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
@@ -3037,7 +3078,7 @@ class Extras:
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); self.panel.connect("hide", lambda *_: hasattr(self, "sifter") and self.opened(self.sifter, False)); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
-    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470))), self.hint()); return False      # the menu has to fit in the window
+    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470 - (self.films is not False) * round(50 * self.text / 100)))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
     # --- what is in the hand: a controller, or keyboard and mouse
     def use(self, hand):
@@ -3093,9 +3134,11 @@ class Extras:
         self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips = {}, {}, {}, {}, {}, []      # the buttons of the settings that are on the screen now
         def dots(w, c):                                                      # some consoles' colors, so that it is seen what this does
             for n, k in enumerate(("Steam", "GameCube", "PlayStation 2", "Xbox", "Wii")): q = console_look(k)[1].split(); c.arc(9 + n * 15, w.get_allocated_height() / 2, 8, 0, 6.2832); c.set_source_rgb(*rgb(q[2])); c.fill_preserve(); c.set_source_rgba(.6, .6, .6, .9); c.set_line_width(1); c.stroke()
-        b = self.painter = Gtk.Button(tooltip_text="The tabs of consoles and Steam have their own colors, and the other tabs your theme", margin_top=6, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: self.consoles()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label="Console colors", xalign=0); l.get_style_context().add_class("loud"); v.add(l); self.other = Gtk.Label(xalign=0); self.other.get_style_context().add_class("note"); v.add(self.other); row.pack_start(v, True, True, 0)
-        a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); row.pack_start(a, False, False, 0); row.pack_start(self.rocker(lambda: self.by_console), False, False, 0); menu.attach(b, 0, 3, 3, 1)
-        row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 5, 3, 1)
+        def line(y, name, tip, do, on, *art):
+            b = Gtk.Button(tooltip_text=tip, margin_top=6 if y == 3 else 0, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: do()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); note = Gtk.Label(xalign=0); note.get_style_context().add_class("note"); v.add(note); row.pack_start(v, True, True, 0); [row.pack_start(w, False, False, 0) for w in (*art, self.rocker(on))]; menu.attach(b, 0, y, 3, 1); return b, note
+        a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); self.painter, self.other = line(3, "Console colors", "The tabs of consoles and Steam have their own colors, and the other tabs your theme", self.consoles, lambda: self.by_console, a)
+        self.runner, self.running = line(4, "Trailers", "When you rest on a game for a moment, its trailer takes the place of the large picture, without sound", self.switch_trailers, lambda: self.trails and not self.trailless()); self.runner.show_all(); self.runner.set_no_show_all(True); self.menu.connect("map", lambda *_: self.trail_lit())
+        row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 6, 3, 1)
         for name, pic, text, tip, do in (("filler", "fullscreen", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "settings", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
             b = worded(Gtk.Button(hexpand=True), pic, text); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
     def chapter(self, k):
@@ -3117,7 +3160,8 @@ class Extras:
         def flip(name, on, do):
             b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); self.flips.append(b); return [b]
         def away(text, do): return [button(text, "", lambda: self.beyond(do))]
-        if k == "looks": return [("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
+        if k == "looks": return [*([("Trailers in the background", self.trailless() or "In List and Spotlight, without sound", flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers))] if self.films is not False else []),
+            ("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
             ("Full screen", "Without a title bar", flip("Full screen", lambda: self.full, self.full_screen)),
@@ -3147,7 +3191,7 @@ class Extras:
             for b in l: b.room = 0; b in self.hues.values() and isinstance(b.get_child(), Gtk.DrawingArea) and b.get_style_context().add_class("hue")                                             # as wide as it needs to be
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
         p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
-        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(554 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
+        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(604 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
     def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips)]
     def lit(self):
         """Mark what is chosen."""
@@ -3155,8 +3199,8 @@ class Extras:
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
         self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
-        q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on")
-    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
+        q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on"); self.trail_lit()
+    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [[b] for b in (self.runner,) if b.get_visible() and b.get_sensitive()] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
     def set_clock(self, k): self.hours = k; self.lit(); self.tell(); self.save()
     # --- how large the text is
     def text_size(self, k): self.text = k; self.spell(); self.lit(); self.save()
@@ -4800,6 +4844,110 @@ class Film:
     def stop(self):
         self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
         GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
+class Reel(threading.Thread):
+    """One trailer without sound, going round, from its opening to its closing. In a thread of its own, as either can take half a second; there is never more than one, the next waits for the last to be gone.
+    got(this, (width, height, colors, picture)) is called there for each picture: NV12 for OpenGL, otherwise a cairo surface. lost(this): it can't be played."""
+    one = threading.Lock()
+    def __init__(self, G, uri, gl, high, got, lost): super().__init__(daemon=True); self.G, self.uri, self.gl, self.high, self.got, self.lost = G, uri, gl, high, got, lost; self.gone = False; self.bus = None; self.last = 0.; self.many = 0; self.start()
+    def quit(self): self.gone = True; b = self.bus; b and b.post(self.G.Message.new_application(None, self.G.Structure.new_empty("quit")))
+    def run(self):
+        with self.one:
+            if self.gone: return
+            ok = False
+            try: ok = self.play()
+            except Exception as e: print("trailer behind:", repr(e)[:200], file=sys.stderr)
+            self.bus = None; ok or self.gone or self.lost(self)
+    def play(self):
+        G, make = self.G, self.G.ElementFactory.make; p = G.Pipeline.new(None); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
+        if not (d and v and s): return False
+        for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 720 lines, or 480 in a small window
+                (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}")), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
+        [p.add(x) for x in (d, v, s)]; v.link(s); ears = (d, d.connect("pad-added", lambda _d, q: v.get_static_pad("sink").is_linked() or q.link(v.get_static_pad("sink")))), (s, s.connect("new-sample", self.sample)); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
+        def go(part, most): at = min(part * long, most); return bool(long) and p.seek(1., G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.KEY_UNIT | G.SeekFlags.SNAP_NEAREST, G.SeekType.SET, int(at * 1e9), G.SeekType.SET, int((long - min(5, .06 * long)) * 1e9))      # to the end, but without the names there
+        try:
+            if p.set_state(G.State.PAUSED) == G.StateChangeReturn.FAILURE: return False
+            while not self.gone:
+                m = bus.timed_pop_filtered(G.SECOND, T.ERROR | T.EOS | T.ASYNC_DONE | T.BUFFERING | T.APPLICATION)
+                if not m:
+                    if not self.many and time.monotonic() - since > 25: return False
+                elif m.type == T.ERROR: print("trailer behind:", m.parse_error()[0].message, file=sys.stderr); return False
+                elif m.type == T.ASYNC_DONE:
+                    if not sought:                                             # its length is known now: into the middle of it
+                        sought = True; ok, d = p.query_duration(G.Format.TIME); long = d / 1e9 if ok and d > 0 else 0
+                        if go(.35, 1e9): continue
+                    ready = True; low or p.set_state(G.State.PLAYING)
+                elif m.type == T.BUFFERING:
+                    was, low = low, m.parse_buffering() < 100
+                    if ready and low != was: p.set_state(G.State.PAUSED if low else G.State.PLAYING)
+                elif m.type == T.EOS:
+                    if self.many == had or not go(.12, 10): return False     # nothing came since the last time; else again, from behind the names at its beginning
+                    had = self.many
+            return True
+        finally: [x.disconnect(n) for x, n in ears]; p.set_state(G.State.NULL)
+    def sample(self, s):
+        q = s.emit("pull-sample"); now = time.monotonic()
+        if q and not self.gone and (self.gl or now - self.last > 1 / 36):      # without OpenGL 30 a second are enough
+            c = q.get_caps().get_structure(0); w, h = c.get_value("width"), c.get_value("height"); b = q.get_buffer(); data = b.extract_dup(0, b.get_size()); how = c.get_value("colorimetry") or ""; self.last = now
+            if len(data) == ((w + 3) // 4 * 4 * ((h + 1) // 2 * 3) if self.gl else w * h * 4): self.many += 1; self.got(self, (w, h, float(how == "bt601" or how.split(":")[1:2] == ["4"]) + 2. * how.startswith("1:"), data if self.gl else cairo.ImageSurface.create_for_data(bytearray(data), cairo.FORMAT_RGB24, w, h)))
+        return self.G.FlowReturn.OK
+class Behind:
+    """The chosen game's trailer behind the words in List and Spotlight, in place of its wide picture: only if that is switched on, once the choice has rested for a moment, and while nothing else goes on."""
+    REST, COME, GO = 1.2, .5, .18
+    def __init__(self, app): self.app = app; self.key = self.reel = self.frame = self.id = self.new = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
+    def wire(self):
+        a = self.app; w = a.win; look = lambda *_: self.look(); w.connect("notify::is-active", look); [x.connect(k, look) for x in (a.panel, a.guide, a.saver) for k in ("show", "hide")]; [a.menu.connect(k, look) for k in ("map", "unmap")]; w.connect("visibility-notify-event", lambda *_: self.look() and False); n = Gtk.Settings.get_default(); n = n, n.connect("notify::gtk-enable-animations", look)
+        def end(*_): r = self.reel; self.stop(); n[0].disconnect(n[1]); self.timer and GLib.source_remove(self.timer); self.timer = 0; r and r.join(.5)
+        w.connect("destroy", end)
+    def game(self):
+        """The chosen one, if there is a trailer to show here."""
+        a = self.app
+        if not a.trails or a.view not in ("list", "spotlight") or not a.win or not a.win.is_active() or not gliding(): return None
+        g = a.here(); return g if a.has_trailer(g) and time.monotonic() - self.bad.get(g["id"], -999) > 300 else None
+    def free(self): a = self.app; return not (a.panel.get_visible() or a.menu.get_visible() or a.guide.get_visible() or a.starting or a.film or a.saver.on or a.saver.locked or a.saver.hidden or a.shelf.spin)
+    def look(self):
+        """Something changed that may matter: start, stop or go on waiting. While there is a trailer it also looks by itself now and then."""
+        if not self.app.trails and not self.key or not hasattr(self.app, "saver"): return
+        a = self.app; g = self.game(); key = (g["id"], a.view) if g and self.free() else None; now = time.monotonic(); self.timer and GLib.source_remove(self.timer); self.timer = 0
+        if key != self.key: self.stop(); self.key = key; self.at = now
+        wait = self.at + self.REST - now if key and not self.reel else .5
+        if wait <= .005:
+            if a.down or a.pad.timer or a.pad.pulled: wait = .15              # a direction is held, at the end of the list
+            else: w = a.shelf.area if a.view == "spotlight" else a.page.area; self.frame = self.new = None; self.reel = Reel(a.films, TRAILERS + a.facts[g["id"]]["trailer"], a.view == "spotlight" and bool(a.shelf.gl), w.get_allocated_height() * w.get_scale_factor(), self.got, lambda r: GLib.idle_add(self.lost, r, g["id"])); wait = .5
+        if g: self.timer = GLib.timeout_add(max(1, int(wait * 1000)), lambda: setattr(self, "timer", 0) or self.look() or False)
+    def stop(self):
+        """The picture comes back at once, and nothing more is loaded."""
+        r, self.reel = self.reel, None
+        if not r: return
+        r.quit(); self.high = self.seen(); self.left = time.monotonic(); self.begun = 0.; self.new = None; self.frame and self.show(); GLib.timeout_add(int(self.GO * 1000) + 60, self.done)
+        GLib.timeout_add(1500, lambda: self.reel or self.frame or ctypes.CDLL(None).malloc_trim(0) and False)      # as after a trailer in a panel
+    def done(self):
+        if not self.reel: self.frame = self.id = self.sheet = None; self.show()
+        return False
+    def lost(self, r, i):
+        if r is self.reel: self.bad[i] = time.monotonic(); self.look()
+        return False
+    # --- its pictures. They come from the player's thread; the newest counts
+    def got(self, r, f): self.new = r, f; GLib.idle_add(self.fresh, priority=GLib.PRIORITY_DEFAULT)
+    def fresh(self):
+        new, self.new = self.new, None
+        if new and new[0] is self.reel:
+            self.frame = new[1]
+            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view == "spotlight" and self.app.shelf.go()
+            self.show()
+        return False
+    def show(self): a = self.app; a.shelf.again() if a.view == "spotlight" else a.page.area.queue_draw(); a.view == "spotlight" and self.fading() and a.shelf.gl and a.shelf.go()
+    def of(self, g): return self.frame if self.frame and g and g["id"] == self.id else None
+    def seen(self):
+        """How much of it is seen, from 0 to 1."""
+        now = time.monotonic(); x = min(1., (now - self.begun) / self.COME) if self.begun else max(0., self.high * (1 - (now - self.left) / self.GO)); return x * x * (3 - 2 * x) if self.begun else x
+    def fading(self): now = time.monotonic(); return bool(self.frame) and (now - self.begun < self.COME + .05 if self.begun else now - self.left < self.GO + .05)
+    def paint(self, c, w, h, veil):
+        """Without OpenGL: its picture, large enough for all of the room, and what lies over it. The graphics card does the enlarging where it can."""
+        a = self.seen(); W_, H_, _, pic = self.frame; k = max(w / W_, h / H_); s = self.sheet
+        if a <= 0: return
+        if not s or s[1:] != (W_, H_): s = self.sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, W_, H_), W_, H_
+        d = cairo.Context(s[0]); d.set_operator(cairo.OPERATOR_SOURCE); d.set_source_surface(pic); d.paint(); a < 1 and c.push_group(); c.save(); c.rectangle(0, 0, w, h); c.clip(); c.translate((w - W_ * k) / 2, (h - H_ * k) / 2); c.scale(k, k); c.set_source_surface(s[0]); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore(); c.set_source_surface(veil); c.paint()
+        if a < 1: c.pop_group_to_source(); c.paint_with_alpha(a)
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
@@ -4826,7 +4974,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -4890,6 +5038,16 @@ class Details:
         g = g or self.here()
         if not self.has_trailer(g): return
         self.settle(); self.film = Film(self, self.films, g, TRAILERS + self.facts[g["id"]]["trailer"])
+    def switch_trailers(self):
+        self.trails = not self.trails; self.save(); self.lit(); self.behind.look()
+        self.say("Rest on a game in List or Spotlight for a moment, and its trailer plays" if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
+    def trailless(self):
+        """What is missing for them, or nothing."""
+        return "" if self.online else "Needs \u201cLook up details online\u201d: Settings, Games"
+    def trail_lit(self):
+        """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
+        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or ("On. They play in List and Spotlight, without sound" if on else "Off. Play behind the picture in List and Spotlight")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
+        [x.set_sensitive(not why) for x in self.flips if x.named == "Trailers in the background"]
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
@@ -5216,7 +5374,7 @@ class Night:
         return False
     def glass(self): self.root.glass = True; self.apart(False)
     def unglass(self): self.root.glass and self.view not in MOVING and not self.saver.on and self.apart(True)
-    def around(self, v, low): over = super().around(v, low); self.saver = Saver(self, v); over.add_overlay(self.saver); return over
+    def around(self, v, low): over = super().around(v, low); self.saver = Saver(self, v); over.add_overlay(self.saver); self.behind.wire(); return over
     def act(self, a, *k, **m):
         if a != "saver": return super().act(a, *k, **m)
         self.saver.start(True) or self.say("The screensaver can't start right now", 2); return True
@@ -5642,7 +5800,7 @@ class Sounds:
         """What there is to compare: what is chosen, the open layers, the tab and view, favorites, looks, and whether a game starts."""
         p = self.panel; f = self.win.get_focus(); w = p.on if p.get_visible() else f if self.menu.get_visible() else self.bar; at = (w, w.get_value() if isinstance(w, Gtk.Scale) else 0) if w else self.shelf.target() if self.view in MOVING else self.mark
         return dict(at=at, layers=(p.get_visible() and p.card.get_child(), self.menu.get_visible(), self.guide.get_visible(), f is self.search, bool(self.search.get_text()), bool(self.sift)), place=(self.view, self.group), stars=len(self.fav), start=self.starting, film=self.film, saver=self.saver.on,
-            looks=(self.theme, self.accent, Cover.BOX, self.sort, self.text, self.hours, self.by_console, self.tilted, self.rest, self.scene, self.online))
+            looks=(self.theme, self.accent, Cover.BOX, self.sort, self.text, self.hours, self.by_console, self.tilted, self.rest, self.scene, self.online, self.trails))
     def answer(self, was, way="", held=False, mouse=False):
         now = self.moment(); new = lambda k: now[k] != was[k]
         if held and not self.tried and now == was: return                      # the views don't take every step that a held key sends
@@ -5873,7 +6031,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, **self.noises, "muted": self.hushed}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, **self.noises, "muted": self.hushed}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -6133,7 +6291,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
-        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t)
+        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -6146,9 +6304,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def dress(self, top, menu, css):
         """What themes and the clock add to the window: the buttons below the views, and the date and time at the top right."""
         self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop)
-        self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); Roller(box); menu.attach(box, 0, 4, 3, 1); self.theme_buttons()
+        self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); Roller(box); menu.attach(box, 0, 5, 3, 1); self.theme_buttons()
         self.extras(menu)
-        menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint())
+        menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint(), self.behind.look())
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
         self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"
@@ -6621,7 +6779,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         if self.missing(g): return
-        self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
+        self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
             how = gone(g)
             if how: GLib.idle_add(self.vanished, g, how); return
