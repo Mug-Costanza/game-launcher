@@ -4154,12 +4154,16 @@ class Saver(Gtk.EventBox):
     def games_now(self):
         """The window as it is under all this, as a texture to fade from or to. The area could also be see-through, but then GTK mixes the whole window anew for each frame, and that takes far longer than the frame itself."""
         k = self.get_scale_factor(); w, h = self.area.get_allocated_width(), self.area.get_allocated_height(); s = cairo.ImageSurface(cairo.FORMAT_RGB24, w * k, h * k); c = cairo.Context(s); c.scale(k, k); Gtk.render_background(self.app.win.get_style_context(), c, 0, 0, w, h); self.below.draw(c); s.flush(); self.area.make_current(); G = self.gl
-        t = ctypes.c_uint(); G.GenTextures(1, ctypes.byref(t)); G.ActiveTexture(0x84C0); G.BindTexture(0x0DE1, t.value); G.PixelStorei(0x0CF5, 4); G.PixelStorei(0x0CF2, 0); G.TexImage2D(0x0DE1, 0, 0x8051, w * k, h * k, 0, 0x80E1, 0x1401, bytes(s.get_data())); [G.TexParameteri(0x0DE1, *x) for x in ((0x2801, 0x2601), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F))]; G.GetError(); return t.value
+        t = ctypes.c_uint(); G.GenTextures(1, ctypes.byref(t)); G.ActiveTexture(0x84C0); G.BindTexture(0x0DE1, t.value); G.PixelStorei(0x0CF5, 4); G.PixelStorei(0x0CF2, 0); G.TexImage2D(0x0DE1, 0, 0x8051, w * k, h * k, 0, 0x80E1, 0x1401, bytes(s.get_data())); [G.TexParameteri(0x0DE1, *x) for x in ((0x2801, 0x2601), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F))]; G.GetError(); self.woke = time.monotonic(); return t.value
     def wake(self):
         """Back to the games. Whatever else this input would do is left out, also while it is held."""
         if not self.on: return
         self.on = False; self.leaving = True; self.eat = True; self.stir(); self.hid and self.app.mouse.show(); self.set_above_child(False); self.app.win.queue_draw()
-        def calm(): self.eat = False; p = self.app.pad; p.timer and GLib.source_remove(p.timer); p.pulled and GLib.source_remove(p.pulled); p.timer = p.pulled = 0; return False      # a direction that is still held doesn't go on
+        self.woke = began = time.monotonic()
+        def calm():
+            now = time.monotonic()
+            if now - self.woke < .25 or self.leaving and self.past is None and now - began < 2: GLib.timeout_add(40, calm); return False      # the picture to fade to takes a moment: whatever came meanwhile is still waiting
+            self.eat = False; p = self.app.pad; p.timer and GLib.source_remove(p.timer); p.pulled and GLib.source_remove(p.pulled); p.timer = p.pulled = 0; return False      # a direction that is still held doesn't go on
         GLib.timeout_add(250, calm)                                            # and the same button can come twice, from a Deck and from Steam
     def drop(self):
         """At once, and give everything back."""
@@ -4194,7 +4198,7 @@ class Saver(Gtk.EventBox):
             self.app.pad.typed(k)                                              # Steam's key for a Deck's button: then the button itself counts, here and now
             if self.on: self.wake(); k in ("Return", "KP_Enter") and self.choose()
             self.app.down.add(code); self.code = code; return True
-        if held and code == self.code: return True
+        if self.eat or held and code == self.code: self.app.down.add(code); self.code = code; return True      # the same button once more, or still
         self.code = 0; return False
     def choose(self):
         """A or Enter while a game is in front: that one is chosen then."""
