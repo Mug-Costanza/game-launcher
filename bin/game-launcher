@@ -1266,7 +1266,7 @@ CSS = b"""
 window, scrolledwindow, viewport { background: #17181b; } .grid, flowbox, list { background: none; } .spot { background: #343a44; border-radius: 12px; } .spot.row { border-radius: 8px; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
 button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; transition: background-color 200ms ease-out, box-shadow 200ms ease-out; } button:hover, button.aim.under { transition: background-color 130ms ease-out, box-shadow 130ms ease-out; } button.aim { transition: none; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
 list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
-flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: background-color 200ms ease-out; } flowboxchild:hover { background: none; } .low { background: #202226; border-radius: 12px; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
+flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: background-color 200ms ease-out; } flowboxchild:hover { background: none; } .raised { background: #202226; border-radius: 12px; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
 list, list row { background: none; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: background-color 200ms ease-out; } list row:hover { background: none; } list row.under { background: #202226; transition: background-color 130ms ease-out; } list row:focus { background: none; } list row:selected { background: #343a44; }
@@ -1380,7 +1380,7 @@ def under_mouse(p, fill=None, steam=False):
     row = "rgba(255,255,255,.12)" if see else next(x for x in (blend(solid(p)[0], h, k / 40) for k in range(41)) if contrast(x, solid(p)[0]) >= min(1.25, (1 + contrast(solid(p)[2], solid(p)[0])) / 2))      # a row is large: less is enough, and it stays behind the chosen one
     if see: h = "rgba(255,255,255,.30)"; on = on if fill else "rgba(255,255,255,.28)"
     q = lambda *l, c, more="": ", ".join(w + x for x in l) + f" {{ background: {c}; {more}}} "
-    return (q("list row.under", ".low", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
+    return (q("list row.under", ".raised", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
         + f"{w}button:hover label {{ color: {ink}; }} {w}.star.on:hover label, {w}button:hover .key {{ color: {solid(p)[8]}; }} " + ("" if not steam else f"{w}.mast button.on:hover label {{ color: #1a9fff; }} {w}.go:hover {{ background: linear-gradient(to right, #6fe653, #35d46b); }} ")
         + f"button.open, .mast button.open, {w}button.open:hover, {w}.mast button.open:hover {{ background: {h}; box-shadow: inset 0 0 0 2px {solid(p)[4]}; }} button.open label {{ color: {ink}; }} button.open .key {{ color: {solid(p)[8]}; }} "
         + "window.editor button:hover { background: #4a4e56; } window.editor button.on:hover { background: #28517a; } window.editor button:hover label { color: #ffffff; }")
@@ -1647,6 +1647,8 @@ class Cover(Gtk.DrawingArea):
         if chosen: c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD); d = RING / k; frame = lambda d, r: (c.new_sub_path(), [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((x + w + d - r, y - d + r, -1), (x + w + d - r, y + h + d - r, 0), (x - d + r, y + h + d - r, 1), (x - d + r, y - d + r, 2))], c.close_path()); frame(d, 8 + d); frame(-.5, 7.5); c.set_source_rgba(*hot, chosen); c.fill(); c.set_fill_rule(cairo.FILL_RULE_WINDING)
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
+FILMABLE = {"list": "Behind the game's details", "spotlight": "Behind the game's name", "flow": "Behind the covers", "carousel": "Behind the covers", "stack": "Behind the covers", "wheel": "Behind the covers", "channels": "Between the covers", "shelf": "Around the shelves", "stadium": "Above the covers"}      # where there is room for a trailer
+FILMED = {"list", "spotlight", "flow", "carousel", "stack", "wheel"}           # and where they play at first
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
 def view_icon(kind, size=1):
     """A small drawing of the view, for its button."""
@@ -1706,12 +1708,13 @@ class GL:
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     vec3 film(vec2 at) { float full = step(1.5, odd); float y = (texture(pic, at).r - mix(.0627, 0., full)) * mix(1.1644, 1., full); vec2 c = (texture(tint, at).rg - .502) * mix(1.1384, 1., full); return clamp(mod(odd, 2.) > .5 ? vec3(y + 1.402 * c.y, y - .3441 * c.x - .7141 * c.y, y + 1.772 * c.x) : vec3(y + 1.5748 * c.y, y - .1873 * c.x - .4681 * c.y, y + 1.8556 * c.x), 0., 1.); }      // a trailer's picture: how light, and two numbers for the color; odd: 1 the older colors (BT.601), 2 all of the range
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
+      if (more.y > 6.5) { c = mix(film(.5 + m * size.zw), back, more.z + (.97 - more.z) * (1. - smoothstep(-1., -.35, spot.y))); o = vec4(c * look.w, look.w); return; }      // a trailer behind the covers: nearer to the background, all of it at the lower edge; more.z: how near
       if (more.y > 3.5 && more.y < 4.5 || more.y > 5.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(more.y > 5.5 ? film(.5 + m * size.zw) : texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture or trailer, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
       if (more.y > 4.5) { c = mix(texture(pic, vec2(.5)).rgb * look.x, dusk, .7 * (1. - smoothstep(-1., .05, spot.y))) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // one color instead, darker only toward the row
       if (more.y > 2.5) { a = smoothstep(0., .22, -box((uv - .5) * s, s, .12)) * look.w; o = vec4(0., 0., 0., a); return; }
       if (more.y > 1.5) { vec4 t = texture(pic, .5 + m * size.zw); a = t.a * look.w; o = vec4(t.rgb * look.x * a, a); return; }
       c = texture(pic, .5 + m * size.zw).rgb; if (more.y > .5) { c *= (1. - smoothstep(.55, 1.04, abs(spot.x))) * smoothstep(-1.04, .1, spot.y) * (1. - smoothstep(.55, 1.06, spot.y)) * (1. - .72 * smoothstep(-.55, .45, spot.x * more.z)); o = vec4(c * look.x * look.w, look.w); return; }      // a wide picture: into the black at the window's edges, and darker behind the words
-      c = mix(back * wait, c, look.y) * look.x; c = mix(c, hot, more.z * clamp(.5 + (d + .026 * s.y) / f, 0., 1.)); c = mix(c, dusk, more.w * more.z * clamp(.5 + (d + .007 * s.y) / f, 0., 1.)); if (mirror > .5) c = mix(back, c, .34 * pow(max(0., 1. - uv.y * size.y * 1.9), 1.6));
+      c = mix(back * wait, c, look.y) * look.x; c = mix(c, hot, more.z * clamp(.5 + (d + .026 * s.y) / f, 0., 1.)); c = mix(c, dusk, more.w * more.z * clamp(.5 + (d + .007 * s.y) / f, 0., 1.)); if (mirror > .5) { float g = .34 * pow(max(0., 1. - uv.y * size.y * 1.9), 1.6); c = mix(back, c, mix(g, 1., odd)); a *= mix(1., g, odd); }
       a *= look.w; if (a < .004) discard; o = vec4(c * a, a); }"""
     BACKV = "out vec2 p; void main() { p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }"
     BACKF = """uniform float line; uniform vec3 back; uniform vec3 shine; uniform float scan; in vec2 p; out vec4 o;
@@ -1770,7 +1773,8 @@ class GL:
         self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; put = at["it"]; its = self.its; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *(hot or LOOK.get("hot", (.36, .72, 1)))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.Uniform3f(at["dusk"], *dusk()[0]); self.ActiveTexture(0x84C0)
         if deep: self.DepthMask(1); self.ClearDepth(1.); self.Clear(0x100); self.Enable(0x0B71); self.DepthFunc(0x0203)
         for q in items:
-            if q["kind"] == 6: self.ActiveTexture(0x84C1); self.BindTexture(0x0DE1, tex["tint" + q["k"][4:]]); self.ActiveTexture(0x84C0)
+            if deep: self.DepthMask(q["kind"] != 7)                            # nothing is behind a trailer
+            if q["kind"] > 5: self.ActiveTexture(0x84C1); self.BindTexture(0x0DE1, tex["tint" + q["k"][4:]]); self.ActiveTexture(0x84C0)
             t = tex.get(q["k"]); self.BindTexture(0x0DE1, tex[""] if t is None else t); struct.pack_into("20f", its, 0, q["x"], q["z"], q["turn"], q["scale"], *q["s"], q["light"], q["seen"], q["y"], q["alpha"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.), q["rad"], q.get("odd", 0.), 0, 0); self.Uniform4fv(put, 5, its)
             for m in ((1, 0) if q["mirror"] else (0,)): self.Uniform1f(at["mirror"], m); self.DrawArrays(5, 0, 4)
         self.BindVertexArray(0); self.UseProgram(0); self.BindTexture(0x0DE1, 0); self.Disable(0x0BE2); self.Disable(0x0B71)
@@ -1981,7 +1985,7 @@ class Spot:
 
 class Under:
     """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); self.low = Gtk.Box(); self.low.get_style_context().add_class("low"); w.connect("draw", self.below); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); self.low = Gtk.Box(); self.low.get_style_context().add_class("raised"); w.connect("draw", self.below); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
@@ -2295,6 +2299,11 @@ class Covers(Gtk.Box):
     def frame(self):
         """Everything to draw, farthest first, and how it maps to the window: scale, eye height and where the floor is."""
         w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); self.aims = None; out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); vy = 2 * px / h; floor = cy - eye * vy
+        f = self.behind and self.mode != "spotlight" and self.behind.frame; v = self.behind.seen() if f else 0.
+        if v > 0:                                                             # the trailer fills all of it, and the floor's reflections let it through
+            for q in out:
+                if q["mirror"]: q["odd"] = v
+            a = f[0] / f[1]; s = max(h, w / a) / px; out.append(self.item(None, "film%d" % self.filmed[1], 0, y=-floor / vy - s / 2, scale=s, alpha=v, kind=7, glow=.7 if self.mode == "wheel" else .42, s=(a, 1, 1, 1), order=-1e4)); out[-1]["odd"] = f[2]
         for q in [q for q in out if q["i"] is not None and self.key(q) in self.hover.at] if self.hover.at else ():
             v = self.hover.of(self.key(q))
             if self.come(q, v, (2 * px / w, vy, eye, floor), (w, h)): out.append(self.shadow(q, q["order"] - .001, .6 * v))
@@ -2709,7 +2718,7 @@ class Covers(Gtk.Box):
             self.tex[k] = self.gl.upload(self.pics.pop(k))
             if k[:6] != "words:": self.born[k] = self.last or time.monotonic(); GLib.idle_add(lambda: self.go() and False)      # to fade it in
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(LOOK.get("tile", 0x2a2d33) << 8 | 255); self.tex[""] = self.gl.upload(b)
-        self.mode == "spotlight" and self.reel(); items, view, line, _ = self.frame(); self.gl.draw(items, view, line, self.tex, self.mode == "shelf", dusk()[2] if self.mode == "spotlight" else None); self.frames.append(time.perf_counter() - start); del self.frames[:-600]; return True
+        self.reel(); items, view, line, _ = self.frame(); self.gl.draw(items, view, line, self.tex, self.mode == "shelf", dusk()[2] if self.mode == "spotlight" else None); self.frames.append(time.perf_counter() - start); del self.frames[:-600]; return True
     def reel(self):
         """A trailer's newest picture goes to the card. In turns into two places, so that it never waits for the one being drawn."""
         f = self.behind and self.behind.frame; was, n = self.filmed
@@ -2721,7 +2730,7 @@ class Covers(Gtk.Box):
     def paint(self, _w, c):
         self.mode == "spotlight" and self.say(max(1, _w.get_allocated_width()), max(1, _w.get_allocated_height()))
         for k, p in list(self.pics.items()): self.tex[k] = p; k[:6] == "words:" or self.born.setdefault(k, 1e-9); k[:2] == "w:" and GLib.idle_add(lambda: self.go() and False)
-        self.pics.clear(); items, view, _, size = self.frame(); c.set_source_rgb(*GL.BACK); c.paint(); film = next((q for q in items if q["kind"] == 6), None)
+        self.pics.clear(); items, view, _, size = self.frame(); c.set_source_rgb(*GL.BACK); c.paint(); film = next((q for q in items if q["kind"] > 5), None)
         if film and not self.tick:                                            # only the trailer moves: what lies over it is drawn once
             if not self.front or self.front[0] != size: f = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, *map(int, size[:2])); self.front = size, f; self.put(cairo.Context(f), [q for q in items if q["kind"] < 4], view, size)
             self.put(c, [q for q in items if q["kind"] > 3], view, size); c.set_source_surface(self.front[1]); c.paint(); return True
@@ -2729,11 +2738,11 @@ class Covers(Gtk.Box):
     def put(self, c, items, view, size):
         for q in items:
             if q["kind"] == 3: continue
-            if q["kind"] == 6: self.behind.paint(c, *size[:2], self.shade(c, q, size)); continue
+            if q["kind"] > 5: self.behind.paint(c, *size[:2], self.shade(c, q, size)); continue
             if q["kind"] > 3: self.backed(c, q, size); continue
             P = self.quad(q, view, size); p = self.tex.get(q["k"]) if q["k"] else None; cu, cv = q["s"][2:]
             if max(a[0] for a in P) < 0 or min(a[0] for a in P) > size[0] or abs(P[1][0] - P[0][0]) < 1: continue
-            for m in ((1, 0) if q["mirror"] else (0,)):
+            for m in ((1, 0) if q["mirror"] and not q.get("odd") else (0,)):
                 Q = [P[3], P[2], (P[2][0], 2 * P[2][1] - P[1][1]), (P[3][0], 2 * P[3][1] - P[0][1])] if m else P; c.save(); c.move_to(*Q[0]); [c.line_to(*a) for a in Q[1:]]; c.close_path(); c.clip_preserve(); shade = .16 if m else q["light"] * q["alpha"]
                 if q["alpha"] > .9 and q["kind"] != 2: c.set_source_rgb(*((v * min(1.5, q["light"]) * LOOK.get("wait", 1.7) for v in GL.BACK) if not p else GL.BACK)); c.fill()
                 c.new_path()
@@ -2746,9 +2755,11 @@ class Covers(Gtk.Box):
             if q["glow"] > .05: c.move_to(*P[0]); [c.line_to(*a) for a in P[1:]]; c.close_path(); c.set_source_rgba(*(dusk()[2] if self.mode == "spotlight" else LOOK.get("hot", (.36, .72, 1))), q["glow"]); c.set_line_width(3); c.stroke_preserve(); c.set_source_rgba(*dusk()[0], q["glow"] * q.get("edge", 0)); c.set_line_width(1); c.stroke()
     def shade(self, c, q, size):
         """What darkens a trailer there, alone."""
-        w, h = size[:2]; dark = dusk()[0]; key = w, h, dark, q["glow"]
-        if getattr(self, "shaded", (0,))[0] != key: s = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, w, h); self.darken(cairo.Context(s), w, h, dark, q["glow"]); self.shaded = key, s
+        w, h = size[:2]; dark = dusk()[0]; key = w, h, dark, q["glow"], q["kind"], GL.BACK
+        if getattr(self, "shaded", (0,))[0] != key: s = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, w, h); d = cairo.Context(s); self.dim(d, w, h, q["glow"]) if q["kind"] == 7 else self.darken(d, w, h, dark, q["glow"]); self.shaded = key, s
         return self.shaded[1]
+    def dim(self, d, w, h, a):
+        l = cairo.LinearGradient(0, h * .675, 0, h); l.add_color_stop_rgba(0, *GL.BACK, a); l.add_color_stop_rgba(1, *GL.BACK, .97); d.set_source(l); d.paint()
     def darken(self, d, w, h, dark, top, flat=False):
         y = (1 - top) / 2 * h
         for (x0, y0, x1, y1), stops in (((0, h * .475, 0, h), ((0, 0), (.25, .11), (.5, .35), (.75, .59), (1, .7))),) if flat else (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
@@ -3300,7 +3311,7 @@ class Extras:
         def flip(name, on, do):
             b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); self.flips.append(b); return [b]
         def away(text, do): return [button(text, "", lambda: self.beyond(do))]
-        if k == "looks": return [*([("Trailers in the background", self.trailless() or "After you've seen the picture for", [*flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers), *pick(self.waits, [(v, n, "They play in List and Spotlight, without sound", lambda v=v: self.set_linger(v)) for v, n in LINGER])])] if self.films is not False else []),
+        if k == "looks": return [*([("Trailers in the background", self.trailless() or "After you've seen the picture for", [*flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers), *pick(self.waits, [(v, n, "They play without sound", lambda v=v: self.set_linger(v)) for v, n in LINGER]), *away("Views\u2026", self.screens_panel)])] if self.films is not False else []),
             ("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
@@ -3318,7 +3329,7 @@ class Extras:
         return [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             ("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
             ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates)),
-            ("Save trailers on this computer", "They start faster, also offline. Up to 2 GB", flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard)),
+            ("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
@@ -4876,6 +4887,8 @@ def landed_at(uri):
             return super().redirect_request(*a)
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
 HOARD, HOARDED, EACH = KEPT + "/trailers", 2 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
+HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
+def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
 def saved_at(uri): return f"{HOARD}/{hashlib.sha1(uri.encode()).hexdigest()}.mp4"
 def saved_film(uri):
     """The address of the saved copy of a trailer, or None."""
@@ -5263,7 +5276,7 @@ class Behind:
     def game(self):
         """The chosen one, if there is a trailer to show here."""
         a = self.app
-        if not a.trails or a.view not in ("list", "spotlight") or not a.win or not a.win.is_active() or not gliding(): return None
+        if not a.trails or a.view not in a.screens or a.view not in FILMABLE or not a.win or not a.win.is_active() or not gliding(): return None
         g = a.here(); return g if a.has_trailer(g) and time.monotonic() - self.bad.get(g["id"], -999) > 300 else None
     def free(self): a = self.app; return not (a.panel.get_visible() or a.menu.get_visible() or a.guide.get_visible() or a.starting or a.film or a.saver.on or a.saver.locked or a.saver.hidden or a.shelf.spin)
     def look(self):
@@ -5274,7 +5287,7 @@ class Behind:
         wait = self.at + self.app.linger - now if key and not self.reel else .5
         if wait <= .005:
             if a.down or a.pad.timer or a.pad.pulled: wait = .15              # a direction is held, at the end of the list
-            else: w = a.shelf.area if a.view == "spotlight" else a.page.area; self.frame = self.new = None; uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, a.view == "spotlight" and bool(a.shelf.gl), w.get_allocated_height() * w.get_scale_factor(), self.got, lambda r: GLib.idle_add(self.lost, r, g["id"])); wait = .5
+            else: w = a.page.area if a.view == "list" else a.shelf.area; self.frame = self.new = None; uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, a.view != "list" and bool(a.shelf.gl), w.get_allocated_height() * w.get_scale_factor(), self.got, lambda r: GLib.idle_add(self.lost, r, g["id"])); wait = .5
         if a.hoard and g and self.reel and not self.kept and self.begun and now - self.begun > 3: self.kept = True; a.save_soon(a.film_of(g))
         if g: self.timer = GLib.timeout_add(max(1, int(wait * 1000)), lambda: setattr(self, "timer", 0) or self.look() or False)
     def stop(self):
@@ -5302,10 +5315,10 @@ class Behind:
         new, self.new = self.new, None
         if new and new[0] is self.reel:
             self.frame = new[1]
-            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view == "spotlight" and self.app.shelf.go()
+            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view != "list" and self.app.shelf.go()
             self.show()
         return False
-    def show(self): a = self.app; a.shelf.again() if a.view == "spotlight" else a.page.area.queue_draw(); a.view == "spotlight" and self.fading() and a.shelf.gl and a.shelf.go()
+    def show(self): a = self.app; a.page.area.queue_draw() if a.view == "list" else a.shelf.again(); a.view != "list" and self.fading() and a.shelf.gl and a.shelf.go()
     def of(self, g): return self.frame if self.frame and g and g["id"] == self.id else None
     def seen(self):
         """How much of it is seen, from 0 to 1."""
@@ -5348,7 +5361,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.trails = s.get("trailers") is True; self.casting = None; self.hoard = s.get("hoard") is True; self.hoarding = False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.screens = {k for k in s["screens"] if k in FILMABLE} if isinstance(s.get("screens"), list) else set(FILMED); self.casting = None; self.hoard = s.get("hoard") is True; self.hoarding = False; self.heavy = s.get("heavy") is True; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -5452,14 +5465,24 @@ class Details:
             try:
                 while (u := self.next_film) and self.hoard and self.win:
                     self.next_film = None
-                    if not saved_film(u): save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting)
+                    if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): self.soon(self.weigh)
             finally: self.hoarding = False
         threading.Thread(target=work, daemon=True).start()
+    def hoarded(self): n, s = saved_films(); return f"{n} saved, {room(s)} of at most 2 GB" if n else "They start faster, also offline. Up to 2 GB"
+    def purge(self):
+        """All saved trailers go, with one press. The switch stays as it is."""
+        self.next_film = None; n = saved_films()[1]; drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; self.behind.kept = None; self.behind.stop(); self.behind.key = None; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"Saved trailers deleted. {room(n - left)} freed", 5)
+    def weigh(self):
+        """Say once that the saved trailers take a lot of room, and offer to delete them right there. Again only after they were deleted. Never over anything else."""
+        if not self.win or self.first or self.heavy or not self.win.is_active() or not self.behind.free(): return False
+        n, s = saved_films()
+        if s < HEAVY: return False
+        self.heavy = True; self.save(); self.settle(); self.panel.open(f"Saved trailers take up {room(s)}", [[self.update_choice("Delete them all", self.purge), self.update_choice("Keep them", self.panel.close)]], f"There are {n} of them. You lose nothing by deleting them: trailers then come from the internet again. Your games, covers and own videos stay.\n\nYou can also do this later: Settings, General, Delete saved trailers.", wide=460); b = next((b for r in self.panel.rows for b in r if b.get_label() == "Keep them"), None); b and self.panel.aim(b); return False
     def switch_hoard(self):
         """Switched off, the saved ones go at once: that is what the space is wanted for."""
         self.hoard = not self.hoard; n = 0; self.next_film = None
-        if not self.hoard: n = sum(s for f, s in kept_files() if f.startswith(HOARD + "/")); drop_oldest(0)
-        self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer you watch in List or Spotlight is saved, up to 2 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
+        if not self.hoard: n = saved_films()[1]; drop_oldest(0); self.heavy = False
+        self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer that plays behind your games is saved, up to 2 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
     def recast(self, g, f):
         """f: the video file that is this game's trailer from now on, "" for none, None for the usual one. The file stays where it is."""
         self.cast.pop(g["id"], None)
@@ -5495,15 +5518,24 @@ class Details:
     def set_linger(self, v):
         """Whoever chooses how long to wait wants trailers."""
         self.linger = v; self.trails = self.trails or not self.trailless(); self.save(); self.lit(); self.behind.look()
+    def playing_in(self):
+        l = [n for k, n in VIEWS if k in self.screens]; return "no view" if not l else ", ".join(l) if len(l) < 3 else f"{len(l)} views"
+    def screens_panel(self, at=None):
+        """One switch for each view that has room for a trailer."""
+        def line(k, n):
+            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: k in self.screens)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text, b.about = n, FILMABLE[k]; name = lambda: told(b, f"{n}: {'on' if k in self.screens else 'off'}"); name(); b.connect("clicked", lambda *_: (self.switch_screen(k), name(), b.queue_draw())); return [b]
+        self.panel.open("Trailers play in", [[self.update_choice("Done", self.panel.close)], *(line(k, n) for k, n in VIEWS if k in FILMABLE)], "Rest on a game for a moment, and its trailer plays. In Grid, Wall and Infinite Wall the covers fill the window.", wide=460, fixed=1)
+    def switch_screen(self, k):
+        self.screens ^= {k}; self.save(); self.trail_lit(); self.behind.look()
     def switch_trailers(self):
         self.trails = not self.trails; self.save(); self.lit(); self.behind.look()
-        self.say("Rest on a game in List or Spotlight for a moment, and its trailer plays" if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
+        self.say(("Rest on a game for a moment, and its trailer plays" if self.view in self.screens else "Trailers are on. They play in " + self.playing_in()) if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
     def trailless(self):
         """What is missing for them, or nothing."""
         return "" if self.online or any(self.cast.values()) or self.hoard and any(f.startswith(HOARD + "/") for f, _ in kept_files()) else "Needs \u201cLook up details online\u201d: Settings, Games"
     def trail_lit(self):
         """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
-        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or ("On. They play in List and Spotlight, without sound" if on else "Off. Play behind the picture in List and Spotlight")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
+        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or (f"On, in {self.playing_in()}, without sound" if on else "Off. Play behind the game you rest on")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
         [x.set_sensitive(not why) for x in self.flips if x.named == "Trailers in the background"]
     # --- filters
     def passes(self, g, but=None):
@@ -6610,7 +6642,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind

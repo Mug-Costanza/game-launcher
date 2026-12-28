@@ -118,7 +118,7 @@ Games that have a trailer get a **Trailer** button, in List if there is room and
 
 The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 
-Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. When you rest on a game in List or Spotlight for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. **Views** there has a switch for each view: List, Spotlight, Cover Flow, Carousel, Stack and Wheel at first, and Channels, Shelf and Stadium if you like. When you rest on a game in one of them for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
 **Another trailer for a game**: open the game's menu and press **Choose the trailer**, or drag a video file onto the window while the game is chosen. The usual one, or none at all, is one press away there too. The video isn't copied, so leave it where it is.
 
@@ -270,7 +270,7 @@ All of it can be changed later in Settings. If there are no games yet, it asks w
 
 ## Storage
 
-All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are only saved if you switch on **Save trailers on this computer** there: then each one that has played behind List or Spotlight for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 2 GB together, and the ones you haven't seen for the longest time go first. Switching it off deletes them. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are only saved if you switch on **Save trailers on this computer** there: then each one that has played behind your games for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 2 GB together, and the ones you haven't seen for the longest time go first. Once they take 1 GB, All Games tells you and offers to delete them with one press. **Delete saved trailers**, beside the switch, does the same at any time, and switching it off deletes them, too. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
 
 ## Updates
 
