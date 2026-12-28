@@ -5028,11 +5028,25 @@ def sounder():
         gi.require_version("Gst", "1.0"); from gi.repository import Gst
         Gst.init(None); return Gst if all(map(Gst.ElementFactory.find, ("appsrc", "audiomixer", "volume", "audioconvert", "audioresample"))) else None
     except (ImportError, ValueError, GLib.Error): return None
+def store(name, of): return f"{os.path.dirname(LOG)}/game-launcher-air/{name}-", hashlib.sha1(repr((of, 2)).encode()).hexdigest()[:12] + ".pcm"
+def kept(name, of, n):
+    """What was made from the numbers of before, or None. Working it out takes seconds, reading it no time."""
+    try:
+        with open("".join(store(name, of)), "rb") as o: long = json.loads(o.readline()); l = [o.read(x) for x in long]
+        return l if len(l) == n and [len(x) for x in l] == long and all(long) else None
+    except (OSError, ValueError, TypeError): return None
+def stow(name, of, l):
+    top, end = store(name, of); f = top + end
+    try:
+        os.makedirs(os.path.dirname(f), exist_ok=True); [os.remove(x) for x in glob.glob(glob.escape(top) + "*") if name[:5] != "menu-" or x == f]
+        with open(f + ".new", "wb") as o: o.write(json.dumps([len(x) for x in l]).encode() + b"\n" + b"".join(l))
+        os.replace(f + ".new", f)
+    except OSError as e: print("sounds aren't kept:", e, file=sys.stderr)
 class Chimes(threading.Thread):
     """Plays the sounds, in a thread of its own that sleeps until there is something to do; whatever GStreamer takes its time for never holds up the window. Two outputs: one with next to no delay, which stops soon after the last sound, and a slow one for the background, which only runs while that can be heard."""
     REST = 8.; VOICES = 6
     def __init__(self, sink, told, style, bedstyle):
-        super().__init__(daemon=True, name="sounds"); self.sink, self.told, self.style, self.bedstyle = sink, told, style, bedstyle; self.todo = queue.SimpleQueue(); self.made = {}; self.left = []; self.later = []; self.out = self.bed = self.G = None; self.until = 0.; self.free = [0] * self.VOICES; self.sick = -9.; self.layers = None; self.making = self.reading = False; self.goal = self.gain = self.stepped = self.ebb = 0.; self.pace = self.trim = 1.; self.start()
+        super().__init__(daemon=True, name="sounds"); self.sink, self.told, self.style, self.bedstyle = sink, told, style, bedstyle; self.todo = queue.SimpleQueue(); self.made = {}; self.later = None; self.over = False; self.out = self.bed = self.G = None; self.until = 0.; self.free = [0] * self.VOICES; self.sick = -9.; self.layers = None; self.making = False; self.goal = self.gain = self.stepped = self.ebb = 0.; self.pace = self.trim = 1.; self.start()
     def ring(self, name, turn, gain): self.todo.put((self.sound, name, turn, gain))
     def air(self, gain, seconds): self.todo.put((self.fade, gain, seconds))
     def wear(self, style, bedstyle): self.todo.put((self.change, style, bedstyle))
@@ -5043,12 +5057,11 @@ class Chimes(threading.Thread):
         GLib.get_application_name() in (None, GLib.get_prgname()) and GLib.set_application_name("All Games")      # what the volume mixer shows
         self.ready()
         while True:
-            making = self.left and self.until
-            try: do, *a = self.todo.get(timeout=.001 if making else self.wait())
-            except queue.Empty: do, a = (self.sort, self.left.pop(0)) if making else (self.tend, ())
-            if not do: break
+            try: do, *a = self.todo.get(timeout=self.wait())
+            except queue.Empty: do, a = self.tend, ()
+            if not do: self.over = True; break
             try: do(*a)
-            except Exception as e: print("sounds:", repr(e), file=sys.stderr); self.sick = time.monotonic(); self.drop("out"); self.drop("bed")
+            except Exception as e: print("sounds:", repr(e), file=sys.stderr); self.sick = time.monotonic(); self.drop("out"); self.drop("bed"); self.told(None)
         o = self.out if self.out and self.out.on else None; v = 1.
         while self.bed and self.gain or o and v > 0:                           # softly, also when it all ends or is muted
             time.sleep(.01); v -= .12; o and o.vol.set_property("volume", max(0., v)); self.goal, self.pace = 0., 9.; self.bed and self.step()
@@ -5071,7 +5084,8 @@ class Chimes(threading.Thread):
         """The sound server may go away, or the output it was using."""
         m = p.get_bus().pop_filtered(self.G.MessageType.ERROR)
         if m: print("sounds:", m.parse_error()[0].message, file=sys.stderr); self.sick = time.monotonic()
-        return bool(m)
+        elif p.last.get_factory().get_name() == "autoaudiosink" and [x.get_factory().get_name() for x in p.last.children] == ["fakesink"]: m = True; self.sick = time.monotonic()      # it found none, and plays to nobody
+        m and self.told(None); return bool(m)
     def drop(self, k): p = getattr(self, k); setattr(self, k, None); p and p.set_state(self.G.State.NULL)
     def pack(self, data): return self.G.Buffer.new_wrapped(data)
     def line(self, title, rate, n, each, slack):
@@ -5097,24 +5111,24 @@ class Chimes(threading.Thread):
         if style != self.style or style == "own": self.style = style; self.drop("out"); self.ready()
         if bedstyle != self.bedstyle or bedstyle == "own": self.bedstyle = bedstyle; self.layers = None; self.drop("bed"); self.gain = 0.; self.goal and self.fade(self.goal, 1.)
     def ready(self):
-        """Forget the old sounds; the new ones are made when there is time, or when one is needed."""
-        made = self.made = {}; self.base = self.style if self.style in RINGS else "deep"; self.rate = 48000 if self.style == "own" else RINGRATE; self.left = [(n, t) for n, x in RINGS[self.base][2].items() for t in range(x[1])]; self.later = []; self.reading = self.style == "own"
-        def read():
-            got = []
-            for n, f in own_sounds().items():
-                d = decoded(self.G, f, self.rate, 3) if n != "background" else None
-                if d: got.append((n, own_ring(d, self.rate)))
-            self.todo.put((there, got))
+        """Forget the old sounds. The new ones are made, or read, beside this thread: it stays free to play the ones that are there."""
+        made = self.made = {}; self.later = None; base = self.style if self.style in RINGS else "deep"; own = self.style == "own"; self.rate = rate = 48000 if own else RINGRATE; all_ = sorted(((n, t) for n, x in RINGS[base][2].items() for t in range(x[1])), key=lambda k: k[1]); of = RINGS[base], rate
+        def work():
+            for n, f in own_sounds().items() if own else ():
+                d = decoded(self.G, f, rate, 3) if n != "background" else None
+                if d: d = own_ring(d, rate); self.todo.put((there, [((n, t), d) for t in range(5)]))
+            l = kept("menu-" + base, of, len(all_)) or []
+            if l: self.todo.put((there, [(k, (b, 1.)) for k, b in zip(all_, l)])); return
+            for k in all_:
+                if made is not self.made or self.over: return                  # another style meanwhile, or the end
+                l.append(ring(base, *k, rate)); self.todo.put((there, [(k, (l[-1], 1.))]))
+            stow("menu-" + base, of, l)
         def there(got):
-            if made is not self.made: return                                  # another style meanwhile
-            for n, (d, soft) in got: b = self.pack(d); made.update(((n, t), (b, soft)) for t in range(5))
-            self.reading = False; l, self.later = self.later, []; l and self.sound(*l[-1])
-        self.reading and threading.Thread(target=read, daemon=True).start()
-    def sort(self, name, turn):
-        k = name, turn
-        if k not in self.made and not self.reading: self.made[k] = self.pack(ring(self.base, name, turn, self.rate)), 1.
-        elif self.reading and k not in self.left: self.left.append(k); time.sleep(.01)      # after the user's own
-        return self.made.get(k)
+            if made is not self.made: return
+            for k, (d, soft) in got: k in made or made.__setitem__(k, (self.pack(d), soft))      # the user's own come first, and stay
+            l = self.later
+            if l and any(n == l[0] for n, _ in made): self.later = None; time.monotonic() - l[3] < 3 and self.sound(*l[:3])
+        threading.Thread(target=work, daemon=True).start()
     # --- menu sounds
     def sound(self, name, turn, gain):
         G = self.G; now = time.monotonic()
@@ -5124,9 +5138,11 @@ class Chimes(threading.Thread):
             self.out = self.line("Menu sounds", self.rate, self.VOICES, 10, 20); self.free = [0] * self.VOICES
         p = self.out; self.until = max(self.until, now + self.REST)
         if not p.on: p.set_state(G.State.PLAYING); p.on = True; p.get_state(300 * G.MSECOND)
+        if self.broken(p): self.drop("out"); return
         if not name: return                                                    # only getting ready
-        if self.reading: self.later.append((name, turn, gain)); return         # the user's own are still being read
-        b, soft = self.sort(name, turn); clock = p.get_clock()
+        if (name, turn) not in self.made: turn = next((t for n, t in self.made if n == name), None)      # not made yet: one that differs a little, but in time
+        if turn is None: self.later = name, turn or 0, gain, now; return       # the very first time: as soon as it is there
+        b, soft = self.made[name, turn]; clock = p.get_clock()
         if not clock: return
         at = clock.get_time() - p.get_base_time() + 3 * G.MSECOND; k = min(range(self.VOICES), key=self.free.__getitem__)      # a moment ahead, or the mixer would miss the beginning
         if self.free[k] > at: return
@@ -5139,7 +5155,8 @@ class Chimes(threading.Thread):
             return
         if gain and not self.bed:
             if time.monotonic() - self.sick < 10: return
-            p = self.bed = self.line("Background", self.pitch, len(self.layers), 50, 200); self.gain = 0.; p.vol.set_property("volume", 0.); p.ends = [0] * len(self.layers); self.fill(True); p.set_state(self.G.State.PLAYING)
+            p = self.bed = self.line("Background", self.pitch, len(self.layers), 50, 200); self.gain = 0.; p.vol.set_property("volume", 0.); p.ends = [0] * len(self.layers); self.fill(True); p.set_state(self.G.State.PLAYING); p.get_state(300 * self.G.MSECOND)
+            if self.broken(p): self.drop("bed"); return
         if self.bed: self.pace = max(gain, self.gain) / max(.05, seconds); self.stepped = time.monotonic()
     def step(self):
         """A little louder or softer. Even to the ear, not to the numbers."""
@@ -5158,18 +5175,8 @@ class Chimes(threading.Thread):
         l, rate, trim = None, 32000, 1.
         if style == "own": f = own_sounds().get("background"); d = f and decoded(self.G, f, rate, 120); d = d and own_air(d, rate); l, trim = ([d[0]], d[1]) if d else (None, 1.)
         if not l:
-            real = style if style in AIRS else "deep"; _, rate, layers = AIRS[real]; top = os.path.dirname(LOG) + "/game-launcher-air"; f = f"{top}/{real}-{hashlib.sha1(repr((AIRS[real], 1)).encode()).hexdigest()[:12]}.pcm"; sizes = [x[0] * rate * 4 for x in layers]
-            try:
-                with open(f, "rb") as o: d = o.read()
-                if len(d) == sum(sizes): l = [d[sum(sizes[:k]):sum(sizes[:k + 1])] for k in range(len(sizes))]
-            except OSError: pass
-            if not l:
-                l = [air(real, k) for k in range(len(sizes))]
-                try:
-                    os.makedirs(top, exist_ok=True); [os.remove(x) for x in glob.glob(f"{glob.escape(top)}/{real}-*")]
-                    with open(f + ".new", "wb") as o: o.write(b"".join(l))
-                    os.replace(f + ".new", f)
-                except OSError as e: print("sounds aren't kept:", e, file=sys.stderr)
+            real = style if style in AIRS else "deep"; _, rate, layers = AIRS[real]; l = kept(real, AIRS[real], len(layers))
+            if not l: l = [air(real, k) for k in range(len(layers))]; stow(real, AIRS[real], l)
         def there():
             self.making = False
             if style == self.bedstyle: self.layers = [self.pack(x) for x in l]; self.pitch = rate; self.trim = trim
@@ -5190,7 +5197,7 @@ class Sounds:
     """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. Both are off at first, and then nothing of this runs."""
     CLOSERS = {"Close", "Cancel", "Done", "Back", "Not now", "Keep mine", "Leave it as it was"}
     def recall(self):
-        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = self.wished = False; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.louds = {}; self.quiet = []
+        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = False; self.wished = -99.; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.louds = {}; self.hushers = []
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
         def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True, "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
@@ -5211,11 +5218,16 @@ class Sounds:
             else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
         b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
+    def dated(self): return 960 + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker
+    def date_fits(self): hasattr(self, "date") and self.date.get_visible() and self.top.get_allocated_width() < self.dated() and self.date.hide()      # at once, or the window would grow first
     def mute_lit(self):
         """The speaker at the top is only there for who uses the sounds."""
-        b = self.muter; on = self.wanted_any(); self.bar is b and not on and self.aim(None); b.set_visible(on); b.queue_draw(); t = self.mute_says(); b.set_tooltip_text(t); b.get_accessible().set_name(t)
+        b = self.muter; on = self.wanted_any(); self.bar is b and not on and self.aim(None); b.set_visible(on); self.date_fits(); b.queue_draw(); t = self.mute_says(); b.set_tooltip_text(t); b.get_accessible().set_name(t)
     def around(self, v, low):
-        self.mute_button(); w = self.win; over = super().around(v, low); w.connect("notify::is-active", lambda *_: self.heard("ambience") and GLib.timeout_add(120, self.weather)); w.connect("destroy", lambda *_: self.part()); GLib.idle_add(self.tune); return over      # a moment later: a menu can take the focus and give it back
+        self.mute_button(); w = self.win; over = super().around(v, low); w.connect("notify::is-active", lambda *_: self.heard("ambience") and GLib.timeout_add(120, self.weather)); w.connect("destroy", lambda *_: self.part()); self.menu.connect("closed", lambda *_: self.shut_menu(self.spoke)); GLib.idle_add(self.tune); return over      # a moment later: a menu can take the focus and give it back
+    def shut_menu(self, spoke):
+        """GTK closes the view menu itself for Esc and a click beside it. If nothing else is heard for that, it was only closed."""
+        self.chimes and GLib.timeout_add(40, lambda: self.spoke == spoke and self.chime("back") and False)
     def tune(self):
         """After a change: what is needed for it, and nothing if both are off."""
         on = self.heard("sounds")
@@ -5225,9 +5237,10 @@ class Sounds:
         on and self.chimes.ring("", 0, 0); self.weather(); return False
     def can(self, ok):
         """Whether there is a way to play sounds, once that is known. It only says something if they were just switched on."""
-        if not ok:
+        recent = self.win and time.monotonic() - self.wished < 8; ok is None and recent and self.no_sound("There is no sound output right now. Check the speakers or headphones")
+        if ok is False:
             self.chimes = None
-            if self.wished and self.win: [d.update(on=False) for d in self.noises.values()]; self.save(); self.mute_lit(); self.lit(); self.no_sound("Sounds can't play: GStreamer, the part of the system that plays them, isn't on this computer")
+            if recent: [d.update(on=False) for d in self.noises.values()]; self.save(); self.mute_lit(); self.lit(); self.no_sound("Sounds can't play: GStreamer, the part of the system that plays them, isn't on this computer")
         return False
     def no_sound(self, why): self.panel.get_visible() and self.chosen_part == "sound" and self.panel.tell(why) or self.say(why, 6)
     def part(self): c, self.chimes = self.chimes, None; c and (c.stop(), setattr(self, "parting", c))
@@ -5291,18 +5304,18 @@ class Sounds:
     # --- the panel
     def switch(self, k, **new):
         """k: sounds or ambience. Whatever is new is heard at once, so choosing something takes the mute off."""
-        d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = True; self.hushed = self.hushed and not new.get("on") and self.wanted_any(); self.save(); self.mute_lit(); self.lit(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
+        d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = time.monotonic(); self.hushed = self.hushed and not new.get("on") and self.wanted_any(); self.save(); self.mute_lit(); self.lit(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
         if k == "sounds" and d["on"]: self.rung.pop("open", None); self.chime("open")
     def sound_lines(self, pick, flip, away):
         """The section Sound of the settings: what most people need is loud or soft, and off."""
         self.louds = {}; loud = lambda k: pick(self.louds.setdefault(k, {}), [("", "Off", "", lambda: self.switch(k, on=False)), *((n, t, "", lambda n=n: self.switch(k, on=True, loud=n)) for n, (t, _) in enumerate(LOUD))])
-        self.quiet = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds and no background" + self.paren("mute"), self.quiet), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Kind of sound", "Other sounds, or files of your own", away("Choose\u2026", self.sound_panel))]
+        self.hushers = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds and no background" + self.paren("mute"), self.hushers), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Kind of sound", "Other sounds, or files of your own", away("Choose\u2026", self.sound_panel))]
     def lit(self):
-        super().lit()
+        super().lit(); self.date_fits()
         for k, l in self.louds.items():
             for n, b in l.items(): (b.get_style_context().add_class if n == (self.noises[k]["loud"] if self.noises[k]["on"] else "") else b.get_style_context().remove_class)("on")
-        [b.set_sensitive(self.wanted_any()) for b in self.quiet]
-    def unlist(self): super().unlist(); self.louds = {}; self.quiet = []
+        [b.set_sensitive(self.wanted_any()) for b in self.hushers]
+    def unlist(self): super().unlist(); self.louds = {}; self.hushers = []
     def sound_panel(self):
         """The kinds of both. What is pressed is heard at once."""
         own = own_sounds(); rows = []
@@ -5631,7 +5644,7 @@ class Launcher(Gtk.Application, Sounds, Night, Details, Achievements, Gear, Savi
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
         self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"
         self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: self.tell())      # also right after the PC slept
-        top.connect("size-allocate", lambda _w, a: (a.width >= 960) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= 960) and False)); self.tell(); self.wear(self.theme, False)
+        top.connect("size-allocate", lambda _w, a: (a.width >= self.dated()) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= self.dated()) and False)); self.tell(); self.wear(self.theme, False)
     def theme_buttons(self):
         for w in self.themes.get_children(): self.themes.remove(w)
         for k in [k for k in self.picks if k not in dict(VIEWS)]: del self.picks[k]
