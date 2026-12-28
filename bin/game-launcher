@@ -4123,7 +4123,7 @@ class Film:
     PAD = {"system-": "back", "system+": "on", "letter-": "softer", "letter+": "louder", "options": "play", "favorite": "full", "random": "mute"}
     TIPS = {"start": "From the start (0)", "back": "10 seconds back (,)", "play": "Play or pause (Space)", "on": "10 seconds on (.)", "mute": "Sound on or off (M)", "full": "Full screen (F)", "close": "Close (Esc)"}
     def __init__(self, app, G, g, uri):
-        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = self.told_ = False; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = w or see.get_property("widget")
+        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = w or see.get_property("widget")
         p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
         W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
         room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
@@ -4152,9 +4152,10 @@ class Film:
         except (OSError, AttributeError): pass
     def sized(self, w, _a=None):
         """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
-        if self.told_: return                                                  # once is enough for everything that moves in the meantime
-        def tell(): self.told_ = False; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(w.get_window().get_xid()), self.own.expose()); return False
-        self.told_ = True; GLib.idle_add(tell, priority=GLib.PRIORITY_HIGH_IDLE + 30)              # after GTK has moved everything, and drawn
+        k = w.get_frame_clock()
+        if self.told_ or not k: return                                         # once is enough for everything that moves in the meantime
+        def tell(_k): k.disconnect(self.told_); self.told_ = 0; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(w.get_window().get_xid()), self.own.expose())
+        self.told_ = k.connect("after-paint", tell); k.request_phase(Gdk.FrameClockPhase.AFTER_PAINT)      # GTK moves and hides the windows only in its next picture: before that, what they covered would stay
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
         q = w.get_parent_window() if self.own else None; q and (q.ensure_native(), q.raise_())
