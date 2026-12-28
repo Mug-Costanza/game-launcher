@@ -6764,8 +6764,17 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.guide_cells = []; lines = self.guide_lines()
         for n, (k, what) in enumerate(lines): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c, wrap=True, max_width_chars=26 - 7 * c); l.get_style_context().add_class("key"); t = Gtk.Label(label=what, xalign=0); card.attach(l, c * 2, y, 1, 1); card.attach(t, c * 2 + 1, y, 1, 1); self.guide_cells.append((l, t))
         b = Gtk.Button(label="Change the keys (Enter)", can_focus=False, halign=Gtk.Align.START, margin_top=8); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: (self.guide.hide(), self.shortcuts())); card.attach(b, 0, 12, 4, 1)
-        self.pad_guide(card); card.show_all(); self.dress(top, grid, css)
+        self.pad_guide(card); card.show_all(); self.guide.connect("show", self.fit_guide); self.win.connect("size-allocate", lambda _w, a: self.guide.get_visible() and (a.width, a.height) != self.guide.fits and GLib.idle_add(self.fit_guide)); self.guide.fits = None; self.dress(top, grid, css)
         self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); [low.get_style_context().add_class(k) for k in ("mast", "low")]; low.connect("draw", self.band, "low"); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
+    def fit_guide(self, *_):
+        """All of the key list is seen, also with large text in a small window: its letters are made smaller until it fits."""
+        g, card = self.guide, self.guide.get_child(); W_, H_ = self.win.get_size(); g.fits = W_, H_; top = g.get_parent(); top = top.get_allocated_height() if top and top.get_allocated_height() > 1 else H_; todo = [card]; l = []
+        while todo: w = todo.pop(); isinstance(w, Gtk.Label) and l.append(w); isinstance(w, Gtk.Container) and todo.extend(w.get_children())
+        k = 1.
+        while True:
+            a = Pango.AttrList(); a.insert(Pango.attr_scale_new(k)); [w.set_attributes(a if k < 1 else None) for w in l]; wide = card.get_preferred_width()[1]
+            if k <= .5 or wide <= W_ - 16 and card.get_preferred_height_for_width(wide)[1] <= top - 16: return False
+            k -= .05
     def say(self, text, seconds=0):
         self.note.set_text(text); self.note.show(); self.said = text
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
