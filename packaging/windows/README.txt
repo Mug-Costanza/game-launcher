@@ -1,16 +1,17 @@
 All Games
 
-Open "All Games.exe". Keep it in this folder with the other files.
-"Game Artwork.exe" finds missing covers and lets you swap any picture.
+Open "All Games.exe". It needs the other files in this folder, so leave it here.
 
-Games from Steam, Epic Games, GOG, EA, Ubisoft Connect, Battle.net, Amazon Games, itch.io and Heroic show up when they are installed.
-ROMs go in Games\ROMs in your user folder, one folder for each system: gc, wii, ps2, nes, snes, gba and so on.
-The launcher makes these folders, with a list of which is which. The ROMs button opens them.
-Emulators are found where their installers put them. Those that come as a zip can go in Games\Emulators.
-Other places: one folder a line in rom-folders.txt or emulator-folders.txt in %LOCALAPPDATA%\All Games.
+Games from Steam, Epic Games, GOG, EA, Ubisoft Connect, Battle.net, Amazon Games, itch.io and Heroic show up by themselves when they are installed.
 
-To update, run or unpack the newer version; settings, favorites and covers stay.
+Games for old consoles are single files, also called ROMs. Press the ROMs button in All Games: it opens a folder with a folder for each console. Copy your game files into those.
+They are played by other programs, called emulators. Install those as their makers describe. One that comes as a zip can go in Games\Emulators in your user folder.
+
+"Windows protected your PC": Windows says this about programs it doesn't know yet. Click "More info", then "Run anyway".
+A newer version: open its setup file. Your settings, favorites and covers stay.
+"Game Artwork.exe" finds missing covers and lets you change any picture.
+
+For whoever helps with this PC:
 If something goes wrong, messages.log and games.log in %LOCALAPPDATA%\All Games say why.
-
-Windows may warn about the program because it isn't signed.
-The parts it is made with, and their licenses, are listed in the runtime folder: PACKAGES.txt and share\licenses.
+More places to look in: one folder a line in rom-folders.txt or emulator-folders.txt there.
+The parts this is made with, and their licenses, are in the runtime folder: PACKAGES.txt and share\licenses.
