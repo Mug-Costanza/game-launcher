@@ -1409,16 +1409,20 @@ def tall(g):
     return H if not w or w / h < .8 else max(60, round(W * h / w))
 class Cover(Gtk.DrawingArea):
     """One picture, read only when it is first seen and kept at the size shown."""
-    BOX = W, H; near = False
+    BOX = W, H; near = False; grown = None
     def __init__(self, g, fav, star, high=0):
         super().__init__(); self.g, self.fav, self.star = g, fav, star; self.row = high or H; self.pic = None; self.asked = self.over = False; self.made = Cover.BOX; self.sharp = None; self.fit()
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("draw", self.paint); self.connect("button-press-event", self.press)
     def resize(self):
         """Another size: the picture is stretched until it has been read again."""
-        self.asked = False; self.sharp = None; self.fit(); self.queue_draw()
+        self.asked = False; self.sharp = self.sharp and "wanted"; self.fit(); self.again()
     def fit(self): self.box = Cover.BOX; self.high = round(self.row * self.box[0] / W); self.set_size_request(self.box[0], self.high)      # row: how high its row is at the usual size
-    def hover(self, on): self.over = on; self.queue_draw()
+    def hover(self, on): self.over = on; self.again()
+    def again(self):
+        """Draw it anew, and what of it stands out over its neighbors."""
+        self.queue_draw(); f = self.grown and self.get_ancestor(Gtk.FlowBox); at = f and f.get_parent() and self.translate_coordinates(f.get_parent(), 0, 0)
+        if at: f.get_parent().queue_draw_area(at[0] - 28, at[1] - 38, self.box[0] + 56, self.high + 58)
     def lift(self, high):
         """Its row's height now. One that was hidden while the size changed catches up."""
         old, self.row = self.row, high
@@ -1431,10 +1435,12 @@ class Cover(Gtk.DrawingArea):
         w, h = min(W, self.pic.get_width()), min(self.high, self.pic.get_height()); return (W - w) // 2, self.high - h, w, h
     def press(self, _w, e):
         once = e.type == Gdk.EventType.BUTTON_PRESS
-        x, y, w, _h = self.shape()
-        if e.button == 1 and x + w - 34 < e.x and y <= e.y < y + 34: once and self.star(self); return True
+        if e.button == 1 and self.on_star(e.x, e.y): once and self.star(self); return True
         if e.button == 3: once and self.art(self.g); return True
         return False
+    def on_star(self, X, Y):
+        """Where the star is drawn now: it goes along when the cover grows."""
+        x, y, w, _h = self.shape(); k, up = self.grown or (1, 0); X = (X - x - w / 2) / k + w / 2; Y = (Y - y + up) / k; return w - 34 < X <= w and 0 <= Y < 34
     def ahead(self):
         """Read it before it is seen, so that a held direction doesn't run past empty tiles."""
         if not self.asked and self.g["cover"]: self.asked = "ahead"; self.load(True)
@@ -1446,7 +1452,7 @@ class Cover(Gtk.DrawingArea):
         except GLib.Error: return None
     def got(self, p):
         if not p and self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): p = self.named()      # its cover can't be read
-        self.pic = p; self.made = self.box; self.queue_draw(); return False
+        self.pic = p; self.made = self.box; self.again(); self.sharp == "wanted" and self.sharpen(); return False
     def read(self, box):
         W, H = box
         for f, size in ((self.g["cover"], None), (self.g["icon"], W * 76 // 140)):
@@ -1456,7 +1462,8 @@ class Cover(Gtk.DrawingArea):
                 p, (w, h) = small(f, 512 if H < 340 else 900); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # a normal cover fills the tile, any other keeps its shape
                 return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
-    def paint(self, _w, c):
+    def paint(self, w, c):
+        if w and self.grown: return                                      # raised() draws all of it, over this
         if self.asked is not True: (not self.asked or not self.pic) and GLib.idle_add(self.load); self.asked = True      # what waits to be read ahead goes first now
         W, H = self.box
         if self.pic and self.made != self.box: k = W / self.made[0]; self.made = self.box; self.pic = self.pic.scale_simple(max(1, round(self.pic.get_width() * k)), max(1, round(self.pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
@@ -1473,14 +1480,18 @@ class Cover(Gtk.DrawingArea):
             c.move_to(x1 - 17 - w / 2, y0 + 17 - h / 2); c.set_source_rgb(*((1, .8, .25) if on else (.9, .9, .9))); PangoCairo.show_layout(c, t)
     def sharpen(self):
         """The chosen one is larger than its picture was read for: once it rests, it gets one of its own size."""
-        box = tuple(round(n * (1 + CHOSEN)) for n in self.box); self.g["cover"] and self.sharp is None and self.pic and READER.ask(lambda: self.read(box), lambda p: self.sharp == "asked" and (setattr(self, "sharp", p), self.queue_draw()) and False, True); self.sharp = self.sharp or "asked"
+        if self.sharp not in (None, "wanted") or not self.g["cover"]: return
+        if not self.pic or self.made != self.box: self.sharp = "wanted"; return      # not there yet: got() asks again
+        old = self.box; k = 1 + rise(self.high) / self.high; box = tuple(round(n * k) for n in old); self.sharp = "asked"
+        READER.ask(lambda: self.read(box), lambda p: self.sharp == "asked" and self.box == old and (setattr(self, "sharp", p or "none"), self.again()), True)
     def raised(self, c, v, chosen=0.):
         """Once more, over its neighbors: a little larger, with a shadow and a soft light around it. chosen: how far it has come as the chosen one."""
-        x, y, w, h = self.shape(); k = 1 + max(GROW * v, CHOSEN * chosen); v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y + h * .7); c.scale(k, k); c.translate(-x - w / 2, -y - h * .7)
-        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path()
-        for d in range(1, 11, 2): edge(d, 3); c.set_source_rgba(0, 0, 0, .13 * v); c.fill()
+        x, y, w, h = self.shape(); more = max(GROW * h * v, rise(h) * chosen); k = 1 + more / h; up = more - min(LOW, .3 * more); self.grown = k, up; v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y - up); c.scale(k, k); c.translate(-x - w / 2, -y)
+        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path(); c.rectangle(x + 4, y + 4, w - 8, h - 8)      # only around it: the rest would be work for nothing
+        c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        for d in range(1, 11, 3 if chosen else 2): edge(d, 3 - 3 * chosen); c.set_source_rgba(0, 0, 0, (.13 - .04 * chosen) * v); c.fill()      # soft around the chosen one: its name is right below
         for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
-        self.paint(self, c); self.near = False
+        c.set_fill_rule(cairo.FILL_RULE_WINDING); self.paint(None, c); self.near = False
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
@@ -1687,7 +1698,11 @@ GLIDE = 36.                                                                    #
 PACES = {"list": 40, "grid": 11, "along": 22, "flow": 26, "carousel": 20, "wheel": 24, "stack": 20, "wall": 20, "shelf": 24, "channels": 15, "infinite": 20, "stadium": 20, "spotlight": 20}      # games a second while a direction is held, at the most: every cover can still be recognized. grid: rows, along: games in a row
 def gliding(): return Gtk.Settings.get_default().get_property("gtk-enable-animations")
 HOVER, LEAVE = 33., 21.                                                       # the same for what the mouse is on: 90% after 120 ms, and out again after 190. GROW: how much a cover grows there
-GROW, CHOSEN = .05, .10                                                        # and CHOSEN: how much the chosen one does in Grid
+GROW, CHOSEN, GAIN, LOW = .05, .10, 26., 4.                                     # and CHOSEN: how much the chosen one does in Grid, but no more than GAIN pixels in height, of which LOW go down towards its name
+def rise(h): return min(h * CHOSEN, GAIN)
+def roomy(f, high):
+    """Space above every row of a section, so that a chosen cover that grows stays clear of the name or title above it."""
+    up = rise(high) - LOW; f.set_row_spacing(max(0, round(up - 8))); f.set_margin_top(max(0, round(up - 4)))
 def glide(gap, speed, dt, held=None, w=GLIDE):
     """How far to move in dt seconds towards a goal that is gap away, and the speed then. A spring that doesn't swing over; a new goal only changes the gap, so position and speed go on, and it is the same at any number of pictures a second.
     held: (speed of the goal, one step, seconds since the last one). Then it moves on evenly, about one step behind, instead of from step to step."""
@@ -1716,7 +1731,7 @@ class Gliding:
         return True
 class Hover:
     """What the mouse is on, and how far that has come up or gone back: at[k] from 0 to 1. Whoever draws it calls on() and step()."""
-    def __init__(self): self.k = None; self.at = {}
+    def __init__(self, leave=LEAVE, end=.004): self.k = None; self.at = {}; self.leave, self.end = leave, end      # end: so near to its goal it is there
     def on(self, k):
         """True if this is new."""
         if k == self.k: return False
@@ -1727,8 +1742,8 @@ class Hover:
         """False once all are at rest."""
         busy = False
         for k, (v, speed) in list(self.at.items()):
-            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else LEAVE) if gliding() else (to - v, 0.); v += m
-            if abs(to - v) < .004: v, speed = to, 0.
+            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else self.leave) if gliding() else (to - v, 0.); v += m
+            if abs(to - v) < (self.end if not to else .004): v, speed = to, 0.
             else: busy = True
             self.at[k] = v, speed
             if not v and not to: del self.at[k]
@@ -1778,7 +1793,10 @@ class Spot:
     def __init__(self, w, chosen, kind=""):
         self.w, self.chosen = w, chosen; self.box = [Gliding() for _ in range(4)]; self.look = Gtk.Box(); [self.look.get_style_context().add_class(k) for k in ("spot", kind) if k]; self.clock = Clock(w, self.move); w.connect("draw", self.paint); w.connect("size-allocate", lambda *_: self.where() and self.where() != self.now(True) and self.go(True))
     def where(self):
-        c = self.chosen(); at = c and c.get_mapped() and c.translate_coordinates(self.w, 0, 0); return at and (*at, c.get_allocated_width(), c.get_allocated_height()) or None
+        c = self.chosen(); at = c and c.get_mapped() and c.translate_coordinates(self.w, 0, 0)
+        if not at: return None
+        q = getattr(c, "cover", None); up = round(rise(q.high) - LOW - 2) if q else 0; side = min(5, round(q.box[0] * rise(q.high) / q.high / 2)) if q else 0      # around the cover as large as it becomes
+        return at[0] - side, at[1] - up, c.get_allocated_width() + 2 * side, c.get_allocated_height() + up
     def now(self, goal=False): return tuple(b.goal if goal else b.at for b in self.box)
     def go(self, now=False):
         to = self.where()
@@ -1796,30 +1814,33 @@ class Spot:
 
 class Under:
     """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint)
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
         for q, on in ((old, False), (c, True)):
             if q and q.get_parent(): p = q.get_style_context(); p.add_class("under") if on else p.remove_class("under"); hasattr(q, "cover") and q.cover.hover(on)
         self.clock.go()
-    def choose(self, c): self.pick.on(c) and self.clock.go()
+    def choose(self, c):
+        if not self.pick.on(c): return
+        if not self.w.get_mapped(): [self.dull(q) for q in self.pick.at if q is not c]; self.pick.at = {c: (1., 0.)} if c else {}      # nobody sees it
+        self.clock.go()
     def move(self, dt):
         both = self.hover, self.pick
         for h in both:
-            for c in [c for c in h.at if not c.get_mapped()]: h.at.pop(c); h.k = None if h.k is c else h.k; self.dull(c)
+            for c in [c for c in h.at if not c.get_mapped() and (h is self.hover or c is not h.k)]: h.at.pop(c); h.k = None if h.k is c else h.k; self.dull(c)
         all_ = {*self.hover.at, *self.pick.at}; more = any([h.step(dt) for h in both])
         for q in all_:
             at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0)
-            if at: a, b = (math.ceil(n * CHOSEN / 2) + 18 for n in (q.cover.box[0], q.cover.high * 1.4)); self.w.queue_draw_area(at[0] - a, at[1] - b, q.cover.box[0] + 2 * a, q.cover.high + b + 40)
-            q in self.pick.at or self.dull(q)
+            if at: self.w.queue_draw_area(at[0] - 28, at[1] - 38, q.cover.box[0] + 56, q.cover.high + 78)
+            q in self.pick.at or q in self.hover.at or self.dull(q)
         q = self.pick.k; more or q and hasattr(q, "cover") and q.cover.sharpen(); return more
     def dull(self, q):
-        if hasattr(q, "cover"): q.cover.sharp = None
+        if hasattr(q, "cover"): q.cover.sharp = q.cover.grown = None
     def paint(self, _w, c):
         for q in sorted({**self.hover.at, **self.pick.at}, key=lambda q: (self.pick.of(q), self.hover.of(q))):
             at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v, p = self.hover.of(q), self.pick.of(q)
-            if at and max(v, p) > .001: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
+            if at: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
         return False
 
 class Covers(Gtk.Box):
@@ -3130,7 +3151,7 @@ class Extras:
             mark, y, sig = self.kept; self.kept = None; self.body.disconnect(sig)
             if mark.get_mapped(): a.set_value(top(mark) - min(y, max(0, page - high(mark))))
             return False
-        for f in self.boxes if self.view == "grid" else []: f.set_min_children_per_line(3 if sizes[n] <= W else 1); [w.resize() for c in f.get_children() for w in c.get_child().get_children() if isinstance(w, Cover)]
+        for f in self.boxes if self.view == "grid" else []: f.set_min_children_per_line(3 if sizes[n] <= W else 1); roomy(f, kids(f)[0].cover.row * sizes[n] / W); [w.resize() for c in f.get_children() for w in c.get_child().get_children() if isinstance(w, Cover)]
     def zoom(self, _w, e):
         """Ctrl and the wheel."""
         if not e.state & Gdk.ModifierType.CONTROL_MASK: return False
@@ -6216,7 +6237,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def reveal(self, c):
         if self.mark is c and c.get_mapped():
             ro = self.lroll if self.view == "list" else self.roll; sc = ro.sw; at = c.translate_coordinates(sc.get_child().get_child(), 0, 0); high = c.get_allocated_height(); now = time.monotonic() < self.fresh_until
-            if at and high > 1: e = Gtk.get_current_event(); more = 0 if e and e.type == Gdk.EventType.BUTTON_PRESS else min(high * (3 if self.view == "list" else .4), (sc.get_allocated_height() - high) / 2); y = at[1] - max(0, more); ro.show(0 if y < 50 else y, at[1] + high + max(0, more), now); self.spot().where() != self.spot().now(True) and self.spot().go(now)      # and a bit of what comes next
+            if at and high > 1: e = Gtk.get_current_event(); more = (rise(c.cover.high) if hasattr(c, "cover") else 0) if e and e.type == Gdk.EventType.BUTTON_PRESS else min(high * (3 if self.view == "list" else .4), (sc.get_allocated_height() - high) / 2); y = at[1] - max(0, more); ro.show(0 if y < 50 else y, at[1] + high + max(0, more), now); self.spot().where() != self.spot().now(True) and self.spot().go(now)      # and a bit of what comes next
         return False
     def most(self, way): return PACES["along" if self.view == "grid" and way in ("left", "right") else self.view]
     def go(self, way, n=1, wrap=False):
@@ -6414,9 +6435,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 if not wanted.get(title, (0, 0))[1]: continue
                 l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); has = show_logo(i, title, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
                 f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
-                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
+                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
-            high = max(map(tall, games), default=H); f.set_min_children_per_line(3 if Cover.BOX[0] <= W else 1)
+            high = max(map(tall, games), default=H); f.set_min_children_per_line(3 if Cover.BOX[0] <= W else 1); roomy(f, high * Cover.BOX[0] / W)
             for n, g in enumerate(games):
                 c = cells.get(g["id"])
                 if c and c.g == g: c.g = c.cover.g = g; c.cover.over = False; c.cover.lift(high); c.rank = n; c.show(); continue
@@ -6451,6 +6472,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         items = self.flat(); i = items.index(self.mark) if self.mark in items else 0; n = 20000000 // (Cover.BOX[0] * Cover.BOX[1]); [items[j].cover.ahead() for j in sorted(range(len(items)), key=lambda j: abs(j - i))[:n]]
     @listens
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
+    def overhang(self, f, e):
+        """The chosen cover reaches past its own cell: its star, and a double click there, are still its own."""
+        c = self.mark; q = getattr(c, "cover", None)
+        if not q or not q.grown or e.button != 1 or e.window is not f.get_window() or c.get_parent() is not f: return False
+        x, y = f.translate_coordinates(q, int(e.x), int(e.y)); once = e.type == Gdk.EventType.BUTTON_PRESS
+        if q.on_star(x, y): once and self.toggle(q); return True
+        x0, y0, w, _h = q.shape(); k, up = q.grown; hit = abs(x - x0 - w / 2) < w * k / 2 and y0 - up <= y < 0
+        hit and e.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and self.start(c.g); return hit
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
         i = self.boxes.index(f) + {Gtk.DirectionType.DOWN: 1, Gtk.DirectionType.UP: -1}.get(way, 99)
