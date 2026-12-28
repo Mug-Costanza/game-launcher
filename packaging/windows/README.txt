@@ -9,5 +9,8 @@ The launcher makes these folders, with a list of which is which. The ROMs button
 Emulators are found where their installers put them. Those that come as a zip can go in Games\Emulators.
 Other places: one folder a line in rom-folders.txt or emulator-folders.txt in %LOCALAPPDATA%\All Games.
 
+To update, run or unpack the newer version; settings, favorites and covers stay.
+If something goes wrong, messages.log and games.log in %LOCALAPPDATA%\All Games say why.
+
 Windows may warn about the program because it isn't signed.
 The parts it is made with, and their licenses, are listed in the runtime folder: PACKAGES.txt and share\licenses.

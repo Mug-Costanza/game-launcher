@@ -78,14 +78,18 @@ Then open **All Games** from the menu. Both ways put everything in your own home
 
 ## Windows
 
-Windows 10 or later, 64-bit. Run `All-Games-…-windows-setup.exe`, or unpack the zip and open `All Games.exe`. Everything it needs is inside. It isn't signed, so Windows may warn about it.
+Windows 10 or later, 64-bit. Run `All-Games-windows-setup.exe`, or unpack the zip and open `All Games.exe`. Everything it needs is inside. It isn't signed, so Windows may warn about it.
 
 - Steam and the emulators are found where their installers put them. Emulators that come as a zip can go in `Games\Emulators` in your user folder.
 - Add game takes an `.exe`, `.bat` or shortcut, an installer (then it asks for the installed game), or anything in the Start menu.
 - Installed games from Epic Games, GOG, the EA app or Origin, Ubisoft Connect, Battle.net, Amazon Games, itch.io and Heroic show up by themselves. GOG and itch.io games start directly, the others through their store's program. **This hasn't been tried with the real store programs yet.**
 - ROMs go in `Games\ROMs` in your user folder. The installer makes a folder there for each console; with the zip, the first start does.
-- An Xbox controller works.
-- Favorites, covers and logs are in `%LOCALAPPDATA%\All Games`. Uninstalling leaves them there.
+- An Xbox controller works, or any other that Windows sees as one.
+- Trailers play with parts of GStreamer that come along.
+- Launch options take only arguments, no variables or `%command%`. Games from a store's program have theirs in that program.
+- Not on Windows: the update button (get the newer setup file; your settings stay), the Steam Deck as a controller, and the screensaver's moving scene.
+- Save syncing looks for `rclone` or Syncthing on the PC, as on Linux.
+- Favorites, covers and logs are in `%LOCALAPPDATA%\All Games`: `messages.log` is the launcher's, `games.log` the games'. Uninstalling leaves them there.
 
 ## Mac
 

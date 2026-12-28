@@ -62,6 +62,6 @@ for name, prog in (("All Games", "game-launcher"), ("Game Artwork", "game-artwor
 # --- the downloads
 os.makedirs(out, exist_ok=True); z = f"{out}/All-Games-{version}-windows.zip"; os.path.exists(z) and os.remove(z)
 zipped = subprocess.Popen(["zip", "-qrX9", z, "All Games"], cwd=work + "/package")
-win = lambda p: "Z:" + p.replace("/", "\\"); wine(tools + "/bin/makensis.exe", "/V2", "/DVERSION=" + version, "/DFILES=" + win(top), "/DOUTPUT=" + win(f"{out}/All-Games-{version}-windows-setup.exe"), win(here + "/installer.nsi"))
+win = lambda p: "Z:" + p.replace("/", "\\"); wine(tools + "/bin/makensis.exe", "/V2", "/DVERSION=" + version, "/DFILES=" + win(top), "/DOUTPUT=" + win(f"{out}/All-Games-windows-setup.exe"), win(here + "/installer.nsi"))
 assert zipped.wait() == 0; subprocess.run([next(f for f in (shutil.which("wineserver"), "/usr/lib/x86_64-linux-gnu/wine/wineserver") if f), "-k"], env=env)      # only the one in WORK
 run("sh", "-c", "du -sh \"$1\"; ls -l \"$2\"", "sh", top, out)
