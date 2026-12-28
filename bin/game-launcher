@@ -5811,6 +5811,8 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         """Looking for the games begins before the window is built, so that its first picture can have them."""
         try: self.remember_facts(); g = scan(); self.times(); [logo(n, 20) for n in {"All", "Recent", "Favorites", *(x["group"] for x in g)}]
         except Exception as e: print("looking for games:", repr(e), file=sys.stderr); g = []
+        try: [tall(x) for x in g]                                             # how large each cover is: for a hundred new ones that takes more than half a second, which the first start would otherwise spend with no window at all
+        except Exception as e: print("sizes:", repr(e), file=sys.stderr)
         self.ahead.append(g)
     def refresh(self):
         if self.busy: self.more = True; return
