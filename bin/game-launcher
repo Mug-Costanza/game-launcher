@@ -1295,7 +1295,7 @@ class GL:
         lib = ctypes.CDLL("libGL.so.1"); f, i, u, p = ctypes.c_float, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p
         for name, res, *args in (("CreateShader", u, u), ("ShaderSource", None, u, i, p, p), ("CompileShader", None, u), ("GetShaderiv", None, u, u, p), ("CreateProgram", u), ("AttachShader", None, u, u), ("LinkProgram", None, u), ("GetProgramiv", None, u, u, p),
                 ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
-                ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u),
+                ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u), ("TexSubImage2D", None, u, i, i, i, i, i, u, u, p),
                 ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u)):
             g = getattr(lib, "gl" + name); g.restype = res; g.argtypes = args; setattr(self, name, g)
         self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("place", "size", "view", "mirror", "look", "back", "more", "rad", "hot", "wait")}; self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
@@ -1317,6 +1317,18 @@ class GL:
         self.TexImage2D(0x0DE1, 0, 0x8058 if a else 0x8051, w, h, 0, 0x1908 if a else 0x1907, 0x1401, data); self.GenerateMipmap(0x0DE1)
         for k, v in ((0x2801, 0x2703), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)): self.TexParameteri(0x0DE1, k, v)
         self.TexParameterf(0x0DE1, 0x84FE, 8.); self.GetError(); return t.value                  # sharp when turned; ignored if the card can't
+    def upload_slowly(self, pic, most=1 << 20):
+        """The same for a big picture, a strip at a time, so that no frame has to wait for all of it. Gives None until the last strip, then the texture."""
+        t = ctypes.c_uint(); self.GenTextures(1, ctypes.byref(t)); a = pic.get_has_alpha(); w, h, n = pic.get_width(), pic.get_height(), 4 if a else 3; kind = 0x1908 if a else 0x1907; data = memoryview(pic.get_pixels()); row = pic.get_rowstride(); step = max(1, most // row)
+        self.ActiveTexture(0x84C0); self.BindTexture(0x0DE1, t.value); self.TexImage2D(0x0DE1, 0, 0x8058 if a else 0x8051, w, h, 0, kind, 0x1401, None)
+        try:
+            for y in range(0, h, step):
+                m = min(step, h - y); part = bytes(data[y * row:min((y + m) * row, len(data))]) if row == w * n else b"".join(data[k * row:k * row + w * n] for k in range(y, y + m))
+                self.ActiveTexture(0x84C0); self.BindTexture(0x0DE1, t.value); self.PixelStorei(0x0CF5, 1); self.PixelStorei(0x0CF2, 0); self.TexSubImage2D(0x0DE1, 0, 0, y, w, m, kind, 0x1401, part); yield None
+            self.BindTexture(0x0DE1, t.value); self.GenerateMipmap(0x0DE1)
+            for k, v in ((0x2801, 0x2703), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F)): self.TexParameteri(0x0DE1, k, v)
+            self.TexParameterf(0x0DE1, 0x84FE, 8.); self.GetError(); done = t.value; t = None; yield done
+        finally: t and self.forget(t.value)
     def forget(self, t): self.DeleteTextures(1, ctypes.byref(ctypes.c_uint(t)))
     def draw(self, items, view, line, tex, deep=False):
         """deep: what is behind something else is hidden by it, whatever the order; otherwise the later one covers the earlier."""
@@ -3707,9 +3719,10 @@ class Saver(Gtk.EventBox):
     """The screensaver: after a while without input the games drift by on black, over the whole window, until there is any input. Nothing below it changes; it only isn't drawn meanwhile.
     Two scenes: the wall seen from the side, from which a game comes forward now and then, and wide pictures. Everything keeps moving, also the names, and nothing is quite bright: for OLED screens.
     It has an OpenGL area of its own, only while it runs. Lengths are in window heights, from the window's middle."""
-    MINUTE = 60; NEAR = 2.; LEAN = .68; RISE = 1.7; STAY = 10.; SHOW = 14.; MIX = 2.2
+    MINUTE = 60; NEAR = 2.; LEAN = .68; RISE = 1.4; STAY = 10.; SHOW = 14.; MIX = 2.2; DRIFT = .045
+    PAST = "uniform sampler2D pic; in vec2 p; out vec4 o; void main() { o = vec4(texture(pic, vec2(p.x, 1. - p.y)).rgb, 1.); }"
     def __init__(self, app, below):
-        super().__init__(no_show_all=True, visible_window=False, above_child=True); self.app = app; self.on = self.leaving = self.eat = self.locked = self.hidden = self.dark = False; self.fade = 0.; self.area = self.gl = None; self.tex = {}; self.last = time.monotonic(); self.code = self.timer = self.run = 0; self.games = []; self.front = None; self.scenes = []; self.recent = collections.deque(); self.todo = collections.deque(); self.lined = threading.Lock(); self.readers = 0
+        super().__init__(no_show_all=True, visible_window=False, above_child=True); self.app = app; self.below = below; self.past = self.part = None; self.ticks = 0; self.each = 1; self.beats = collections.deque(maxlen=41); self.on = self.leaving = self.eat = self.locked = self.hidden = self.dark = False; self.fade = 0.; self.area = self.gl = None; self.tex = {}; self.last = time.monotonic(); self.code = self.timer = self.run = 0; self.games = []; self.front = None; self.scenes = []; self.recent = collections.deque(); self.todo = collections.deque(); self.lined = threading.Lock(); self.readers = 0
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.TOUCH_MASK)
         for what in ("button-press-event", "scroll-event", "touch-event"): self.connect(what, lambda *_: self.wake() or True)
         self.connect("button-release-event", lambda *_: True); self.connect("motion-notify-event", self.moved); below.connect("draw", lambda *_: self.on and self.fade >= 1)      # what can't be seen isn't drawn
@@ -3743,18 +3756,23 @@ class Saver(Gtk.EventBox):
     def glass(self, plain):
         self.area and self.area.destroy(); a = self.area = Gtk.DrawingArea() if plain else Gtk.GLArea()
         if plain: self.wall = False; a.connect("draw", self.paint)
-        else: a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_alpha(True); a.connect("realize", self.ready); a.connect("unrealize", self.tidy); a.connect("render", self.render)
+        else: a.set_required_version(3, 3); a.set_auto_render(False); a.connect("realize", self.ready); a.connect("unrealize", self.tidy); a.connect("render", self.render)
         self.add(a); a.show(); self.show(); a.add_tick_callback(self.move)
     def ready(self, a):
         a.make_current()
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
-            self.gl = GL(); self.gl.BACK = 0., 0., 0.
+            self.gl = GL(); self.gl.BACK = 0., 0., 0.; self.over = self.gl.build(GL.BACKV, self.PAST)
         except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False)
     def tidy(self, a):
         a.make_current()
-        if self.gl: [self.gl.forget(t) for t in self.tex.values()]; self.gl.DeleteProgram(self.gl.prog); self.gl.DeleteProgram(self.gl.sky)
-        self.gl = None; self.tex = {}
+        if self.part: self.part[1].close(); self.part = None
+        if self.gl: [self.gl.forget(t) for t in (*self.tex.values(), *([self.past] if self.past else []))]; [self.gl.DeleteProgram(x) for x in (self.gl.prog, self.gl.sky, self.over)]
+        self.gl = self.past = None; self.tex = {}
+    def games_now(self):
+        """The window as it is under all this, as a texture to fade from or to. The area could also be see-through, but then GTK mixes the whole window anew for each frame, and that takes far longer than the frame itself."""
+        k = self.get_scale_factor(); w, h = self.area.get_allocated_width(), self.area.get_allocated_height(); s = cairo.ImageSurface(cairo.FORMAT_RGB24, w * k, h * k); c = cairo.Context(s); c.scale(k, k); Gtk.render_background(self.app.win.get_style_context(), c, 0, 0, w, h); self.below.draw(c); s.flush(); self.area.make_current(); G = self.gl
+        t = ctypes.c_uint(); G.GenTextures(1, ctypes.byref(t)); G.ActiveTexture(0x84C0); G.BindTexture(0x0DE1, t.value); G.PixelStorei(0x0CF5, 4); G.PixelStorei(0x0CF2, 0); G.TexImage2D(0x0DE1, 0, 0x8051, w * k, h * k, 0, 0x80E1, 0x1401, bytes(s.get_data())); [G.TexParameteri(0x0DE1, *x) for x in ((0x2801, 0x2601), (0x2800, 0x2601), (0x2802, 0x812F), (0x2803, 0x812F))]; G.GetError(); return t.value
     def wake(self):
         """Back to the games. Whatever else this input would do is left out, also while it is held."""
         if not self.on: return
@@ -3851,7 +3869,9 @@ class Saver(Gtk.EventBox):
     # --- the picture
     def move(self, _w, clock):
         now = clock.get_frame_time() / 1e6
-        if self.before and now - self.before < .0155: return True              # 60 a second at most, also on a faster screen
+        self.beats.append(now); self.ticks += 1; b = self.beats
+        if len(b) > 20 and not self.ticks % 20: l = sorted(y - x for x, y in zip(b, list(b)[1:])); self.each = max(1, round(1 / 90 / max(l[len(l) // 2], 1e-3)))      # as often as the screen really asks, not as it says
+        if self.ticks % self.each: return True                                 # in step with the screen, about 60 to 120 a second: every time, or every second or third time on a fast one
         dt = min(now - self.before, .1) if self.before else .016; self.before = now
         if self.leaving:
             self.fade -= dt / .28
@@ -3871,7 +3891,7 @@ class Saver(Gtk.EventBox):
         A = w / h; return (self.side if self.wall else self.wide)(A), (2 / A / self.NEAR, 2 / self.NEAR, 0., 0.)
     def side(self, A):
         """The wall from the side: columns come from the dark on the right, and leave close by on the left."""
-        N, R, t = len(self.games), self.rows, self.t; row = {0: .235, 1: .60, 2: .44, 3: .32}[R]; high = row * .93; pitch = high * .765; cos, sin = math.cos(self.LEAN), math.sin(self.LEAN); q = sin * self.NEAR / 2.6; aside = .12 * A; cam = t * .034 / pitch; sink = 1.4 * math.sin(t / 41) if not R else (R - 1) / 2 + .12 * math.sin(t / 19); out = []; keep = set()
+        N, R, t = len(self.games), self.rows, self.t; row = {0: .235, 1: .60, 2: .44, 3: .32}[R]; high = row * .93; pitch = high * .765; cos, sin = math.cos(self.LEAN), math.sin(self.LEAN); q = sin * self.NEAR / 2.6; aside = .12 * A; cam = t * self.DRIFT / pitch; sink = 1.4 * math.sin(t / 41) if not R else (R - 1) / 2 + .12 * math.sin(t / 19); out = []; keep = set()
         reach = lambda e: (e - aside) / (cos - e * q) if cos - e * q > .12 else 9.; first, last = math.ceil(cam + reach(-A / 2 - .16) / pitch), math.floor(cam + min(reach(A / 2 + .12), 1.9 / q) / pitch); f = self.lead(A, cam, sink, pitch); p = f["p"] if f else 0.; dim = 1 - .66 * p; look = t - self.kept_at > .4 or not self.fade; tex, born, shape, n = self.tex, self.born, self.shape, self.NEAR
         for c in range(last + (5 if look else 0), first - 1, -1):              # now and then some more on the right, to have them read
             u = (c - cam) * pitch; far = 1 + u * q; v = (.5 * far / row + .5) if not R else 9; x, z = aside + u * cos, -u * sin; light = .62 * min(1., far ** -1.9) * max(0., min(1., (x / far / A * 2 + 1.25) / .55)) * min(1., max(0., (2.9 - far) / .8)) * dim; one = self.item("", x, 0., high, z, self.LEAN, light, rad=.03)
@@ -3892,7 +3912,7 @@ class Saver(Gtk.EventBox):
         if not f:
             if t < self.next - 2.5: return None
             r = round(sink) + random.choice((-1, 0, 0, 1)) if not self.rows else random.randrange(self.rows)
-            c = min((c + round(cam + (.12 + 2.5 * .034) / pitch) for c in (0, 1, -1, 2)), key=lambda c: self.games[(c * self.stride + r) % len(self.games)]["id"] in self.recent); g = self.games[(c * self.stride + r) % len(self.games)]
+            c = min((c + round(cam + (.12 + 2.5 * self.DRIFT) / pitch) for c in (0, 1, -1, 2)), key=lambda c: self.games[(c * self.stride + r) % len(self.games)]["id"] in self.recent); g = self.games[(c * self.stride + r) % len(self.games)]
             f = self.front = dict(cell=(c, r), g=g, p=0., since=None, at=0., x=random.uniform(-.06, .06) * A, y=random.uniform(-.09, .09), way=random.choice((-1, 1)))
         if f["since"] is None:
             if self.ripe(f["g"], "big:", "name:", "small:") and t >= self.next: f["since"] = t; self.recent.append(f["g"]["id"])
@@ -3915,10 +3935,17 @@ class Saver(Gtk.EventBox):
     def render(self, a, _c):
         if not self.gl: return False
         start = time.perf_counter()
-        while self.pics and time.perf_counter() - start < (.004 if self.fade else .03): k = next(iter(self.pics)); self.tex[k] = self.gl.upload(self.pics.pop(k)); self.born[k] = self.t if self.fade else -9.
+        if self.fade >= 1 and self.past: self.gl.forget(self.past); self.past = None
+        while (self.pics or self.part) and time.perf_counter() - start < (.002 if self.fade else .03):
+            if not self.part: k = next(iter(self.pics)); self.part = k, self.gl.upload_slowly(self.pics[k])
+            k, some = self.part; t = next(some)
+            if k not in self.pics: some.close(); self.part = None              # not needed anymore
+            elif t: self.part = None; some.close(); self.pics.pop(k); self.tex[k] = t; self.born[k] = self.t if self.fade else -9.
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(255); self.tex[""] = self.gl.upload(b)
         items, view = self.frame(a.get_allocated_width(), a.get_allocated_height()); G = self.gl; G.draw(items, view, -9, self.tex)
-        if self.fade < 1: f = max(0., self.fade); G.BindVertexArray(G.vao); G.Enable(0x0BE2); G.BlendColor(0., 0., 0., f * f * (3 - 2 * f)); G.BlendFunc(0, 0x8003); G.UseProgram(G.sky); G.DrawArrays(4, 0, 3); G.UseProgram(0); G.BindVertexArray(0); G.Disable(0x0BE2)      # all of it more or less clear, over the games
+        if self.fade < 1:                                                      # the games over it, more or less clear
+            if not self.past: self.past = self.games_now(); a.attach_buffers()
+            f = max(0., self.fade); G.BindVertexArray(G.vao); G.ActiveTexture(0x84C0); G.BindTexture(0x0DE1, self.past); G.Enable(0x0BE2); G.BlendColor(0., 0., 0., 1 - f * f * (3 - 2 * f)); G.BlendFunc(0x8003, 0x8004); G.UseProgram(self.over); G.DrawArrays(4, 0, 3); G.UseProgram(0); G.BindVertexArray(0); G.Disable(0x0BE2)
         return True
     def paint(self, _w, c):
         """Without OpenGL: only the covers and names, on black."""
