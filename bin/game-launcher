@@ -1627,7 +1627,10 @@ class Cover(Gtk.DrawingArea):
         c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
         for d in range(1, 11, 3 if chosen else 2): edge(d, 3 - 3 * chosen); c.set_source_rgba(0, 0, 0, (.13 - .04 * chosen) * v); c.fill()      # soft around the chosen one: its name is right below
         for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
-        c.set_fill_rule(cairo.FILL_RULE_WINDING); self.paint(None, c); self.near = False
+        if chosen:                                                       # and a frame that is seen at a glance, wherever on the screen it is
+            for d, a in ((RING + 9, .10), (RING + 6, .16), (RING + 3, .26)): edge(d / k); c.set_source_rgba(*hot, a * chosen); c.fill()
+        c.set_fill_rule(cairo.FILL_RULE_WINDING); c.save(); self.paint(None, c); c.restore(); self.near = False
+        if chosen: c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD); d = RING / k; frame = lambda d, r: (c.new_sub_path(), [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((x + w + d - r, y - d + r, -1), (x + w + d - r, y + h + d - r, 0), (x - d + r, y + h + d - r, 1), (x - d + r, y - d + r, 2))], c.close_path()); frame(d, 8 + d); frame(-.5, 7.5); c.set_source_rgba(*hot, chosen); c.fill(); c.set_fill_rule(cairo.FILL_RULE_WINDING)
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
@@ -1844,11 +1847,11 @@ GLIDE = 36.                                                                    #
 PACES = {"list": 40, "grid": 11, "along": 22, "flow": 26, "carousel": 20, "wheel": 24, "stack": 20, "wall": 20, "shelf": 24, "channels": 15, "infinite": 20, "stadium": 20, "spotlight": 20}      # games a second while a direction is held, at the most: every cover can still be recognized. grid: rows, along: games in a row
 def gliding(): return Gtk.Settings.get_default().get_property("gtk-enable-animations")
 HOVER, LEAVE = 33., 21.                                                       # the same for what the mouse is on: 90% after 120 ms, and out again after 190. GROW: how much a cover grows there
-GROW, CHOSEN, GAIN, LOW = .05, .10, 26., 4.                                     # and CHOSEN: how much the chosen one does in Grid, but no more than GAIN pixels in height, of which LOW go down towards its name
+GROW, CHOSEN, GAIN, LOW, RING = .05, .10, 26., 0., 4.                                     # and CHOSEN: how much the chosen one does in Grid, but no more than GAIN pixels in height, of which LOW go down towards its name. RING: how thick its frame is
 def rise(h): return min(h * CHOSEN, GAIN)
 def roomy(f, high):
     """Space above every row of a section, so that a chosen cover that grows stays clear of the name or title above it."""
-    up = rise(high) - LOW; f.set_row_spacing(max(0, round(up - 8))); f.set_margin_top(max(0, round(up - 4)))
+    up = rise(high) - LOW + RING; f.set_row_spacing(max(0, round(up - 6))); f.set_margin_top(max(0, round(up)))
 def glide(gap, speed, dt, held=None, w=GLIDE):
     """How far to move in dt seconds towards a goal that is gap away, and the speed then. A spring that doesn't swing over; a new goal only changes the gap, so position and speed go on, and it is the same at any number of pictures a second.
     held: (speed of the goal, one step, seconds since the last one). Then it moves on evenly, about one step behind, instead of from step to step."""
