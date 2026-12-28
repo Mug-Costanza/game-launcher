@@ -79,6 +79,22 @@ def saves_after(kind, ident, who):
     while not on() and time.monotonic() < end: time.sleep(1)
     while gone < 3: ended(last, 1) if last else time.sleep(1); gone = 0 if on() else gone + 1; gone and time.sleep(.5)
     os.execv(sys.argv[0], [sys.argv[0], "--saves", "after", who])
+LAYOUTS = {"game": ("268910",), "desktop": ("413080", "0")}                  # the numbers Steam knows them by: one of its games with the usual gamepad layout; its desktop layout, and then no more of ours
+def steam_layout(which):
+    """Tell a Steam that is running which layout a Steam Deck uses. On the desktop its A types Enter, B Esc, which closes an emulator, and X opens a keyboard."""
+    for n in LAYOUTS[which]:
+        try: subprocess.run(["steam", "-ifrunning", "steam://forceinputappid/" + n], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10); time.sleep(.3)
+        except (OSError, subprocess.TimeoutExpired): pass
+def gamepad_while(kind, ident):
+    """Also on its own and small: the Steam Deck is a plain gamepad as long as this game runs."""
+    turn = os.path.expanduser("~/.local/share/game-launcher/layout"); me = str(os.getpid()); open(turn, "w").write(me); steam_layout("game"); last = []; gone = 0; end = time.monotonic() + 15
+    def on():
+        if not any(plays(str(p), kind, ident) for p in last): last[:] = running(kind, ident)
+        return bool(last)
+    while not on() and time.monotonic() < end: time.sleep(.3)
+    while last and gone < 2: ended(last, 1); gone = 0 if on() else gone + 1; gone and time.sleep(.2)
+    if open(turn).read() == me: steam_layout("desktop"); os.remove(turn)      # else a game that was started later needs it
+if sys.argv[1:2] == ["--gamepad-while"]: gamepad_while(*sys.argv[2:4]); sys.exit()
 if sys.argv[1:2] == ["--saves-after"]: saves_after(*sys.argv[2:5]); sys.exit()
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
@@ -4611,7 +4627,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Saving, Updates, E
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
-        self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
+        self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
             early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
@@ -4640,6 +4656,9 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Saving, Updates, E
                 try: job["back"] = spawn([os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
                 self.saves_after(g, kind, ident)
+                if g["id"].startswith("rom:") and deck:
+                    try: spawn([os.path.abspath(sys.argv[0]), "--gamepad-while", kind, ident])
+                    except OSError as e: print("the Deck keeps Steam's desktop layout:", e, file=sys.stderr)
                 m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
                 try: job["card"] = spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "app": self.win.get_window().get_xid(), "colors": self.colors(), "pad": self.kind if self.hand == "pad" else "", "at": [m.x, m.y, m.width, m.height]})])
                 except OSError as e: print("no card:", e, file=sys.stderr)
