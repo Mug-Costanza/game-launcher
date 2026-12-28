@@ -1427,23 +1427,23 @@ def on_picture(dark, ink, hot):
     h = hexed; part = lambda c, to, by, least: next((x for x in (blend(h(c), to, k / 20) for k in range(20)) if contrast(x, by) >= least), to)
     d = part(dark, "#000000", h(ink), 13); i = part(ink, "#ffffff", d, 13); return rgb(d), rgb(i), rgb(part(hot, "#ffffff", d, 5))
 ONE_HUE = True                                                                  # a cover's color: True is the average of only its main hue, False of all of it, which comes out brown for most covers of many colors
-def mean_color(p, one=None):
+def mean_color(p, group="", one=None):
     """One color for all of a cover: the average, where lively pixels count more, and nearly black, white and clear ones hardly. A gray cover stays gray."""
-    lying = p.get_width() > 1.2 * p.get_height(); p = p.scale_simple(24, 36, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); all_ = []; some = []; hues = [[0.] * 5 for _ in range(24)]; end = 19 if lying else 22
-    for y in range(36):
-        for x in range(24):
+    lying = p.get_width() > 1.2 * p.get_height(); p = p.scale_simple(24, 36, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); all_ = []; some = []; hues = [[0.] * 6 for _ in range(24)]; top = 4 if group in ("GameCube", "Wii U") else 0; end = 19 if lying and group == "Nintendo 64" else 24      # the box's own banner, above or at the right, is the console's and not the game's; the Wii's is white and counts for nothing anyway
+    for y in range(top, 36):
+        for x in range(end):
             at = y * row + x * n; r, g, b = c = [v / 255 for v in d[at:at + 3]]; hi, lo = max(c), min(c); seen = d[at + 3] / 255 if n == 4 else 1; all_.append((r, g, b, (.05 + hi - lo) * (.05 + .95 * min(1, hi / .3)) * (.05 + .95 * min(1, (1 - lo) / .2)) * seen, hi - lo))
             if (ONE_HUE if one is None else one) and hi - lo > .05 and seen > .5: _, A, B = eyed(r, g, b); q = math.hypot(A, B)
             else: q = 0
             if q > .045:
-                h = int(math.atan2(B, A) / math.tau % 1 * 24) % 24; q = q ** 3; some.append((r, g, b, q, hi - lo, h)); H = hues[h]; H[0] += 1 if 6 <= y < 32 and 2 <= x < end else .3      # the edges have the console's banner and the age rating
-                for i, v in enumerate((r * q, g * q, b * q, q), 1): H[i] += v
+                h = int(math.atan2(B, A) / math.tau % 1 * 24) % 24; q = q ** 3; some.append((r, g, b, q, hi - lo, h)); H = hues[h]; H[0] += 1 if 6 <= y < 32 and 2 <= x < 22 else .3      # other banners and the age rating are at the edges
+                for i, v in enumerate((r * q, g * q, b * q, q, 1), 1): H[i] += v
     if len(some) > 100:      # else too little of it has a color
         def fills(k):
-            """How much of it has this hue or its neighbors. Orange and yellow count less, darkened for the words they are brown: skin, wood and ground are on most covers, and win only where nothing else comes near."""
+            """How much of it has this hue or its neighbors. Orange and yellow count less, darkened for the words they are brown: skin, wood and ground are on most covers, and win only where nothing else comes near, or where they fill half of it, as on a golden cover."""
             near = [(hues[(k + j) % 24], 3 - abs(j)) for j in range(-2, 3)]; W = sum(H[4] for H, _ in near)
             if not W: return 0
-            h = colorsys.rgb_to_hsv(*(sum(H[i] for H, _ in near) / W for i in (1, 2, 3)))[0] * 360; return sum(H[0] * m for H, m in near) * (1 - .6 * max(0, min(1, (h - 10) / 14, (78 - h) / 14)))
+            h = colorsys.rgb_to_hsv(*(sum(H[i] for H, _ in near) / W for i in (1, 2, 3)))[0] * 360; return sum(H[0] * m for H, m in near) * (1 - .6 * max(0, min(1, (h - 10) / 14, (78 - h) / 14, (.6 - sum(H[5] for H, _ in near) / len(all_)) / .12)))
         k = max(range(24), key=fills); all_ = [q for q in some if abs(short(q[5] - k, 24)) < 3]
     W = sum(q[3] for q in all_) or 1; *c, C = (sum(q[i] * q[3] for q in all_) / W for i in (0, 1, 2, 4)); m = sum(c) / 3; own = max(c) - min(c); k = min(2, 1 + .6 * (C / own - 1)) if own > .01 else 1; c = [max(0, min(1, m + (v - m) * k)) for v in c]      # mixing makes it duller than its parts: it gets some of that back
     while light(hexed(c)) < .025: c = [min(1, v * 1.04 + .002) for v in c]      # not blacker than the window
@@ -1454,7 +1454,7 @@ def eyed(r, g, b):
     return .21045 * l + .79362 * m - .00407 * s, 1.978 * l - 2.42859 * m + .45059 * s, .0259 * l + .78277 * m - .80867 * s
 def hexed(c): return "#" + "".join(f"{round(max(0, min(v, 1)) * 255):02x}" for v in c)
 @functools.lru_cache(4096)
-def cover_color(f, changed): return mean_color(small(f, 512)[0])
+def cover_color(f, changed, group): return mean_color(small(f, 512)[0], group)
 @functools.lru_cache(1024)
 def deepened(c, dark, ink, hot):
     """How much of that color is left where Spotlight's words can be read on it: a deeper shade of the same. And whether the frame around the chosen cover needs a dark edge to be seen on that."""
@@ -2263,7 +2263,7 @@ class Covers(Gtk.Box):
             if k[:2] == "w:":
                 try: f = hero(g); p = GdkPixbuf.Pixbuf.new_from_file(f) if f and GdkPixbuf.Pixbuf.get_file_info(f)[1] <= 2880 else GdkPixbuf.Pixbuf.new_from_file_at_scale(f, 2880, -1, True) if f else None
                 except (GLib.Error, TypeError): pass
-                try: col = None if p or not g["cover"] else cover_color(g["cover"], g.get("stamp", 0))
+                try: col = None if p or not g["cover"] else cover_color(g["cover"], g.get("stamp", 0), g["group"])
                 except (GLib.Error, TypeError, OSError): pass
             elif g["cover"]:
                 try:
