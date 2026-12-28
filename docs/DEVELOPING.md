@@ -17,7 +17,7 @@ Then open **All Games** from the menu. This puts everything in your own home fol
 | | |
 |---|---|
 | Needs | `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`; the installer offers to install them |
-| Options | `--yes` doesn't ask, `--no-timer` leaves out the regular look for missing covers, `--no-folders` makes no folders for the consoles |
+| Options | `--yes` doesn't ask and doesn't open All Games at the end, `--no-timer` leaves out the regular look for missing covers, `--no-folders` makes no folders for the consoles |
 | Update | The Update button (see [Updates](GUIDE.md#updates)), or `git pull`, then `./install.sh` again, or open a newer setup file. The version before goes to `~/.local/share/game-launcher/before-update`. Close All Games and open it again |
 | Remove | `./uninstall.sh`; with `--all` also your favorites, play times and themes. Games, ROMs and earlier versions of your saves always stay. Without the source: `./AllGames-Setup --unpack allgames`, then `allgames/uninstall.sh` |
 
