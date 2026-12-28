@@ -118,7 +118,7 @@ Games that have a trailer get a **Trailer** button, in List if there is room and
 
 The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 
-Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**. When you rest on a game in List or Spotlight for a moment, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. When you rest on a game in List or Spotlight for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
 <p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
@@ -147,6 +147,7 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
 - **Installed games**: games from the Software Manager, Flathub or the Snap store show up by themselves under PC.
+- **A game's page**: the button with the arrow in List and Spotlight, the game's menu, or `U`. Steam games open their page in Steam; games from Epic, GOG, Lutris and Flathub open theirs in the web browser.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings opens it too, and changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
 - **PC games in the same place**: the ROMs folder also has a folder called `PC`. Put each game's folder in there, for Windows or Linux, and it shows up under PC. All Games finds the program that starts it; if it picked the wrong one, choose the right one with **Add game**. An installer has to be run first, also with **Add game**.
@@ -215,6 +216,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `c` | Choose the cover |
 | `i` | The game's own menu |
 | `I` | About the game |
+| `U` | The game's page in Steam, or in the store it is from |
 | `A` | Its achievements |
 | `C` | Its collections |
 | `S` | Sort by something else |
