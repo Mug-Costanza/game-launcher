@@ -5031,7 +5031,7 @@ class Saving:
 
 # --- what is known about a game: a few lines about it, its genres, who made it, when, and for how many. Steam's and Heroic's own files on the disk say most of it for their games;
 #     the rest is asked once per game: Steam's store by the game's number, Wikidata and Wikipedia by its title. What comes from there is only ever shown as plain text.
-ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?", "archive": "https://archive.org/"}; PACE = 2.; LARGEST = 12 << 20
+ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?", "archive": "https://archive.org/"}; PACE = 2.; QUICKER = {"archive": 1.}; LARGEST = 12 << 20
 TAGS = {int(n): genre for genre, l in {                                      # Steam's own numbers for its tags, as far as they say what kind of game it is
     "Action": "19 4106", "Adventure": "21 4106 1698", "RPG": "122 4231 4474 4434 17305 21725 10695 1754", "Strategy": "9 1676 1741 4364 1670 14139 3813 1723 1645 1718", "Simulation": "599 4328 10235 87918 16598 15045 220585", "Sports": "701 1254546 1254552 5727 1746 7038 5914 324176", "Racing": "699 4102",
     "Shooter": "1774 1663 3814 4637 4758 5547 353880 1023537 620519 1199779 4255 56690", "Platformer": "1625 5379 5395 3877", "Puzzle": "1664 5537 1730 1665", "Fighting": "1743 4736 6506 4158 1646", "Horror": "1667 3978", "Casual": "597", "Party": "7178 7108", "Music": "1621 1752", "Roguelike": "1716 3959 42804 1091588 454187 723991",
@@ -5114,20 +5114,20 @@ def ask(who, **q):
     elif who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
     for turn in range(3):                                                     # "too many questions" or "busy": a pause as long as it asks for, then once more. Only the third time is it left alone
         if not ask.go(): raise Later("switched off")
-        time.sleep(max(0, ask.next - time.monotonic())); ask.next = time.monotonic() + PACE
+        time.sleep(max(0, ask.next.get(who, 0) - time.monotonic())); ask.next[who] = time.monotonic() + QUICKER.get(who, PACE)      # each of the four at its own pace: one doesn't wait for another's turn
         try:
             with urllib.request.build_opener(Stay).open(urllib.request.Request(at + urllib.parse.urlencode(q, doseq=True), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
         except urllib.error.HTTPError as e:
             wait = str(e.headers.get("Retry-After") or ""); wait = int(wait) if wait.isdigit() else 0
             if e.code not in (429, 503) or turn == 2 or wait > 120: raise Later(f"{who}: {e.code}") from e
-            ask.next = time.monotonic() + max(wait, 10 * (turn + 1)); continue
+            ask.next[who] = time.monotonic() + max(wait, 10 * (turn + 1)); continue
         if packed: z = zlib.decompressobj(31); b = z.decompress(b, LARGEST + 1)
         if len(b) > LARGEST: raise Later(who + ": too much")
         d = json.loads(b)
-        if isinstance(d, dict) and isinstance(d.get("error"), dict) and d["error"].get("code") == "maxlag" and turn < 2: ask.next = time.monotonic() + 10 * (turn + 1); continue      # Wikipedia's servers are behind
+        if isinstance(d, dict) and isinstance(d.get("error"), dict) and d["error"].get("code") == "maxlag" and turn < 2: ask.next[who] = time.monotonic() + 10 * (turn + 1); continue      # Wikipedia's servers are behind
         if not isinstance(d, dict) or "error" in d: raise Later(f"{who}: {str(d)[:200]}")
         return d
-ask.next = 0.; ask.go = lambda: True
+ask.next = {}; ask.go = lambda: True
 PLAYED_ON = {k: set(v.split()) for k, v in dict(                               # Wikidata's numbers for each console: a game counts only if it came out for the one it is here for
     pc="Q1406 Q388 Q14116 Q47604", nes="Q172742 Q491640 Q135321", famicom="Q172742 Q491640 Q135321", fds="Q172742 Q491640 Q135321", snes="Q183259", sfc="Q183259", gb="Q186437 Q203992", gbc="Q203992 Q186437", gba="Q188642", vb="Q164651", nds="Q170323", n3ds="Q203597", switch="Q19610114", n64="Q184839", gc="Q182172", wii="Q8079", wiiu="Q56942",
     ps1="Q10677", ps2="Q10680", ps3="Q10683", psp="Q170325", xbox="Q132020", xbox360="Q48263", sg1000="Q1136956", sms="Q209868", genesis="Q10676", gg="Q751719", segacd="Q1047516", sega32x="Q1063978", saturn="Q200912", dreamcast="Q184198", atari2600="Q206261", atari5200="Q743222", atari7800="Q753600", lynx="Q753657", jaguar="Q650601",
@@ -5884,18 +5884,17 @@ class Details:
                 reel()
                 if not here() or time.monotonic() < self.quiet: return
                 t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {}).keys() - {"looked", "archive"}) > 1]]
-                late = []                                                     # Steam's store first: it has the trailers, in one question for many games. If Wikidata then wants to be left alone, those stay, and the rest is asked again later
+                late = []                                                     # Steam's store first: it has the trailers, in one question for many games. If Wikidata then wants to be left alone, those stay and the console games still get their turn; what Steam's games lack is asked again later
                 for look, l, n in ((look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:")], 12)):
                     for k in range(0, len(l), n):
                         if not here(): return
-                        if late and look is look_up: break
-                        some = look(l[k:k + n], late); old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if late else k in ("trailer", "archive", "looked") and look is look_up)}
-                        web = {**web, **{g["id"]: fine({**old(g["id"]), **some.get(g["id"], {}), **({} if late else {"at": int(time.time())})}) for g in l[k:k + n]}}; keep(web, disk); reel()
-                if late: raise late[0]
+                        some = look(l[k:k + n], late); half = bool(late) and look is look_up_steam; old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if half else k in ("trailer", "archive", "looked") and look is look_up)}
+                        web = {**web, **{g["id"]: fine({**old(g["id"]), **some.get(g["id"], {}), **({} if half else {"at": int(time.time())})}) for g in l[k:k + n]}}; keep(web, disk); reel()
                 l = [g for g in games if not g["id"].startswith("steam:") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
                 for k in range(0, len(l), 5):
                     if not here(): return
                     some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
+                if late: raise late[0]                                        # the rest of what Steam's games lack: later again
             except Exception as e: self.quiet = time.monotonic() + (3600 if isinstance(e, Later) else 600); print("details:", repr(e)[:300], file=sys.stderr)      # offline, or they want to be left alone: later again, without a word
             finally:
                 reel(); self.soon(over)
