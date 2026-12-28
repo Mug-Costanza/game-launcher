@@ -144,6 +144,7 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 ## Games
 
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
+- **Installed games**: games from the Software Manager, Flathub or the Snap store show up by themselves under PC.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings opens it too, and changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
 - **PC games in the same place**: the ROMs folder also has a folder called `PC`. Put each game's folder in there, for Windows or Linux, and it shows up under PC. All Games finds the program that starts it; if it picked the wrong one, choose the right one with **Add game**. An installer has to be run first, also with **Add game**.

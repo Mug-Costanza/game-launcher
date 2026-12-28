@@ -1072,6 +1072,23 @@ def pc_folder_games():
         k = squash(name) or hashlib.sha1(name.encode()).hexdigest()[:10]
         if kind == "dos" or k in had or any(x.startswith(place) for x in mine): continue      # another program of it was chosen with Add game
         had.add(k); yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f))
+APP_PLACES = ["/usr/share/applications", "/usr/local/share/applications", "/usr/share/games/applications", "/var/lib/flatpak/exports/share/applications", HOME + "/.local/share/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"]
+NO_GAMES = {"Emulator", "PackageManager", "Network", "RemoteAccess", "FileTransfer", "Utility", "Settings", "System", "Development", "Graphics", "AudioVideo", "Education", "Office"}
+def installed_games():
+    """Games installed from the system's own software manager, Flathub or the Snap store: they say themselves that they are games. Shortcuts that someone made aren't looked at, they often start what is here already."""
+    mine = {o.get("app") for o in own_list().values()}; had = {g["id"].split(":")[0] for g in pc_games()}; seen_ = set()
+    for d in APP_PLACES:
+        for f in sorted(glob.glob(d + "/*.desktop")):
+            n = os.path.basename(f); a = None
+            try: a = "Game" in read(f, 20000) and n not in seen_ and Gio.DesktopAppInfo.new_from_filename(f)
+            except TypeError: pass                                               # damaged, or its program isn't there
+            if not a: continue
+            kinds = set((a.get_categories() or "").split(";")); seen_.add(n)
+            if "Game" not in kinds or kinds & NO_GAMES or a.get_nodisplay() or a.get_is_hidden() or n in mine or a.get_boolean("Terminal"): continue
+            if "minecraft" in had and "minecraft" in n.lower() or "sober" in had and "sober" in n.lower() or re.search(r"steam|lutris|heroic|launcher|editor|server|settings", n, re.I) and "minecraft" not in n.lower() or "steam://" in (a.get_commandline() or ""): continue
+            try: cmd = [w for w in shlex.split(a.get_commandline() or "") if not re.fullmatch(r"%[a-zA-Z]|@@u?", w)]
+            except ValueError: continue
+            if cmd: yield game("app:" + n[:-8], a.get_name(), "PC", cmd, icon=a.get_string("Icon"), at=a.get_string("Path") or HOME)
 def own_games():
     for k, o in own_list().items():
         try:
@@ -1102,7 +1119,7 @@ def keep_seen(games):
     except (OSError, TypeError, ValueError) as e: print("games.json:", repr(e), file=sys.stderr)
 def scan():
     out = []
-    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, own_games, pc_folder_games, rom_games, emulators):
+    for source in (steam_games, steam_shortcuts, heroic_games, lutris_games, pc_games, installed_games, own_games, pc_folder_games, rom_games, emulators):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
@@ -1168,7 +1185,7 @@ def gone(g):
     kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
     if kind == "rom": here = os.path.exists(at)
     else:
-        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "emulator": emulators}.get(kind, pc_games)())
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "app": installed_games, "emulator": emulators}.get(kind, pc_games)())
         except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
     if here: return ""
     if at and away(at): return "drive"
