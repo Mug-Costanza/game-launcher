@@ -3916,21 +3916,27 @@ class Film:
         room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
         self.peek = None; self.away = 0; self.uri = uri      # by itself the film would ask for its own size
         t = self.tag = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.START, valign=Gtk.Align.END, no_show_all=True); t.pic = Gtk.Image(); t.word = Gtk.Label(); [(t.add(x), x.show()) for x in (t.pic, t.word)]; t.get_style_context().add_class("peek"); room.add_overlay(t); room.set_overlay_pass_through(t, True)
-        if self.own: w.connect("realize", self.lent); w.connect("size-allocate", lambda *_: self.own.expose()); w.connect("draw", lambda w, c: (c.set_source_rgb(0, 0, 0), c.paint(), self.own.expose()) and False); t.connect("map", self.raised); t.get_style_context().add_class("own")
+        if self.own: w.connect("realize", self.lent); w.connect_after("size-allocate", self.sized); t.connect("map", self.raised); t.connect("unmap", self.sized); t.get_style_context().add_class("own")
         tap.connect("button-press-event", self.click); tap.connect("motion-notify-event", self.moved)
         self.at = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 5); self.at.set_draw_value(False); self.at.set_sensitive(False); self.at.connect("value-changed", self.slid); self.at.get_accessible().set_name("Position"); self.at.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK); self.at.connect("motion-notify-event", self.hover); self.at.connect("leave-notify-event", lambda *_: self.unpeek() and False); self.time, self.whole = Gtk.Label(label="0:00", width_chars=5), Gtk.Label(label="0:00", width_chars=5)
         self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5); self.vol.set_draw_value(False); self.vol.set_size_request(130, -1); self.vol.set_value(app.loud[0]); self.vol.connect("value-changed", self.voiced); self.vol.get_accessible().set_name("Volume")
         self.b = {k: self.button(k) for k in ("start", "back", "play", "on", "mute", "full", "close")}; low = Gtk.Box(spacing=8); mid = Gtk.Box(spacing=8); left = Gtk.Box(spacing=8); right = Gtk.Box(spacing=8, halign=Gtk.Align.END); b = self.b
         for box, l in ((left, (b["mute"], self.vol)), (mid, (b["start"], b["back"], b["play"], b["on"])), (right, (b["full"], b["close"]))): [box.pack_start(x, False, False, 0) for x in l]
         low.pack_start(left, False, False, 0); low.set_center_widget(mid); low.pack_end(right, False, False, 0); top = Gtk.Box(spacing=8); top.pack_start(self.time, False, False, 0); top.pack_start(self.at, True, True, 0); top.pack_start(self.whole, False, False, 0)
-        self.bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.bar.add(top); self.bar.add(low); self.bar.get_style_context().add_class("reel"); self.bar.connect("size-allocate", self.fit); self.left = left
+        self.bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.bar.add(top); self.bar.add(low); self.bar.get_style_context().add_class("reel"); self.bar.connect("size-allocate", self.fit); self.own and self.bar.connect("unmap", self.sized); self.left = left
         a = app.panel; a.open(g["name"], [[b["close"]]], "Loading the trailer\u2026", wide=wide, after=self.stop, bare=True); a.rows = [[self.at], [b["mute"], b["start"], b["back"], b["play"], b["on"], b["full"], b["close"]]]; a.reel = self      # the volume bar is for the mouse: left and right would get stuck on it, and there are buttons for it
         box = self.box = a.card.get_child(); self.own and box.get_style_context().add_class("own"); self.head = box.get_children()[0]
         for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
         a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
         bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.own and not w.get_realized() or p.set_state(G.State.PLAYING)
     # --- how it looks
-    def lent(self, w): q = w.get_window(); q.ensure_native(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+    def lent(self, w):
+        """From here on the window is the film's. GTK would paint over it with every new time below it: that flickers."""
+        q = w.get_window(); q.ensure_native(); q.set_background_rgba(Gdk.RGBA(0, 0, 0, 1)); q.freeze_updates(); q.get_display().sync(); self.own.set_window_handle(q.get_xid()); self.own.handle_events(False); self.p.set_state(self.G.State.PLAYING if self.playing else self.G.State.PAUSED)      # not before: it would open a window of its own
+    def sized(self, w, _a=None):
+        """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
+        def tell(): self.app.film is self and w.get_realized() and (w.get_display().sync(), self.own.expose()); return False
+        GLib.idle_add(tell, priority=GLib.PRIORITY_HIGH_IDLE + 30)              # after GTK has moved everything, and drawn
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
         q = w.get_parent_window() if self.own else None; q and (q.ensure_native(), q.raise_())
