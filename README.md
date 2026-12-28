@@ -92,6 +92,8 @@ Works with your controller: Xbox, PlayStation, Nintendo or Steam Deck.
 
 [**Guide**](docs/GUIDE.md) · [Keys and controller](docs/GUIDE.md#keys-and-controller) · [Help](docs/GUIDE.md#if-it-doesnt-work) · [Developing](docs/DEVELOPING.md) · [Credits](docs/CREDITS.md)
 
+<sub>All Games is an independent project. It isn't affiliated with, sponsored by or endorsed by Nintendo, Sony, Microsoft, Sega, Atari, Valve or any other company named or shown here. Their names and logos are their trademarks and only say what a game is for.</sub>
+
 <sub>Game covers and names belong to their owners and are shown only as examples. All Games finds them itself and doesn't include any.</sub>
 
 </div>
