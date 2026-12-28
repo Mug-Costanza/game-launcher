@@ -6,6 +6,7 @@ if [ -e "$units/game-artwork.timer" ]; then systemctl --user disable --now game-
 rm -f "$units/game-artwork.timer" "$units/game-artwork.service"; systemctl --user daemon-reload 2>/dev/null || true
 for f in game-launcher game-artwork; do rm -f "$HOME/.local/bin/$f" "$share/icons/$f.svg" "$share/applications/$f.desktop"; done
 rm -rf "$share/game-launcher/logos" "$share/game-launcher/before-update"
+rm -rf "$HOME/.cache/game-launcher/code"                                   # the program's own code, kept for a quicker start
 if [ "${1:-}" = --all ]; then
   if [ -d "$share/game-launcher/saves/earlier" ]; then                     # copies of your saves are never thrown away
     find "$share/game-launcher" -mindepth 1 -maxdepth 1 ! -name saves -exec rm -rf {} +

@@ -1,5 +1,5 @@
-#!/usr/bin/python3 -Icimport sys,os,importlib.machinery as m;del sys.argv[0];__file__=f=sys.argv[0];sys.pycache_prefix=os.path.expanduser("~/.cache/game-launcher/code");c=m.SourceFileLoader("x",f).get_code("x");sys.pycache_prefix=None;exec(c)
-# The first line: Python turns this long file into its own code each time, a quarter of a second; so it is kept in ~/.cache/game-launcher/code after the first start (Python sees by itself when the file has changed). That line must stay below 256 letters, or the program doesn't start. "python3 -I bin/game-launcher" works as ever.
+#!/usr/bin/python3 -Icimport sys as s,os,importlib.machinery as m;del s.argv[0];f=s.argv[0];s.pycache_prefix=os.path.expanduser("~/.cache/game-launcher/code");exec("try:c=m.SourceFileLoader('x',f).get_code('x')\nexcept:c=open(f,'rb').read()");exec(c)
+# The first line: Python turns this long file into its own code each time, a quarter of a second; so it is kept in ~/.cache/game-launcher/code after the first start (Python sees by itself when the file has changed; a damaged copy is left aside and thrown away below). That line must stay below 256 letters, or the program doesn't start. "python3 -I bin/game-launcher" works as ever.
 """All Games: one window with every game on this PC - Steam, Epic, GOG and other stores (through Heroic and Lutris), Minecraft, Roblox, Project 06 and the emulator games.
 The list is read fresh each time it opens, so new Steam games and newly copied ROMs appear by themselves.
 Twelve views, remembered: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium, Spotlight (the button at the top right, v, Ctrl+1 to 9, g i, g s, g p, or Ctrl+Tab for the next).
@@ -8,6 +8,13 @@ A right-click, i, or a controller's menu button opens a game's own menu: favorit
 Keys work as in Vim: h j k l move (so do w a s d), q and e jump by letter, / searches, Enter plays, m is favorite, r a random game, ? shows all of them. Arrow keys, the mouse and an Xbox controller work too.
 It closes while you play and comes back, in the same place, when the game closes."""
 import array, ctypes, glob, json, math, os, queue, re, struct, subprocess, sys, threading, time
+if "__file__" not in globals():                                                # started through the first line
+    __file__ = sys.argv[0]
+    if isinstance(globals().get("c"), bytes):                                  # the kept code was damaged: the next start makes it anew
+        import importlib.util
+        try: os.unlink(importlib.util.cache_from_source(__file__))
+        except OSError: pass
+    sys.pycache_prefix = None
 def add_time(game, seconds):
     """Count time played, in a file of its own: the window may be writing its settings at the same moment."""
     import fcntl
