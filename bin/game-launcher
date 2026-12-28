@@ -5985,7 +5985,7 @@ class Details:
     def open_friends(self):
         """Steam's own friends list, in Steam."""
         if not self.befriended(): self.say("The friends button is off. It is in the settings, under Games" if has_steam() else "Your friends list is in Steam, and Steam isn't installed", 4); return
-        try: spawn(["steam", "steam://open/friends"]); self.say("Opening your friends in Steam\u2026", 3)
+        try: spawn(steam_link("steam://open/friends")); self.say("Opening your friends in Steam\u2026", 3)
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
     def switch_friends(self): self.friends = not self.friends; self.pals.set_visible(self.befriended()); self.save(); self.lit(); self.rekey(); self.say("The friends button is at the top" if self.friends else "The friends button is gone", 3)
     def switch_discord(self): self.discord = not self.discord; self.save(); self.lit(); self.say("Discord shows the games that you start here" if self.discord else "Discord doesn't show your games from here", 3)
