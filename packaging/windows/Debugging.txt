@@ -34,3 +34,4 @@ On Windows, to try a change in a build: copy bin\game-launcher over app\bin\game
 
 GIT
 The folder is a full clone, on branch windows-next, with origin on GitHub. That is a private repository, so git asks you to sign in when you fetch or push.
+If git says "dubious ownership", that is because the files were made on Linux: run the line that it shows (git config --global --add safe.directory ...), or copy the folder first.

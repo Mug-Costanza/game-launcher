@@ -8,6 +8,8 @@ cd /d "%~dp0"
 title All Games from source
 set "RUN="
 for %%D in ("%ALL_GAMES_BUILD%" "%~dp0..\All Games" "%~dp0All Games" "%~dp0..\All Games 3D test\Files" "%~dp0..\3D test\All Games 3D test\Files" "%LOCALAPPDATA%\Programs\All Games") do if not defined RUN if exist "%%~D\runtime\bin\python.exe" set "RUN=%%~D\runtime\bin\python.exe"
+rem ...and where "Extract all" in Windows puts them
+for /d %%D in ("%~dp0..\All-Games-*") do if not defined RUN for %%E in ("All Games" "All Games 3D test\Files") do if exist "%%~D\%%~E\runtime\bin\python.exe" set "RUN=%%~D\%%~E\runtime\bin\python.exe"
 if not defined RUN goto missing
 echo Python from: %RUN%
 "%RUN%" -I -X utf8 -u "%~dp0packaging\windows\run-source.py" %*
