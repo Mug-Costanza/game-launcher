@@ -24,8 +24,10 @@ One window with every game on a Linux PC: Steam, Epic Games, GOG, EA and other s
 - **Covers**: the Covers button opens Game Artwork, where you can pick another picture for any game or use your own. `c`, or Choose the cover in a game's own menu, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
 - **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder…** in the view menu changes which folder that is, without moving any files; a console's folder in it can have any of its names, such as `n64`, `N64` or `Nintendo 64`.
 - **Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
+- **Hold a direction**, on the keyboard or a controller, and it gets faster the longer it is held.
 - **Vim keys**: `h j k l` (or `w a s d`) move, `/` searches, Enter plays, `m` marks a favorite, `r` picks a random game, `?` shows all keys. These are the usual ones, and each can be changed. Arrow keys, the mouse (one click selects, a double-click plays) and an Xbox controller work too. On the controller, LB and RB switch between systems. B goes to the row at the top, with search, the buttons and the views, and B again goes back to the games. Up from the topmost games goes to the systems first (not in Wheel and Infinite Wall, which go on upward). LT and RT jump by letter. Start opens the game's menu, Back goes to the next view, and pressing the left stick opens the view menu. On a Steam Deck that Steam connects to this PC, the launcher reads its buttons from the Deck itself, because Steam turns them into keys and clicks outside games; X stays Steam's on-screen keyboard. It can't enter the search box.
 - It closes while you play and comes back, in the same place, when the game closes.
+- **Updates**: once a day it asks GitHub for a newer release. If there is one, an Update button appears at the top; it shows what is new, installs it, and opens All Games again in the same place. Nothing is installed without that. **Look for updates** in the view menu turns it off, and **Check now** asks right away. While this repository is private, it needs the `gh` program, signed in.
 - **Game Artwork**, a second program, finds missing covers by itself and lets you swap any picture. **Find artwork** in All Games makes it look at once.
 
 ## Install
@@ -51,8 +53,8 @@ Then open **All Games** from the menu. Both ways put everything in your own home
 | | |
 |---|---|
 | Needs | `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0`; the installer offers to install them |
-| Options | `--yes` doesn't ask, `--no-timer` leaves out the regular look for missing covers |
-| Update | `git pull`, then `./install.sh` again, or open a newer setup file. The version before goes to `~/.local/share/game-launcher/before-update`. Close All Games and open it again |
+| Options | `--yes` doesn't ask, `--no-timer` leaves out the regular look for missing covers, `--no-folders` makes no folders for the consoles |
+| Update | The Update button at the top, or `git pull`, then `./install.sh` again, or open a newer setup file. The version before goes to `~/.local/share/game-launcher/before-update`. Close All Games and open it again |
 | Remove | `./uninstall.sh`; with `--all` also your favorites, play times and themes. Games and ROMs always stay. Without the source: `./AllGames-Setup --unpack allgames`, then `allgames/uninstall.sh` |
 
 For Windows and macOS there is a separate version on the `mac-windows` branch.
@@ -81,3 +83,13 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 | `make-setup.sh` | Makes the one-file setup |
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them.
+
+## Making a release
+
+All Games offers a release to everyone who has an older version, so:
+
+1. Raise `VERSION` near the top of `bin/game-launcher`, for example to `1.2.0`, and commit that. It is the only place with the number.
+2. Run `./make-setup.sh`. It makes `dist/AllGames-Setup` and `dist/AllGames-Setup.sha256`.
+3. Make a release with the tag `v` and that number, with both files under exactly those names: `gh release create v1.2.0 dist/AllGames-Setup dist/AllGames-Setup.sha256 --title "All Games 1.2.0" --notes "What is new"`. The first eight lines of the notes show in the program.
+
+Drafts, pre-releases, and releases without `AllGames-Setup`, such as those for Windows and macOS, are passed over; of the others the highest number counts. A tag can only have one release, so a number that a Windows and macOS release has already can't be used again. If the tag and `VERSION` differ, the update is undone.
