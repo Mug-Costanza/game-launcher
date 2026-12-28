@@ -7,7 +7,7 @@ Twenty-five themes, remembered: at the bottom of the same menu, or t for the nex
 A right-click, i, or a controller's menu button opens a game's own menu: favorite, cover, launch options, hide.
 Keys work as in Vim: h j k l move (so do w a s d), q and e jump by letter, / searches, Enter plays, m is favorite, r a random game, ? shows all of them. Arrow keys, the mouse and an Xbox controller work too.
 It closes while you play and comes back, in the same place, when the game closes."""
-import array, ctypes, glob, json, math, os, queue, re, struct, subprocess, sys, threading, time
+import array, bisect, ctypes, glob, json, math, os, queue, re, struct, subprocess, sys, threading, time
 if "__file__" not in globals():                                                # started through the first line
     __file__ = sys.argv[0]
     if isinstance(globals().get("c"), bytes):                                  # the kept code was damaged: the next start makes it anew
@@ -2177,6 +2177,8 @@ def with_gl():
     if with_gl.on is None: with_gl.on = (saved() or {}).get("gl") is not False      # the switch "3D acceleration" in the settings
     return bool(SYS in ("linux", "win") and with_gl.on or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
 with_gl.on = None
+GRID_GL = SYS == "win"                                                          # there GTK draws without the graphics card, and Grid in full screen got to 30 to 45 pictures a second: with 3D acceleration on, Covers draws it too
+def grid_moves(): (MOVING.add if GRID_GL and with_gl() else MOVING.discard)("grid")
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
     HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n#define odd it[4].y\n"      # what differs from cover to cover, set with one call for each
@@ -2512,7 +2514,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0; self.behind = self.front = None; self.filmed = (None, 0)
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0; self.behind = self.front = None; self.filmed = (None, 0); self.gtop = 0.; self.gvis = 3.; self.labels = {}; self.failed = self.zoom = None; self.heads = []; self.plan = None
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -2550,10 +2552,10 @@ class Covers(Gtk.Box):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL()
-        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False, priority=GLib.PRIORITY_DEFAULT)
+        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo(), self.failed and self.failed()) and False, priority=GLib.PRIORITY_DEFAULT)
     # --- the list
     def show_games(self, games, first=None, mode=None):
-        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.cap.set_visible(self.mode != "spotlight"); self.scenes = self.scenes if was == self.mode else []; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
+        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.cap.set_visible(self.mode != "spotlight"); self.scenes = self.scenes if was == self.mode else []; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; j = round(self.aim); i = j if self.mode == "grid" and 0 <= j < len(ids) and ids[j] == first else ids.index(first) if first in ids else 0; self.plan = None; self.spin = None; self.lane = None
         if old and old["id"] == first and i < len(ids): self.pos = i + max(-1, min(self.pos - self.base, 1))
         else: self.pos = float(i)
         if self.mode not in self.LINE: self.pos = float(i)
@@ -2629,6 +2631,7 @@ class Covers(Gtk.Box):
         if m in self.ENDLESS: return self.roam(way, n)
         if way in ("half", "page"):
             if m == "shelf": way, n = "down", n * (2 if way == "page" else 1)
+            elif m == "grid": way, n = "down", n * max(1, int(self.gvis / (1 if way == "page" else 2)))
             else: way, n = "right", n * {"channels": (3, 6), "wall": (max(1, self.span // 2), max(2, self.span - 1))}.get(m, (5, 10))[way == "page"]; lap = self.ring(); n = max(1 - lap, min(n, lap - 1)) if lap else n
         if m == "spotlight" and way in ("up", "down"): return                   # up is to its buttons
         if way == "up" and m in ("flow", "carousel"): n = min(n, i)             # up leads out of these into the header: only left and right go round there
@@ -2642,6 +2645,10 @@ class Covers(Gtk.Box):
             elif way == "right":
                 r = self.lane if self.lane is not None else r; c2 = self.past(c, n, last); j = self.index(c2, r); lane = r if j % N % 3 != r else None      # a short last column has no such row: remember it for the next step
             else: j = r if way == "start" else last * 3 + r; j = j if j < N else (last - 1) * 3 + r; j = i if j < 0 else j
+        elif m == "grid":                                                     # rows of different lengths, as the sections end: down keeps to its column as far as there is one
+            rows = self.rows_now()[0]; r = self.row_of(i); _, s0, n0 = rows[r]
+            if way == "down": c = self.lane if self.lane is not None else i - s0; r2 = max(0, min(r + n, len(rows) - 1)); j = rows[r2][1] + min(c, rows[r2][2] - 1); lane = c if r2 != r and c > rows[r2][2] - 1 else None; j = i if r2 == r else j
+            else: j = {"start": s0, "end": s0 + n0 - 1}.get(way, i + n)        # left and right go on into the next row
         elif m == "channels":
             p, q = divmod(i, 12); r, c = divmod(q, 6); C = p * 6 + c; last = (N - 1) // 12
             if way == "down": r = max(0, min(r + n, 1)); r = next((x for x in range(r, -1, -1) if p * 12 + x * 6 + c < N), 0); j = p * 12 + r * 6 + c
@@ -2653,7 +2660,7 @@ class Covers(Gtk.Box):
             if way == "down": to = max(0, min(r + n, (N - 1) // self.cols)); j = min(N - 1, to * self.cols + i % self.cols)
             else: j = {"start": row[0], "end": row[1]}.get(way, i + n if wrap else max(row[0], min(i + n, row[1])))
         self.roll(j) if self.ring() and way in ("right", "down") else self.goto(max(0, min(j, N - 1))); self.lane = lane
-    def top(self): i = self.target(); return self.mode in self.LINE and (self.mode != "wheel" or i == 0) or self.mode == "wall" and i % 3 == 0 or self.mode == "channels" and i % 12 < 6 or self.mode == "shelf" and i < self.cols or self.mode in self.ENDLESS and self.cell[1] == 0 and not self.free()
+    def top(self): i = self.target(); return self.mode in self.LINE and (self.mode != "wheel" or i == 0) or self.mode == "wall" and i % 3 == 0 or self.mode == "channels" and i % 12 < 6 or self.mode == "shelf" and i < self.cols or self.mode == "grid" and self.row_of(i) == 0 or self.mode in self.ENDLESS and self.cell[1] == 0 and not self.free()
     def goto(self, i, cell=None):
         """Game i, the shorter way."""
         if self.mode in self.ENDLESS: 
@@ -2690,7 +2697,7 @@ class Covers(Gtk.Box):
         now = time.monotonic(); d += self.part[0] if now - self.part[1] < 1 and not (self.rest and self.mode in self.LINE) else 0
         if self.mode not in self.LINE or self.mode in self.LOOPS and not self.ring():
             n = int(d + math.copysign(1e-6, d)); self.part = (d - n, now)
-            if n: self.nav("right", n * (6 if self.mode == "channels" else 1), True)
+            if n: self.nav("down", n) if self.mode == "grid" else self.nav("right", n * (6 if self.mode == "channels" else 1), True)
             return
         self.head(self.aim + d); self.rest and GLib.source_remove(self.rest)
         def settle():
@@ -2699,6 +2706,7 @@ class Covers(Gtk.Box):
             self.base = i if self.ring() else max(0, min(i, len(self.games) - 1)); self.head(self.base); return False
         self.rest = GLib.timeout_add(180, settle)
     def wheel(self, _w, e):
+        if self.mode == "grid" and self.zoom and self.zoom(_w, e): return True      # Ctrl and the wheel: the covers' size, as in GTK's Grid
         if e.direction == Gdk.ScrollDirection.SMOOTH: _, x, y = e.get_scroll_deltas(); d = x if abs(x) > abs(y) else y
         else: d = {Gdk.ScrollDirection.UP: -1, Gdk.ScrollDirection.LEFT: -1, Gdk.ScrollDirection.DOWN: 1, Gdk.ScrollDirection.RIGHT: 1}.get(e.direction, 0)
         if d: self.slide(d)
@@ -2738,11 +2746,17 @@ class Covers(Gtk.Box):
         if busy or fading: return True
         self.tick = 0; self.wish(); return False          # at rest: let go of what was only passed on the way
     def cam_aim(self, i=None):
-        """Where the still views are looked at from: a column, a shelf or a page."""
+        """Where the still views are looked at from: a column, a shelf, a page or a row."""
+        own = i is None
         if self.mode in self.ENDLESS: return float((self.cell if i is None else self.closest(i))[0]) if self.loops else (self.columns - 1) / 2
         i = self.target() if i is None else i; N = len(self.games)
         if self.mode == "wall": last = max(0, (N - 1) // 3); edge = (self.span - 1) / 2; return last / 2 if last + 1 <= self.span else edge + math.floor(self.spot(i) - edge + .5) if self.ring() else edge + max(0, min(math.floor(i // 3 - edge + .5), last + 1 - self.span))      # only whole columns
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
+        if self.mode == "grid":                                               # how far down the top of the window is, in covers' heights: it moves only as far as it takes to see the chosen game's row, with its name and with its section's title
+            if not N: return 0.
+            rows, _, total, U, pitch = self.rows_now(); y, s0, _ = rows[self.row_of(i)]; up = y - self.HEAD - .07 if any(a == s0 for a, _ in self.rows_now()[1]) else y - .07; down = y + pitch - .03; top = up if up < self.gtop else down - U if down > self.gtop + U else self.gtop; top = max(0., min(top, total - U))
+            if own: self.gtop = top
+            return top
         return float(i // 12)
     # --- what to draw
     def touch(self, at=None):
@@ -2948,6 +2962,44 @@ class Covers(Gtk.Box):
                 if hinge * math.sin(psi) - (2.6 - z) * math.cos(psi) >= 0: out.pop()      # seen from behind: the box hides it
                 x += one + .72 * e * part
         return out, px, eye, 0., False
+    HEAD = .16
+    def label(self, text, wide, head=False):
+        """Words as a picture, for Grid: a game's name for below its cover, two lines at most, or a section's title. Words of GTK's own would have it mix all of the window again."""
+        z = self.get_scale_factor(); ink = LOOK.get("ink", (.87, .88, .9)); k = f"words:n:{int(head)}:{wide}:{z}:{hexed(ink)}:{text}"
+        if k in self.labels and (k in self.tex or k in self.pics): return k, self.labels[k]
+        gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); l = PangoCairo.create_layout(probe); PangoCairo.context_set_font_options(l.get_context(), gray); font = self.title.get_pango_context().get_font_description().copy(); font.set_size(int((11 if head else 10) * Pango.SCALE)); font.set_weight(Pango.Weight.BOLD if head else Pango.Weight.NORMAL)
+        l.set_font_description(font); l.set_text(text, -1); l.set_width(wide * Pango.SCALE); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-1 if head else -2); l.set_ellipsize(Pango.EllipsizeMode.END); l.set_alignment(Pango.Alignment.LEFT if head else Pango.Alignment.CENTER); W_ = min(wide, l.get_pixel_size()[0] + 4) if head else wide; H_ = l.get_pixel_size()[1] + 4
+        s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_ * z, H_ * z); c = cairo.Context(s); c.scale(z, z); c.set_source_rgba(*ink, .78 if head else .94); c.move_to(0, 2); PangoCairo.show_layout(c, l); s.flush(); self.pics[k] = Gdk.pixbuf_get_from_surface(s, 0, 0, W_ * z, H_ * z); self.labels.pop(k, None); self.labels[k] = W_, H_
+        for old in list(self.labels)[:-600]: self.labels.pop(old); t = self.tex.pop(old, None); t and self.gl and self.gl.forget(t); self.pics.pop(old, None)      # the last 600 stay
+        return k, self.labels[k]
+    def rows_now(self):
+        """Grid's rows: for each how far down it is (in covers' heights), its first game and how many it has; then the sections' titles as (first game, how far down); how high all of it is, how high the window, and how far apart rows are."""
+        w, h = (max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height())) if self.area else (1, 1); N = len(self.games); key = w, h, N, Cover.BOX, tuple(self.heads)
+        if not self.plan or self.plan[0] != key:
+            W_, H_ = Cover.BOX; px = float(H_); cols = max(1, (w - 24 + 18) // (W_ + 18)); pitch = (H_ + 46 + 18) / px; rows, heads, y, i = [], [], 14 / px, 0
+            for title, n in (self.heads if sum(n for _, n in self.heads) == N else [("", N)]):
+                if not n: continue
+                if title: heads.append((i, y)); y += self.HEAD
+                for a in range(i, i + n, cols): rows.append((y, a, min(cols, i + n - a))); y += pitch
+                i += n
+            self.plan = key, (rows, heads, y, h / px, pitch), cols, [r[1] for r in rows], {a: t for (a, _), (t, n) in zip(heads, [x for x in self.heads if x[1] and x[0]])}
+        return self.plan[1]
+    def row_of(self, i): self.rows_now(); return max(0, bisect.bisect_right(self.plan[3], i) - 1)
+    def at_grid(self, w, h):
+        """Windows' Grid with the graphics card: rows of covers as large as they are set, each in its own shape, with its name below, and the sections with their titles. "cam" is how far down the top of the window is."""
+        rows, heads, total, U, pitch = self.rows_now(); was, self.laid_for = getattr(self, "laid_for", None), self.plan[0]; cols = self.plan[2]; W_, H_ = Cover.BOX; px = float(H_); tw = W_ / px; one = tw + 18 / px; out = []; self.gvis = U / pitch
+        if was != self.plan[0]: self.cols = cols; self.cam = self.cam_aim(); GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)
+        c0 = self.cam; left = -(cols - 1) / 2 * one - tw / 2
+        for a, y in heads if self.gl else ():
+            if c0 - self.HEAD < y < c0 + U: n, (nw, nh) = self.label(self.plan[4].get(a, ""), 420, True); out.append(self.item(None, n, left + nw / px / 2, y=U - (y - c0) - nh / px - .02, kind=2, s=(nw / px, nh / px, 1, 1), order=-1))
+        for y, a, n in rows:
+            if y + pitch < c0 or y > c0 + U: continue
+            top = U - (y - c0)
+            for c in range(n):
+                i = a + c; g = self.games[i]; x = (c - (cols - 1) / 2) * one; k = "s:" + self.name(g); s = self.shape.get(k, (2 / 3, 1, 1, 1)); up = self.pop.get(i, 0.); e = self.lit(i, up); sc = min(1 / s[1], tw / s[0]); more = .05 * up
+                out.append(self.item(i, k, x, 0., top - 1 - s[1] * sc * more / 2, scale=sc * (1 + more), light=.88 + .12 * max(up, e), glow=e, rad=.03, order=max(up, e)))
+                if self.gl: q, (nw, nh) = self.label(g["name"], W_ + 10); out.append(self.item(None, q, x, y=top - 1 - (6 + nh) / px, kind=2, s=(nw / px, nh / px, 1, 1), order=-1))
+        return out, px, U / 2, 0., False
     def at_channels(self, w, h):
         """Pages of six by two. Every cover in its own shape, as big as its place allows."""
         tw, th, gap = self.TW, self.TH, self.TG; pw, ph = 6 * tw + 5 * gap, 2 * th + gap; px = min(h / (ph + .20), w / (pw + .50)); out = []; c0 = self.cam; N = len(self.games); full = max(pw + .5, w / px)
@@ -3122,6 +3174,9 @@ class Covers(Gtk.Box):
         a = self.cam_aim(); lo, hi = (min(a, self.cam), max(a, self.cam)) if self.spin else (a, a)
         if m == "wall": n = self.span // 2 + (14 if far else 1) + more; a, b = math.floor(lo) - n, math.floor(hi) + n + 1; return key("s:", by(self.index(a, 0), self.index(b, 0)) if ring else by(a * 3, b * 3))
         if m == "channels": n = (8 if far else 0) + more // 5; return key("s:", by((int(lo) - n) * 12, (int(hi) + n + 1) * 12, t // 12 * 12 + 5.5))
+        if m == "grid":
+            rows, _, _, U, pitch = self.rows_now(); n = ((3 if far else 0) + more // 5) * pitch; seen = [r for r in rows if r[0] + pitch > lo - n and r[0] < hi + U + n] or rows[:1]
+            return key("s:", by(seen[0][1], seen[-1][1] + seen[-1][2])) if rows else []
         n = 2 + more // 5; a, b = (int(lo) - n, int(hi) + n + 1) if far else (math.ceil(lo - 1.7), math.floor(hi + 1.7) + 1)      # far: also the shelves above and below those on screen
         return key("", by(t - 1 - more // 2, t + 2 + more // 2)) + key("b:", by(a * self.cols, b * self.cols))
     def wish(self, now=False):
@@ -7156,7 +7211,12 @@ class Welcome:
         """With the graphics card or without, at once: the moving views get the other kind of drawing area, and the screensaver asks each time it starts."""
         with_gl(); with_gl.on = not with_gl.on; self.save(); self.lit(); s = self.shelf; on = with_gl()
         if on != isinstance(s.area, Gtk.GLArea): s.holder.remove(s.area); on and self.view in MOVING and self.glass(); s.use_gl() if on else s.use_cairo()
+        self.regrid()
         self.say("The graphics card draws the moving views" if with_gl.on else "The moving views are drawn the simple way", 3)
+    def regrid(self):
+        """Grid is drawn by the graphics card, or by GTK: as 3D acceleration says, and by GTK if the card can't."""
+        was = "grid" in MOVING; grid_moves()
+        if was != ("grid" in MOVING) and self.view == "grid" and self.win: self.cur = self.here_id() if self.games else self.cur; self.show()
     def switch_fetch(self): self.fetch = not self.fetch; self.save(); self.lit(); self.arted = False; self.fill_art(); self.say("Missing covers are looked for by themselves" if self.fetch else "Covers are only looked for when you press Find artwork", 3)
     # --- no games at all
     def void_page(self, over):
@@ -7313,7 +7373,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); mast.pack_start(self.tabs, False, False, 0)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
         Cover.art = Covers.art = lambda _w, g: self.game_menu(g, True); self.scroll.connect("scroll-event", self.zoom)
-        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.furnish(self); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
+        self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); grid_moves(); self.shelf.zoom = self.zoom; self.shelf.failed = lambda: (MOVING.discard("grid"), self.view == "grid" and self.show()); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.furnish(self); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); self.gunder, self.lunder = Under(self.body, self.cell_at), Under(self.rows, lambda x, y: self.rows.get_row_at_y(int(y))); [r.a.connect("value-changed", lambda *_, u=u: u.on()) for r, u in ((self.roll, self.gunder), (self.lroll, self.lunder))]; lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
@@ -7913,10 +7973,11 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         else:
             recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
             parts = [("Recently played", recent), ("Favorites", fav), *((o, [g for g in hits if g["group"] == o]) for o in order), ("Others", [g for g in hits if g["group"] not in order])]
-        if self.view != "grid" and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
+        own_grid = self.view == "grid" and "grid" not in MOVING                # GTK's Grid: not while the graphics card draws it
+        if not own_grid and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
         self.boxes = []; now = {g["id"] for g in self.games}; names = ["Recently played", "Favorites", *order, "Others", "Hidden", "All games"]
         wanted = {title or ("All games" if words else {"Recent": "Recently played", **dict.fromkeys(self.sets, "All games")}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
-        for title in names if self.view == "grid" else ():      # cells stay too: with the pictures they have
+        for title in names if own_grid else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
                 l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); has = show_logo(i, title, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
@@ -7931,14 +7992,15 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 c.g = g; c.rank = n; c.add(box); box.show_all(); c.show(); f.add(c)
             keep = {g["id"] for g in games}; [cells[i].hide() if i in now else cells.pop(i).destroy() for i in list(cells) if i not in keep]; f.invalidate_sort()
         self.scroll.get_vadjustment().set_value(0)
-        me = self.hop; self.view == "grid" and GLib.timeout_add(900, lambda: me == self.hop and self.view == "grid" and self.read_ahead() and False)
+        me = self.hop; own_grid and GLib.timeout_add(900, lambda: me == self.hop and self.view == "grid" and "grid" not in MOVING and self.read_ahead() and False)
         for k, b in self.picks.items(): c = b.get_style_context(); c.add_class("on") if k in (self.view, self.theme) else c.remove_class("on")
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
         self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel", "spotlight"} and not self.lost() else 20); self.view in MOVING and self.glass(); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
         last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else None
         self.shelf.quiet = self.lost()
-        if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games(flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
+        self.shelf.heads = [(title, len(games)) for title, games in parts] if self.view == "grid" else []      # Grid has sections also when the graphics card draws it: a game can be there twice, as recently played and with its system
+        if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games([g for _, games in parts for g in games] if self.view == "grid" else flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
         if self.view == "list": self.show_list(flat_hits)
         elif self.lines: [r.destroy() for r in self.lines.values()]; self.lines = {}
         if self.view not in MOVING:
