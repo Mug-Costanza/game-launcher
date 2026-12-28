@@ -1,5 +1,6 @@
 Console logos for All Games. White on transparent, made from Wikimedia Commons SVGs (fetched 2026-12-27):
 drawn 800 px wide, colors replaced by white, small (TM)/(R) marks left out, edges trimmed.
+Stored as 8-bit palette PNGs (256 whites, one for each transparency): the same pixels in two thirds of the bytes.
 Commons lists every one as "Public domain" (simple text/shape logos). They are still trademarks of
 their owners: used here only to label games.
 Another picture works too: name it like the system, e.g. wii-u.png, white on transparent.
