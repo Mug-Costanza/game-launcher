@@ -1575,7 +1575,7 @@ class Covers(Gtk.Box):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL()
-        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
+        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False, priority=GLib.PRIORITY_DEFAULT)
     # --- the list
     def show_games(self, games, first=None, mode=None):
         old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
@@ -4469,7 +4469,7 @@ class Saver(Gtk.EventBox):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL(); self.gl.BACK = 0., 0., 0.; self.over = self.gl.build(GL.BACKV, self.PAST)
-        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False)
+        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False, priority=GLib.PRIORITY_DEFAULT)      # not after all drawing: without OpenGL that may never have a pause
     def tidy(self, a):
         a.make_current()
         if self.part: self.part[1].close(); self.part = None
