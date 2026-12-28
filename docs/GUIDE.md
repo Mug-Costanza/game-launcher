@@ -2,13 +2,13 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#eleven-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
-## Eleven views
+## Twelve views
 
-Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the last two. Cover Flow, Carousel, Wall, Wheel, Infinite Wall and Stadium go around: after the last game comes the first again.
+Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
 
 <table>
 <tr><th width="33%">1 Grid</th><th width="33%">2 Cover Flow</th><th width="33%">3 Carousel</th></tr>
@@ -40,6 +40,8 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the la
 **List** looks like Steam's library: the games on the left, and on the right the chosen one with its picture, what kind of game it is, play time, saves and achievements. Right goes over to its buttons, and left comes back.
 
 <p align="center"><img src="list.webp" width="800" alt="The view List: Portal 2 is chosen, with a wide picture, its cover, buttons, the year, genres and a short description, and below when it was last played and 7 of 13 achievements"></p>
+
+**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get a soft one from the colors of their cover.
 
 **The Infinite Wall** has no end up or down either, and `z` or the right stick tilts it. With fewer than 42 games it shows each one once instead.
 
@@ -76,7 +78,7 @@ There are twenty-six, dark and light. One has Steam's colors, and another, From 
 
 **Console colors**: a switch above the themes in the view menu. The tab of each console then wears that console's own colors, such as indigo for the GameCube (the last picture above) or green for the Game Boy, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 53 systems and is off at first.
 
-<p align="center"><img src="menu.webp" width="560" alt="The view menu: eleven views, the switch Console colors, themes, accent colors, cover sizes, sorting, updates, Save syncing, Details online, clock, ROMs folder and Shortcuts"></p>
+<p align="center"><img src="menu.webp" width="560" alt="The view menu: the views, the switch Console colors, themes, accent colors, cover sizes, sorting, updates, Save syncing, Details online, clock, ROMs folder and Shortcuts"></p>
 
 **Accent color**: eight colors, the theme's own, or any other with Custom, below the themes in the view menu. It colors the open tab, Play, what is switched on and the edge of the chosen game, and stays when you change the theme.
 

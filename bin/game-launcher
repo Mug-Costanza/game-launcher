@@ -1320,7 +1320,7 @@ class GL:
     FRAG = """uniform sampler2D pic; uniform vec4 size; uniform vec4 look; uniform vec4 more; uniform float rad; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
-      if (more.y > 3.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.9, .5, spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - .66 * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach
+      if (more.y > 3.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - .74 * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach
       if (more.y > 2.5) { a = smoothstep(0., .22, -box((uv - .5) * s, s, .12)) * look.w; o = vec4(0., 0., 0., a); return; }
       if (more.y > 1.5) { vec4 t = texture(pic, .5 + m * size.zw); a = t.a * look.w; o = vec4(t.rgb * look.x * a, a); return; }
       c = texture(pic, .5 + m * size.zw).rgb; if (more.y > .5) { c *= (1. - smoothstep(.55, 1.04, abs(spot.x))) * smoothstep(-1.04, .1, spot.y) * (1. - smoothstep(.55, 1.06, spot.y)) * (1. - .72 * smoothstep(-.55, .45, spot.x * more.z)); o = vec4(c * look.x * look.w, look.w); return; }      // a wide picture: into the black at the window's edges, and darker behind the words
@@ -1381,9 +1381,12 @@ class GL:
 
 def dusk():
     """What darkens a picture behind words, the words' color and the accent color on it: the theme's background and its text, or the other way round in a light theme."""
-    a, b, hot = GL.BACK, LOOK.get("ink", (.95, .95, .96)), LOOK.get("hot", (.36, .72, 1)); return (a, b, hot) if sum(b) > sum(a) else (b, a, lighter(hot, b))
-@functools.lru_cache(8)
-def lighter(a, b): h = lambda c: "#" + "".join(f"{round(max(0, min(v, 1)) * 255):02x}" for v in c); return next((rgb(x) for x in (blend(h(a), "#ffffff", k / 20) for k in range(20)) if contrast(x, h(b)) >= 5), (1, 1, 1))
+    a, b, hot = GL.BACK, LOOK.get("ink", (.95, .95, .96)), LOOK.get("hot", (.36, .72, 1)); return on_picture(*((a, b) if sum(b) > sum(a) else (b, a)), hot)
+@functools.lru_cache(64)
+def on_picture(dark, ink, hot):
+    """Those, as dark and as light as it takes: the picture below can be white."""
+    h = lambda c: "#" + "".join(f"{round(max(0, min(v, 1)) * 255):02x}" for v in c); part = lambda c, to, by, least: next((x for x in (blend(h(c), to, k / 20) for k in range(20)) if contrast(x, by) >= least), to)
+    d = part(dark, "#000000", h(ink), 13); i = part(ink, "#ffffff", d, 13); return rgb(d), rgb(i), rgb(part(hot, "#ffffff", d, 5))
 def main_color(p):
     """The strongest color of a picture: the best filled of 125 color boxes, lively colors counting more."""
     p = p.scale_simple(20, 30, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); boxes = {}
@@ -1889,7 +1892,7 @@ class Covers(Gtk.Box):
         return bool(S and now - S[-1][2] < .4 or self.words and now - self.words[-1][5] < .2 or self.strip or any(p[:2] == "w:" for p in self.pics))
     def say(self, w, h):
         """The name, and below it the system's logo and what is known, as one picture: words of their own would have GTK mix all of the window again."""
-        g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and g["group"], w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), self.title.get_pango_context().get_font_description().get_family())
+        g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and g["group"], w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), t.all["more"].get_child().get_pango_context().get_font_description().get_family() if t else None)
         if self.told and self.told[0] == key: return
         new = not self.told or self.told[0][0] != key[0]; room = min(w - 2 * pad, max(560, round(w * .62))); foot -= high + round(max(12, h * .022)); k = "words:%d" % (int(self.words[-1][0][6:]) + 1 if self.words else 0); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); font = Pango.FontDescription(key[-1] or "Sans")
         def line(text, size, bold, wide, lines=1):
@@ -1902,9 +1905,9 @@ class Covers(Gtk.Box):
         facts = line(key[1], small_, False, max(40, room - mw)); W_ = math.ceil(max(name.get_pixel_size()[0], mw + facts.get_pixel_size()[0])) + 12; H_ += 12
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_ * z, H_ * z); c = cairo.Context(s); c.scale(z, z); c.translate(6, 6)
         def draw(x, y, color, a, soft_=False):
-            c.set_source_rgba(*color, a); c.move_to(x, y); PangoCairo.show_layout(c, name); c.move_to(x + mw, y + H_ - 12 - tall_ * 1.2); c.set_source_rgba(*color, a * (1 if soft_ else .9)); PangoCairo.show_layout(c, facts)
+            c.set_source_rgba(*color, a); c.move_to(x, y); PangoCairo.show_layout(c, name); c.move_to(x + mw, y + H_ - 12 - tall_ * 1.2); c.set_source_rgba(*color, a * (1 if soft_ else .94)); PangoCairo.show_layout(c, facts)
             if mark: c.save(); c.translate(x, y + H_ - 12 - tall_ * .7 - mark.get_height() / z / 2); c.scale(1 / z, 1 / z); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), 0, 0); c.restore()
-        [draw(x, y, ink[0], .16, True) for x, y in ((-2, 0), (2, 0), (0, -1), (0, 3), (-1, 2), (1, 2))]; draw(0, 0, ink[1], 1); s.flush()
+        [draw(x, y, ink[0], .3, True) for x, y in ((-1.5, 1), (1.5, 1), (0, 2.5))]; draw(0, 0, ink[1], 1); s.flush()
         self.pics[k] = Gdk.pixbuf_get_from_surface(s, 0, 0, W_ * z, H_ * z); y = foot - H_ + 6; now = self.last or time.monotonic(); keep = self.words[-1:] if new and not self.quick else []
         for q in self.words[:len(self.words) - len(keep)]: p = self.tex.pop(q[0], None); self.gl and p and self.gl.forget(p); self.pics.pop(q[0], None)
         self.words = keep + [(k, pad - 6, y, W_, H_, now if keep else -9)]; self.told = key, y; GLib.idle_add(lambda: self.go() and False)
@@ -2247,7 +2250,7 @@ class Covers(Gtk.Box):
         w, h = size[:2]; dark = dusk()[0]; key = q["k"], w, h, dark, q["glow"]; self.sheets = {k: v for k, v in getattr(self, "sheets", {}).items() if k[0] in self.tex}
         if key not in self.sheets:
             p = self.tex[q["k"]]; s = self.sheets[key] = c.get_target().create_similar(cairo.CONTENT_COLOR, w, h); d = cairo.Context(s); z = q["scale"] * h / p.get_height(); d.translate(w / 2 - p.get_width() * z / 2, (1 - q["y"] - q["scale"]) * h); d.scale(z, z); Gdk.cairo_set_source_pixbuf(d, p, 0, 0); d.get_source().set_filter(cairo.FILTER_BILINEAR); d.get_source().set_extend(cairo.EXTEND_PAD); d.paint(); d.identity_matrix(); y = (1 - q["glow"]) / 2 * h
-            for (x0, y0, x1, y1), stops in (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .75, 0), ((0, .45), (1, 0)))):
+            for (x0, y0, x1, y1), stops in (((0, y - .22 * h, 0, h), ((0, .08), (.35, .4), (1, .87))), ((0, 0, w * .95, 0), ((0, .55), (.45, .42), (1, 0)))):
                 l = cairo.LinearGradient(x0, y0, x1, y1); [l.add_color_stop_rgba(at, *dark, a) for at, a in stops]; d.set_source(l); d.paint()
         c.set_source_surface(self.sheets[key]); c.paint_with_alpha(q["alpha"])
 
@@ -5142,7 +5145,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
         if a: css += accented(a, p)
         css += under_mouse(p, filled(a, p) if a else None, self.over == "Steam" or name == "steam" and not self.over)
-        dark, ink, hot = ("#" + "".join(f"{round(v * 255):02x}" for v in x) for x in dusk()); css += f".deeds .tally label {{ color: {ink}; }} .deeds .tally progress {{ background: {hot}; }} .deeds .tally trough {{ background: {blend(dark, ink, .3)}; }} .deeds .tally:hover, .deeds .tally.aim {{ background: {blend(dark, ink, .18)}; }}"      # on Spotlight's picture
+        dark, ink, hot = ("#" + "".join(f"{round(v * 255):02x}" for v in x) for x in dusk()); css += f".deeds .tally label {{ color: {ink}; }} .deeds .tally progress {{ background: {hot}; }} .deeds .tally trough {{ background: {blend(dark, ink, .3)}; }} .deeds .tally:hover, .deeds .tally.aim {{ background: {blend(dark, ink, .18)}; }}" + (f" .deeds .do:not(.aim):not(:hover) {{ background: {blend(dark, ink, .13)}; }}" if sum(GL.BACK) < 1.5 else "")      # on Spotlight's picture
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
             if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
