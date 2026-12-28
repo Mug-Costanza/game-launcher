@@ -1127,7 +1127,7 @@ window.editor { background: #1e1f22; } .editor label, .editor entry, .editor che
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 .guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide .loud { font-size: 11pt; } .guide .part { padding: 8px 10px; border-radius: 10px; } .guide .part label { font-size: 11pt; font-weight: bold; } .guide button.part.aim, .guide button.flip.aim { box-shadow: inset 0 0 0 2px #8fc7ff; } .guide .flip { background: none; box-shadow: none; padding: 5px 9px; } .guide .do { min-height: 22px; }  .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
-.big { background: #26292e; border-radius: 14px; padding: 12px 24px; } .big .loud { color: #fff; font-size: 13pt; font-weight: bold; } .big .note { font-size: 10.5pt; } label.hello { color: #f2f3f5; font-size: 14pt; } label.hello.small { color: #a7adb7; font-size: 11pt; } .guide button.go { padding: 12px 24px; } .guide button.go label { font-size: 14pt; }
+.void, .void viewport { background: none; } .big { background: #26292e; border-radius: 14px; padding: 12px 24px; } .big .loud { color: #fff; font-size: 13pt; font-weight: bold; } .big .note { font-size: 10.5pt; } label.hello { color: #f2f3f5; font-size: 14pt; } label.hello.small { color: #a7adb7; font-size: 11pt; } .guide button.go { padding: 12px 24px; } .guide button.go label { font-size: 14pt; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
@@ -4954,7 +4954,7 @@ class Welcome:
     # --- no games at all
     def void_page(self, over):
         """In the middle of the empty window: what to do, in plain words. It goes away as soon as there are games."""
-        v = self.void = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); v.on = []; v.has = None; over.add_overlay(v)
+        v = self.void = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); v.get_style_context().add_class("void"); v.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10); v.add(v.box); v.on = []; v.has = None; over.add_overlay(v)      # it scrolls in a small window with large text
     def lost(self): return self.looked and not self.hello and self.group == "All" and all(g["group"] == "Emulators" for g in self.games)
     def void_show(self, on):
         """The page's buttons depend on what is here: so they are made again when that changes."""
@@ -4964,14 +4964,14 @@ class Welcome:
             return
         has = has_steam(), gone; new = has != v.has
         if new:
-            v.has = has; at = v.on.index(self.bar) if self.bar in v.on else -1; at >= 0 and self.aim(None); [w.destroy() for w in v.get_children()]; v.on = []
+            v.has = has; at = v.on.index(self.bar) if self.bar in v.on else -1; at >= 0 and self.aim(None); [w.destroy() for w in v.box.get_children()]; v.on = []
             for t, k in (("Welcome to All Games" if self.first else "No games here yet", "title"), (f"The folder with your games isn't there: {gone}. If it's on another drive, connect that drive." if gone else "All Games shows the games that are on this computer, and it didn't find any yet. What do you want to do?", "hello")):
-                l = Gtk.Label(label=t, wrap=True, max_width_chars=52, justify=Gtk.Justification.CENTER, margin_bottom=8); l.get_style_context().add_class(k); k == "title" and l.get_style_context().add_class("big-title"); v.add(l)
+                l = Gtk.Label(label=t, wrap=True, max_width_chars=52, justify=Gtk.Justification.CENTER, margin_bottom=8); l.get_style_context().add_class(k); k == "title" and l.get_style_context().add_class("big-title"); v.box.add(l)
             for t, about, do in (("Open Steam", "Install a game there, and it shows up here.", lambda: (spawn(["steam"]), self.say("Opening Steam\u2026", 5))) if has[0] else ("Get Steam", "The largest shop for computer games. Many are free.", self.get_steam),
                                  ("I have games in a folder", "Game files for old consoles, also called ROMs. Show me the folder.", self.choose_roms), ("Add one game", "Choose a game's file or an installed program.", self.add_game), ("Look again", "After you installed or copied something.", self.look_again)):
-                b = Gtk.Button(can_focus=False); b.get_style_context().add_class("big"); q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2); b.add(q); b.get_accessible().set_name(t); b.connect("clicked", lambda _b, do=do: do()); v.add(b); v.on.append(b)
+                b = Gtk.Button(can_focus=False); b.get_style_context().add_class("big"); q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2); b.add(q); b.get_accessible().set_name(t); b.connect("clicked", lambda _b, do=do: do()); v.box.add(b); v.on.append(b)
                 for x, k in ((t, "loud"), (about, "note")): l = Gtk.Label(label=x, xalign=0); l.get_style_context().add_class(k); q.add(l)
-            for w in v.get_children(): w.show_all()
+            v.get_child().show_all()
         was = v.get_visible(); v.show(); (not was or new) and not self.typing() and self.aim(v.on[0])
         if not was: GLib.timeout_add_seconds(4, lambda: bool(self.win) and v.get_visible() and (self.busy or self.adding or self.refresh(), True)[1])
     def wake(self, a):
@@ -4992,7 +4992,7 @@ class Welcome:
         need = lacking(g)
         if not need: return False
         name, cores = need; app = g["app"]; close = ("Not now", self.panel.close); s = g["system"]; site = lambda n: (f"Open {n}'s website", lambda: (self.panel.close(), self.visit(SITES[app]))); self.settle()
-        what, source = THEIRS.get(s, ("", "")); then = " Then " + (f"{name or 'RetroArch'} opens, and you can give it that file." if app != RETRO else "All Games shows you where that file goes.") if what else " Then the game starts by itself."; own = f"{g['group']} games also need {what}. It comes from {source}; All Games can't get it." if what else ""
+        what, source = THEIRS.get(s, ("", "")); then = " Then " + (f"{name or 'RetroArch'} opens, and you give it one file that only you have." if app != RETRO else "All Games shows you where to put one file that only you have.") if what else " Then the game starts by itself."; own = f"{g['group']} games also need {what}. It comes from {source}; All Games can't get it." if what else ""
         if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
         elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
         elif not sys.platform.startswith("linux"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free. Install it from its website, then start the game again.", own, site(name), close)
@@ -5560,6 +5560,7 @@ class Launcher(Gtk.Application, Welcome, Night, Details, Achievements, Gear, Sav
     def aim(self, w):
         for x, on in ((self.bar, False), (w, True)):
             if x: c = x.get_style_context(); c.add_class("aim") if on else c.remove_class("aim")
+        if w in self.void.on: y = w.translate_coordinates(self.void.box, 0, 0); y and self.void.get_vadjustment().clamp_page(y[1] - (999 if w is self.void.on[0] else 10), y[1] + w.get_allocated_height() + 10)
         self.bar = w; self.typed.set_text(self.at_rest() if not w else "Enter to choose, Esc to go back"); self.hint(); return True
     def rise(self, go, again=False):
         """Do a step up. If there was nothing above, and the key isn't just being held, go on into the header."""
