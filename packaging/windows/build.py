@@ -18,7 +18,7 @@ for d in ("lib/girepository-1.0", "lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/font
     if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors"))
 shutil.copy(work + "/x/run/PACKAGES.txt", rt)
 # --- GStreamer, for trailers: only the plugins that an HLS film with H.264 and AAC needs, out of some 240
-PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad"
+PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad"
 for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"]), ("lib/girepository-1.0", ["Gst-1.0.typelib", "GstBase-1.0.typelib", "GstVideo-1.0.typelib"])):
     os.makedirs(f"{rt}/{d}", exist_ok=True); [shutil.copy(f"{film}/{d}/{n}", f"{rt}/{d}") for n in l]
 def imports(f):

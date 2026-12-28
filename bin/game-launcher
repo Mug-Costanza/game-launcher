@@ -4327,12 +4327,13 @@ def direct(G):
     """A video output that draws straight into a window of its own on the graphics card, or None. Through GTK the processor would have to paint every picture, and the launcher's window with it."""
     try: gi.require_version("GstVideo", "1.0"); from gi.repository import GstVideo
     except (ImportError, ValueError): return None
-    if SYS == "mac" or direct.off or SYS == "linux" and not isinstance(Gdk.Display.get_default(), GdkX11.X11Display): return None
-    for n in ("xvimagesink", "glimagesink") if SYS == "linux" else ("d3d11videosink",):                                   # the first one takes the processor least; not every graphics driver has it
+    if SYS == "mac" or SYS == "linux" and not isinstance(Gdk.Display.get_default(), GdkX11.X11Display): return None
+    for n in ("xvimagesink", "glimagesink") if SYS == "linux" else ("d3d11videosink", "d3dvideosink"):                                   # the first one takes the processor least; not every graphics driver has it
+        if n in direct.bad: continue
         see = G.ElementFactory.make(n); ok = see and hasattr(see, "set_window_handle") and see.set_state(G.State.READY) != G.StateChangeReturn.FAILURE; see and see.set_state(G.State.NULL)
         if ok: return G.ElementFactory.make(n)
     return None
-direct.off = False
+direct.bad = set()                                                            # what gave an error on this computer, on Windows
 class Film:
     """A trailer in a panel, with what a video player has. The film can fill the window's whole screen; its controls then lie over it and go away by themselves."""
     KEYS = {"space": "play", "comma": "back", "period": "on", "f": "full", "F11": "full", "m": "mute", "minus": "softer", "plus": "louder", "equal": "louder", "0": "start", "Home": "start"}
@@ -4460,7 +4461,7 @@ class Film:
         if m.type == T.EOS: self.over = True; self.playing = False; self.goal = None; self.waiting = False; self.p.set_state(self.G.State.PAUSED); self.long and self.show(self.long); self.b["play"].queue_draw(); self.wake(); self.app.panel.aim(self.b["play"])
         elif m.type == T.ERROR:
             print("trailer:", m.parse_error()[0].message, file=sys.stderr)
-            if SYS == "win" and self.own and not self.begun: direct.off = True; a = self.app; a.panel.close(); GLib.idle_add(lambda: a.trailer(self.g) and False); return      # its graphics driver can't do that: once more, drawn by GTK
+            if SYS == "win" and self.own and not self.begun: direct.bad.add(self.own.get_factory().get_name()); a = self.app; a.panel.close(); GLib.idle_add(lambda: a.trailer(self.g) and False); return      # its graphics driver can't do that: once more with the next output, the last one is GTK's
             self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.app.panel.tell("The trailer can't be played now. Try again later.")
         elif m.type == T.BUFFERING:
             low = m.parse_buffering() < 100                                  # hundreds of these come at once: only a change counts
