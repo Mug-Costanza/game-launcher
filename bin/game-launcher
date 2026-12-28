@@ -3078,7 +3078,7 @@ class Extras:
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); self.panel.connect("hide", lambda *_: hasattr(self, "sifter") and self.opened(self.sifter, False)); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
-    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470))), self.hint()); return False      # the menu has to fit in the window
+    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470 - (self.films is not False) * round(50 * self.text / 100)))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
     # --- what is in the hand: a controller, or keyboard and mouse
     def use(self, hand):
@@ -3134,9 +3134,11 @@ class Extras:
         self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips = {}, {}, {}, {}, {}, []      # the buttons of the settings that are on the screen now
         def dots(w, c):                                                      # some consoles' colors, so that it is seen what this does
             for n, k in enumerate(("Steam", "GameCube", "PlayStation 2", "Xbox", "Wii")): q = console_look(k)[1].split(); c.arc(9 + n * 15, w.get_allocated_height() / 2, 8, 0, 6.2832); c.set_source_rgb(*rgb(q[2])); c.fill_preserve(); c.set_source_rgba(.6, .6, .6, .9); c.set_line_width(1); c.stroke()
-        b = self.painter = Gtk.Button(tooltip_text="The tabs of consoles and Steam have their own colors, and the other tabs your theme", margin_top=6, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: self.consoles()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label="Console colors", xalign=0); l.get_style_context().add_class("loud"); v.add(l); self.other = Gtk.Label(xalign=0); self.other.get_style_context().add_class("note"); v.add(self.other); row.pack_start(v, True, True, 0)
-        a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); row.pack_start(a, False, False, 0); row.pack_start(self.rocker(lambda: self.by_console), False, False, 0); menu.attach(b, 0, 3, 3, 1)
-        row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 5, 3, 1)
+        def line(y, name, tip, do, on, *art):
+            b = Gtk.Button(tooltip_text=tip, margin_top=6 if y == 3 else 0, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: do()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); note = Gtk.Label(xalign=0); note.get_style_context().add_class("note"); v.add(note); row.pack_start(v, True, True, 0); [row.pack_start(w, False, False, 0) for w in (*art, self.rocker(on))]; menu.attach(b, 0, y, 3, 1); return b, note
+        a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); self.painter, self.other = line(3, "Console colors", "The tabs of consoles and Steam have their own colors, and the other tabs your theme", self.consoles, lambda: self.by_console, a)
+        self.runner, self.running = line(4, "Trailers", "When you rest on a game for a moment, its trailer takes the place of the large picture, without sound", self.switch_trailers, lambda: self.trails and not self.trailless()); self.runner.show_all(); self.runner.set_no_show_all(True); self.menu.connect("map", lambda *_: self.trail_lit())
+        row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 6, 3, 1)
         for name, pic, text, tip, do in (("filler", "fullscreen", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "settings", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
             b = worded(Gtk.Button(hexpand=True), pic, text); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
     def chapter(self, k):
@@ -3158,9 +3160,9 @@ class Extras:
         def flip(name, on, do):
             b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); self.flips.append(b); return [b]
         def away(text, do): return [button(text, "", lambda: self.beyond(do))]
-        if k == "looks": return [("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
+        if k == "looks": return [*([("Trailers in the background", self.trailless() or "In List and Spotlight, without sound", flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers))] if self.films is not False else []),
+            ("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
-            ("Trailers in the background", "In List and Spotlight, without sound", flip("Trailers in the background", lambda: self.trails, self.switch_trailers)),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
             ("Full screen", "Without a title bar", flip("Full screen", lambda: self.full, self.full_screen)),
             ("Clock", "At the top right", pick(self.binder, [(k, {"": "Like the system"}.get(k, n), "", lambda k=k: self.set_clock(k)) for k, n in CLOCKS])),
@@ -3189,7 +3191,7 @@ class Extras:
             for b in l: b.room = 0; b in self.hues.values() and isinstance(b.get_child(), Gtk.DrawingArea) and b.get_style_context().add_class("hue")                                             # as wide as it needs to be
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
         p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
-        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(554 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
+        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(604 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
     def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips)]
     def lit(self):
         """Mark what is chosen."""
@@ -3197,8 +3199,8 @@ class Extras:
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
         self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
-        q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on")
-    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
+        q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on"); self.trail_lit()
+    def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [[b] for b in (self.runner,) if b.get_visible() and b.get_sensitive()] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
     def set_clock(self, k): self.hours = k; self.lit(); self.tell(); self.save()
     # --- how large the text is
     def text_size(self, k): self.text = k; self.spell(); self.lit(); self.save()
@@ -5038,7 +5040,14 @@ class Details:
         self.settle(); self.film = Film(self, self.films, g, TRAILERS + self.facts[g["id"]]["trailer"])
     def switch_trailers(self):
         self.trails = not self.trails; self.save(); self.lit(); self.behind.look()
-        self.say("Rest on a game for a moment, and its trailer plays behind it" if self.trails and self.online and gliding() else "" if not self.trails else "Trailers need \u201cLook up details online\u201d, under Games" if not self.online else "The system's animations are switched off, so no trailers play", 4 if self.trails else .01)
+        self.say("Rest on a game in List or Spotlight for a moment, and its trailer plays" if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
+    def trailless(self):
+        """What is missing for them, or nothing."""
+        return "" if self.online else "Needs \u201cLook up details online\u201d: Settings, Games"
+    def trail_lit(self):
+        """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
+        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or ("On. They play in List and Spotlight, without sound" if on else "Off. Play behind the picture in List and Spotlight")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
+        [x.set_sensitive(not why) for x in self.flips if x.named == "Trailers in the background"]
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
@@ -6295,7 +6304,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def dress(self, top, menu, css):
         """What themes and the clock add to the window: the buttons below the views, and the date and time at the top right."""
         self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop)
-        self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); Roller(box); menu.attach(box, 0, 4, 3, 1); self.theme_buttons()
+        self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); Roller(box); menu.attach(box, 0, 5, 3, 1); self.theme_buttons()
         self.extras(menu)
         menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint(), self.behind.look())
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
