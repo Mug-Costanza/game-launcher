@@ -148,6 +148,30 @@ class Platforms(unittest.TestCase):
             put(h + "/C/RetroArch-Win64/retroarch.exe"); self.assertIsNone(m.lacking(g["Block Hero"])); self.assertIn("Online Updater", m.trouble(g["Block Hero"])); self.assertTrue(all(x[2] in m.SITES for x in m.SYSTEMS.values()))
             m.keep_roms(h + "/D/ROMs"); self.assertEqual(m.rom_folder(), h + "/D/ROMs"); self.assertTrue(m.store("menu-x", 1)[0].startswith(m.DATA)); self.assertEqual(m.brief("D:/ROMs/nes"), "D:\\ROMs\\nes")
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(m.os.path, "isdir", lambda d: d in ("C:/", "D:/")): self.assertEqual(m.drives(), ["C:", "D:"])
+    def test_pc_folder(self):
+        """The folder PC among the ROMs: what can be played on each system, how it starts, and what is gone."""
+        h = self.home; top = h + "/Games/ROMs/"; P = top + "PC/"; pe = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0"; dos = b"MZ" + bytes(100); elf = b"\x7fELF" + bytes(20)
+        put(P + "Rock Run/RockRun.exe", pe); put(P + "Rock Run/setup.exe", pe); put(P + "Rock Run/RockRun.x86_64", elf); put(P + "Two Ways v1.2/bin/Two Ways.exe", pe); put(P + "Two Ways v1.2/start.sh", "#!/bin/sh\n")
+        put(P + "Penguin/Penguin.AppImage", elf); put(P + "Penguin/penguin", elf); put(P + "Old Maze/MAZE.EXE", dos); put(P + "Loose Star.exe", pe); put(P + "Link.lnk", b"L"); put(P + "Mine/mine.exe", pe); put(top + "dos/Dig/DIG.COM", b"x"); put(top + "dos/Dig/SETUP.EXE", dos); app(P + "Pear.app", "pear"); app(P + "Plum/Plum.app", "plum")
+        for p, want in (("linux", {"Rock Run", "Two Ways", "Penguin", "Loose Star"}), ("darwin", {"Pear", "Plum"}), ("win32", {"Rock Run", "Two Ways", "Loose Star", "Link"})):
+            env = {"LOCALAPPDATA": h + "/L", "APPDATA": h + "/R", "ProgramFiles": h + "/PF", "SystemDrive": h + "/C"}
+            with mock.patch.object(subprocess, "run"): m = self.load(p, env)
+            os.makedirs(m.DATA, exist_ok=True); m.keep_own({"1": {"name": "Mine", "how": "program", "file": (P + "Mine/mine.exe").replace("/", "\\") if p == "win32" else P + "Mine/mine.exe"}})
+            with mock.patch.object(m, "USUAL_ROMS", [h + "/Games/ROMs"]), mock.patch.dict(os.environ, env):
+                g = {x["name"]: x for x in m.pc_folder_games()}; self.assertEqual(set(g), want, p); d = {x["name"]: x for x in m.rom_games() if x["system"] == "dos"}; self.assertEqual(set(d), {"Old Maze", "Dig"}); self.assertEqual(d["Dig"]["file"], top + "dos/Dig/DIG.COM"); self.assertIn("dosbox_pure_libretro" + m.LIB, " ".join(d["Dig"]["cmd"]))
+                if p == "linux": self.assertEqual(g["Rock Run"]["cmd"], [P + "Rock Run/RockRun.x86_64"]); self.assertIn("wine", g["Loose Star"]["cmd"]); continue
+                if p == "darwin": self.assertEqual(g["Plum"]["cmd"], ["open", P + "Plum/Plum.app"]); continue
+                self.assertEqual(g["Rock Run"]["cmd"], ["open", P + "Rock Run/RockRun.exe", "", P + "Rock Run"]); self.assertEqual(g["Two Ways"]["cmd"][1], P + "Two Ways v1.2/bin/Two Ways.exe"); self.assertEqual(g["Two Ways"]["folder"], P + "Two Ways v1.2"); self.assertNotIn("folder", g["Loose Star"])
+                self.assertIsNone(m.trouble(g["Rock Run"])); self.assertEqual(m.launch(g["Rock Run"], "-windowed")[0], ["open", P + "Rock Run/RockRun.exe", "-windowed", P + "Rock Run"]); self.assertEqual(m.gone(g["Rock Run"]), ""); os.remove(P + "Rock Run/RockRun.exe"); m.pc_folder.at = -99.; self.assertEqual(m.gone(g["Rock Run"]), "gone")
+                self.assertEqual(m.gone(d["Dig"]), ""); os.remove(top + "dos/Dig/DIG.COM"); self.assertEqual(m.gone(d["Dig"]), "gone"); self.assertEqual(m.gone({"id": "rom:nes:x", "file": "Q:/ROMs/nes/x.nes"}), "drive"); m.rom_folders(); self.assertNotIn("Linux", open(top + "Which folder is which.txt").read()); self.assertEqual(m.KEPT, m.CACHE)
+    def test_gone_and_films(self):
+        """Uninstalled games of stores and of Steam, on Windows; and videos beside the ROMs."""
+        h = self.home; env = {"LOCALAPPDATA": h + "/L", "ProgramFiles": h + "/PF", "ProgramFiles(x86)": h + "/PF86", "ProgramData": h + "/D", "APPDATA": h + "/R"}; S = h + "/PF86/Steam"; steam(S, h + "/lib"); self.item(h + "/D/Epic", "Orbit")
+        with mock.patch.object(subprocess, "run"): m = self.load("win32", env)
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: []), mock.patch.object(m, "opens", return_value=True):
+            g = self.quiet(m)[0]; self.assertEqual(m.gone(g["Orbit"]), ""); __import__("shutil").rmtree(h + "/Epic/Orbit"); self.assertEqual(m.gone(g["Orbit"]), "gone"); f = h + "/lib/steamapps/appmanifest_1000.acf"; self.assertEqual(m.gone(g["Star Miner"]), "")
+            put(f, open(f).read().replace('"StateFlags" "4"', '"StateFlags" "1026"')); self.assertEqual(m.gone(g["Star Miner"]), "busy"); os.remove(f); self.assertEqual(m.gone(g["Star Miner"]), "gone")
+            r = m.rom_folder(); put(r + "/nes/videos/Block Hero (USA)-video.mp4"); put(os.path.dirname(r) + "/downloaded_media/gc/videos/Wind Isle (USA).mp4"); found = m.local_films(self.quiet(m)[0].values()); self.assertEqual(sorted(os.path.basename(x) for x in found.values()), ["Block Hero (USA)-video.mp4", "Wind Isle (USA).mp4"])
     def test_xinput(self):
         with mock.patch.object(subprocess, "run"): m = self.load("win32", {"LOCALAPPDATA": self.home + "/L"})
         seen = []; pad = m.XPad(seen.append); now = {"b": 0, "lt": 0, "x": 0, "y": 0}
