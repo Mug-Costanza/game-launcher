@@ -15,3 +15,5 @@ For whoever helps with this PC:
 If something goes wrong, messages.log and games.log in %LOCALAPPDATA%\All Games say why.
 More places to look in: one folder a line in rom-folders.txt or emulator-folders.txt there.
 The parts this is made with, and their licenses, are in the runtime folder: PACKAGES.txt and share\licenses.
+
+All Games is an independent project. It isn't affiliated with, sponsored by or endorsed by Nintendo, Sony, Microsoft, Sega, Atari, Valve or any other company named or shown here. Their names and logos are their trademarks and only say what a game is for.

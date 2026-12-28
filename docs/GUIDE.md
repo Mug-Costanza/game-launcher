@@ -78,7 +78,7 @@ There are thirty-two, dark and light. Seven look like Steam, GameCube, Wii, Wii 
 
 **Console colors**: a switch above the themes in the view menu. The tab of each console then looks like that console, such as neon violet for the GameCube (the last picture above), charcoal with the four colors of the logo for the Nintendo 64 or glowing green for the Xbox, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 54 systems and is off at first.
 
-<p align="center"><img src="menu.webp" width="560" alt="The view menu: eleven views, the switch Console colors, themes, Full screen and Settings"></p>
+<p align="center"><img src="menu.webp" width="560" alt="The view menu: twelve numbered views, the switch Console colors, themes, Full screen and Settings"></p>
 
 **Accent color**: eight colors, the theme's own, or any other with Custom, in Settings. It colors the open tab, Play, what is switched on and the edge of the chosen game, and stays when you change the theme.
 

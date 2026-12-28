@@ -26,7 +26,7 @@ WHERE WINDOWS DIFFERS (search bin\game-launcher for these)
 - with_gl              whether OpenGL is used
 - PADS_HERE            controllers, through XInput
 - Card                 the card while a game starts
-bin\game-artwork is the second program (Find artwork). packaging\windows\start.c is the small .exe that starts Python.
+bin\game-artwork is the second program (Find artwork). packaging\windows\start.c is the small .exe that starts Python, and start.py beside it takes the program's ready-made code, or its text if you changed that.
 tests\test_platforms.py checks what is found and how it starts; it only runs on Linux.
 docs\DEVELOPING.md explains the rest.
 

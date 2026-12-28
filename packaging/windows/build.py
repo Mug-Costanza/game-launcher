@@ -73,6 +73,8 @@ if kinds - set(open(work + "/kinds.txt").read().split()): sys.exit(f"No reader l
 app = top + "/app"; [os.makedirs(f"{app}/{d}") for d in ("bin", "icons", "logos")]
 for d in ("bin", "icons", "logos"):
     for f in glob.glob(f"{repo}/{d}/*"): os.path.isfile(f) and shutil.copy(f, f"{app}/{d}")
+# The two programs' code is made ready here, with the hash of their text: start.py takes it only if that still fits
+shutil.copy(here + "/start.py", app + "/bin"); [wine(rt + "/bin/python.exe", "-I", "-B", "-c", f"import py_compile as p; p.compile('{n}', doraise=True, invalidation_mode=p.PycInvalidationMode.CHECKED_HASH)", cwd=app + "/bin") for n in ("game-launcher", "game-artwork")]; assert len(glob.glob(app + "/bin/__pycache__/*.pyc")) == 2
 shutil.copy(here + "/README.txt", top); open(top + "/README.txt", "r+b").write(open(here + "/README.txt", "rb").read().replace(b"\n", b"\r\n"))
 os.makedirs(work + "/exe", exist_ok=True)
 for name, prog in (("All Games", "game-launcher"), ("Game Artwork", "game-artwork")):
