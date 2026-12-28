@@ -55,6 +55,11 @@ class Platforms(unittest.TestCase):
             with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("isn't installed", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))
             for running, ident, want in ((1000, "1000,0", True), (0, "1000,0", False), (5, "1000,0", False), (5, f"{3000000000 << 32 | 0x02000000},3000000000", True)):
                 with mock.patch.object(m, "registry", return_value=running): self.assertEqual(m.still_on("steam", ident)(), want)
+    def test_new_on_windows(self):
+        """Launch options, folders of the emulators, updates and trailers, which differ there."""
+        m = self.load("win32", {"LOCALAPPDATA": self.home + "/AppData/Local", "APPDATA": self.home + "/AppData/Roaming"}); put(self.home + "/Documents/Dolphin Emulator/Config/Dolphin.ini"); l = self.load("linux")
+        self.assertEqual(m.split_words(r'-a "C:\\My Games\\x" -b'), ["-a", r"C:\\My Games\\x", "-b"]); self.assertFalse(m.Updates.ours()); self.assertEqual((m.SYSTEM, m.PACKAGE), ("", "")); self.assertTrue(m.CACHE.startswith(m.DATA)); self.assertTrue(l.CACHE.endswith("/.cache/game-launcher"))
+        self.assertEqual(l.place(l.DOLPHIN, "config/dolphin-emu/GCPadNew.ini"), f"{self.home}/.var/app/{l.DOLPHIN}/config/dolphin-emu/GCPadNew.ini"); self.assertNotIn(".var", str(m.place(m.DOLPHIN, "config/dolphin-emu/GCPadNew.ini")))
     def item(self, top, name, **more):
         """One of Epic's notes about an installed game, with its folder."""
         d = f"{self.home}/Epic/{name}"; os.makedirs(d, exist_ok=True)
