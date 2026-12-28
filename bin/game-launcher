@@ -57,10 +57,20 @@ def come_back(kind, ident, place, game=""):
         if game and (seen - since >= 60 or gone == 3 and seen > since): add_time(game, seen - since); since = seen      # each minute, in case the PC is switched off
     if not mine(): return
     os.environ["GAME_LAUNCHER_BACK"] = place; os.execv(sys.argv[0], [sys.argv[0]])
+def saves_after(kind, ident, who):
+    """Also on its own and small: waits until an emulator's game has closed, then syncs its saves."""
+    last = []; gone = 0; end = time.monotonic() + 60
+    def on():
+        if not any(plays(str(p), kind, ident) for p in last): last[:] = running(kind, ident)
+        return bool(last)
+    while not on() and time.monotonic() < end: time.sleep(1)
+    while gone < 3: time.sleep(1); gone = 0 if on() else gone + 1
+    os.execv(sys.argv[0], [sys.argv[0], "--saves", "after", who])
+if sys.argv[1:2] == ["--saves-after"]: saves_after(*sys.argv[2:5]); sys.exit()
 if sys.argv[1:2] == ["--come-back"]: come_back(*sys.argv[2:6]); sys.exit()
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
-import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, tempfile, urllib.parse
+import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
@@ -350,6 +360,381 @@ class Sync:
         for name, n in left.items():
             if n: return f"Sending saves to {name}" if up[name] else f"{n} save file{'s' * (n > 1)} waiting for {name}, which is offline"
         away = [n for n in up if not up[n]]; return f"Saves sent, {away[0]} is offline" if away else "Saves synced with " + " and ".join(up)
+
+# --- save syncing: which files are an emulator's saves. This lists what is included; its keys, logins, BIOS and system files are in none of these
+@functools.lru_cache(None)
+def save_sets():
+    """{key: the folder of one kind of saves}. what: patterns under it; deep: how many folders make one game's save, which is then kept or replaced as a whole (0: each file by itself)."""
+    out = {}; any_ = lambda *ends: "|".join(p + "*." + e for e in ends for p in ("", "**/"))
+    def add(key, who, app, name, at, what, deep=0, only="", state=False): out[key] = dict(key=key, who=who, app=app, name=name, at=f"{HOME}/.var/app/{app}/{at}" if app else HOME + at, what=what.split("|"), deep=deep, only=only.split(), state=state)
+    for key, who, app in (("dolphin", "Dolphin", "org.DolphinEmu.dolphin-emu"), ("primehack", "PrimeHack", PRIMEHACK)):
+        d = "data/dolphin-emu/"; add(key + "-gc", who, app, "GameCube", d + "GC", "*/Card ?/*.gci|MemoryCard?.*.raw", 0, "gc"); add(key + "-wii", who, app, "Wii", d + "Wii/title", "|".join(f"0001000{n}/*/data/**" for n in (0, 1, 4)), 2, "wii")
+        add(key + "-gba", who, app, "Game Boy Advance", d + "GBA/Saves", "*.sav", 0, "gc"); add(key + "-states", who, app, "Save states", d + "StateSaves", "*.s[0-9][0-9]", 0, "gc wii", True)
+    add("cemu", "Cemu", "info.cemu.Cemu", "Wii U", "data/Cemu/mlc01/usr/save", "|".join(f"0005000{n}/*/{d}/**" for n in (0, 2) for d in ("user", "meta")), 2)
+    d = "data/RMG/Save/"; add("n64", "RMG", "com.github.Rosalie241.RMG", "Nintendo 64", d + "Game", any_("eep", "mpk", "sra", "fla", "srm", "sav")); add("n64-states", "RMG", "com.github.Rosalie241.RMG", "Save states", d + "State", any_("st[0-9]", "state"), state=True)
+    d = "data/azahar-emu/"; add("3ds", "Azahar", "org.azahar_emu.Azahar", "Nintendo 3DS", d + "sdmc/Nintendo 3DS", "*/*/title/*/*/data/**|*/*/extdata/*/*/**", 5); add("3ds-states", "Azahar", "org.azahar_emu.Azahar", "Save states", d + "states", any_("cst"), state=True)
+    d = "config/PCSX2/"; add("ps2", "PCSX2", "net.pcsx2.PCSX2", "PlayStation 2", d + "memcards", "*.ps2|*.ps2/**", 1); add("ps2-states", "PCSX2", "net.pcsx2.PCSX2", "Save states", d + "sstates", "*.p2s", state=True)
+    d = "config/ppsspp/PSP/"; add("psp", "PPSSPP", "org.ppsspp.PPSSPP", "PSP", d + "SAVEDATA", "*/**", 1); add("psp-states", "PPSSPP", "org.ppsspp.PPSSPP", "Save states", d + "PPSSPP_STATE", "*.ppst|*.jpg", state=True)
+    d = "data/melonDS/"; add("nds", "melonDS", "net.kuribo64.melonDS", "Nintendo DS", d + "saves", any_("sav")); add("nds-states", "melonDS", "net.kuribo64.melonDS", "Save states", d + "states", any_("ml[0-9]"), state=True)
+    add("dreamcast", "Flycast", "org.flycast.Flycast", "Dreamcast", "data/flycast", "*vmu_save_??.bin|*.nvmem|*.eeprom"); add("dreamcast-states", "Flycast", "org.flycast.Flycast", "Save states", "data/flycast", "*.state", state=True)
+    d = "config/retroarch/"; add("retroarch", "RetroArch", RETRO, "Saves", d + "saves", any_(*"srm sav rtc eep sra fla mpk mcr mcd mc ldci dsv bkr bcr brm nv hi flash ngf gci ps2".split(), "[A-D][0-9].bin")); add("retroarch-states", "RetroArch", RETRO, "Save states", d + "states", any_("state", "state[0-9]", "state[0-9][0-9]", "state.auto", "state.png", "state[0-9].png", "state[0-9][0-9].png", "state.auto.png"), state=True)
+    d = "config/rpcs3/"; add("ps3", "RPCS3", "net.rpcs3.RPCS3", "PlayStation 3", d + "dev_hdd0/home", "*/savedata/*/**", 3); add("ps3-states", "RPCS3", "net.rpcs3.RPCS3", "Save states", d + "savestates", any_("SAVESTAT", "SAVESTAT.*"), state=True)
+    add("xbox360", "Xenia", None, "Xbox 360", "/Games/Xenia/app/content", "*/????????/00000001/**|*/????????/Headers/00000001/**", 2); return out
+NOT_SYNCED = {"app.xemu.xemu": "Xbox (xemu keeps them inside a whole hard disk, with system files)", "io.github.ryubing.Ryujinx": "Switch (Ryujinx numbers its saves differently on each computer)"}
+def pattern(p): return "".join({"**": ".*", "*": "[^/]*", "?": "[^/]"}.get(t) or (t if t[0] == "[" and len(t) > 1 else re.escape(t)) for t in re.findall(r"\*\*|\[[^]/]+\]|.", p))
+def emulator_of(g): return next((s["who"] for s in save_sets().values() if (s["app"] == g.get("app") if s["app"] else g.get("system") == "xbox360" or g["id"] == "emulator:Xenia")), None)      # the one whose saves this game has, or None
+def tool(name): return shutil.which(name, path=os.pathsep.join((os.environ.get("PATH", os.defpath), HOME + "/.local/bin", HOME + "/bin")))
+def has_syncthing(): return bool(tool("syncthing")) or installed("me.kozec.syncthingtk") or installed("com.github.zocker_160.SyncThingy")
+def syncthing_text(): return next((t for t in (read(HOME + p) for p in ("/.local/state/syncthing/config.xml", "/.config/syncthing/config.xml")) if t), "")
+def syncthing_paths():
+    """The folders that Syncthing shares with another device, from its settings, so also while it isn't running."""
+    if not has_syncthing(): return []
+    import html; t = re.sub(r"<defaults>.*?</defaults>", "", syncthing_text(), flags=re.S)
+    return [os.path.realpath(os.path.expanduser(html.unescape(a))) for a, inside in re.findall(r'<folder\b[^>]*?\bpath="([^"]*)"[^>]*>(.*?)</folder>', t, re.S) if inside.count("<device ") > 1]
+def within(a, b): return a == b or a.startswith(b.rstrip("/") + "/")
+def touching(a, paths): return any(within(a, p) or within(p, a) for p in paths)
+SAVED = DATA + "/saves"; PART = ".all-games-part"; OLDER = "Older versions"; WAYS = ("syncthing", "Syncthing"), ("cloud", "Cloud drive"), ("off", "Off"); BEFORE = 12      # seconds that a game waits for its saves at most
+def good_folder(t): return isinstance(t, str) and 0 < len(t) <= 200 and t == t.strip() and not re.search(r'[\0-\x1f\x7f:\\*?"<>|]', t) and all(p.strip(". ") and p[0] != "." for p in t.split("/")) and OLDER not in t.split("/")
+def saves_choice(s):
+    """What the state file says about save syncing. What makes no sense there counts as not chosen."""
+    d = s.get("saves") if isinstance(s, dict) else None; d = d if isinstance(d, dict) else {}; r, f, k = d.get("remote"), d.get("folder"), d.get("skip"); ok = isinstance(r, str) and bool(re.fullmatch(r"[\w+@.][\w+@. -]*", r)) and good_folder(f)
+    return {"way": d.get("way") if d.get("way") in [k for k, _ in WAYS] and (ok or d.get("way") != "cloud") else "", "remote": r if ok else "", "folder": f if ok else "", "skip": sorted({x for x in k if isinstance(x, str)} & save_sets().keys()) if isinstance(k, list) else [], "states": d.get("states") is True}
+def write_json(f, d):
+    """Whole or not at all, also when the PC is switched off right then."""
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f + ".new", "w") as o: json.dump(d, o); o.flush(); os.fsync(o.fileno())
+    os.replace(f + ".new", f)
+def read_json(f):
+    try: d = json.load(open(f)); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+def digest(f, kind="sha256"):
+    h = hashlib.new(kind)
+    with open(f, "rb") as o:
+        while b := o.read(1 << 20): h.update(b)
+    return h.hexdigest()
+def put(src, to):
+    """A copy that is really on the disk. If that fails, nothing of it stays."""
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    try:
+        with open(src, "rb") as a, open(to, "wb") as b: shutil.copyfileobj(a, b, 1 << 20); b.flush(); os.fsync(b.fileno()); n = a.tell()
+        shutil.copystat(src, to)
+        if os.path.getsize(to) != n or os.path.getsize(src) != n: raise OSError(5, "The copy isn't complete")
+    except OSError:
+        try: os.unlink(to)
+        except OSError: pass
+        raise
+def when_there(t):
+    """rclone's time as seconds, or 0."""
+    try: return datetime.datetime.fromisoformat(re.sub(r"(\.\d{1,6})\d*", lambda m: m[1].ljust(7, "0"), t).replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError): return 0.
+def mb(n): return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.1f} MB" if n >= 1e5 else f"{max(1, round(n / 1e3))} KB" if n else "empty"
+class NoSync(Exception):
+    """Why saves can't be synced, in words for the user."""
+class Cloud:
+    """Emulator saves, copied to a cloud drive and back with rclone. It has no window; the launcher runs it before a game, and as a program of its own after one.
+    Nothing is deleted, here or there, because the other side doesn't have it. A file that is replaced is first copied to a folder with the date. What both sides had after the last sync is kept as a list with checksums; only
+    a difference from that counts as a change, so a wrong clock can't hide one. Everything is fetched to a folder of its own first and takes its place only when it is complete."""
+    def __init__(self, choice=None): self.c = choice or saves_choice(read_json(STATE)); self.sets = save_sets(); self.end = time.monotonic() + 60; self.held = None; self.told = []; self.work = SAVED + "/work"; self.quick = False; self.stamp = ""; self.wrong = 0
+    # --- one at a time
+    def lock(self, wait=0):
+        """False if another run has it. rclone gets it too, so it stays locked as long as anything still copies."""
+        os.makedirs(SAVED, exist_ok=True); f = open(SAVED + "/lock", "w"); end = time.monotonic() + wait
+        while True:
+            try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB); self.held = f; return True
+            except OSError:
+                if time.monotonic() >= end: f.close(); return False
+            time.sleep(.2)
+    def free(self): f, self.held = self.held, None; f and f.close()
+    def is_open(self, who):
+        """Whether that emulator runs. If this can't be found out, the answer is yes: its saves are left alone then."""
+        app = next(s["app"] for s in self.sets.values() if s["who"] == who)
+        if app and not tool("flatpak"): return False
+        try:
+            if app: return app in subprocess.run(["flatpak", "ps", "--columns=application"], capture_output=True, text=True, timeout=5, check=True).stdout.split()
+            for p in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    if (HOME + "/Games/Xenia/app/").encode() in open(f"/proc/{p}/cmdline", "rb").read(): return True
+                except OSError: pass
+            return False
+        except (OSError, subprocess.SubprocessError): return True
+    # --- rclone
+    def rclone(self, *a, fine=()):
+        """Run it within the time that is left. What it says when something is wrong can have addresses in it, so that is only looked at, never shown or kept."""
+        exe = tool("rclone"); left = self.end - time.monotonic()
+        if not exe: raise NoSync("rclone isn't installed")
+        if left <= 0: raise NoSync("the cloud drive took too long")
+        p = subprocess.Popen([exe, *a, "--ask-password=false", "--retries", "1" if self.quick else "3", "--low-level-retries", "1" if self.quick else "5", "--contimeout", "4s" if self.quick else "15s", "--timeout", "8s" if self.quick else "60s"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", pass_fds=[self.held.fileno()] if self.held else [])
+        try: out, err = p.communicate(timeout=left)
+        except subprocess.TimeoutExpired: p.kill(); p.communicate(); raise NoSync("the cloud drive took too long")
+        if p.returncode in (0, *fine): return p.returncode, out
+        for words, why in ((r"no space left on device", "the disk is full"), (r"dial tcp|no such host|network is (unreachable|down)|connection (refused|reset)|i/o timeout|deadline exceeded|handshake timeout|temporary failure|no route to host", "offline"), (r"quota|insufficient.?(storage|space)|not enough space|storage.{0,20}(full|exceeded)", "the cloud drive is full"),
+                           (r"password|decrypt config", "rclone's settings have a password of their own"), (r"didn't find section", "rclone doesn't have that cloud drive any more"), (r"token|oauth|unauthori[sz]ed|\b401\b|invalid_grant|expired", "rclone has to sign in again")):
+            if re.search(words, err, re.I): raise NoSync(why)
+        raise NoSync(f"rclone stopped with error {p.returncode}")
+    def remotes(self):
+        """Only their names."""
+        self.end = time.monotonic() + 10; return [l[:-1] for l in self.rclone("listremotes")[1].splitlines() if l.endswith(":") and saves_choice({"saves": {"way": "cloud", "remote": l[:-1], "folder": "x"}})["remote"]]
+    def at(self, *parts): return self.c["remote"] + ":" + "/".join((self.c["folder"], *parts))
+    def names(self, l): f = self.work + "/names"; open(f, "w").write("".join(x + "\n" for x in l)); return "--files-from-raw", f
+    def there(self, who):
+        """What the cloud has of this emulator: {set: {file: {size, time, sums}}}. Only names that belong to a save count, and none that lead anywhere else."""
+        code, out = self.rclone("lsjson", "-R", "--files-only", "--hash", "--fast-list", self.at(who), fine=(3,)); got = {s["key"]: {} for s in self.sets.values() if s["who"] == who}; places = {s["name"]: k for k, s in self.sets.items() if s["who"] == who}; twice = set()
+        try: l = json.loads(out) if code == 0 else []
+        except ValueError: raise NoSync("rclone gave no list of the files")
+        for x in l or []:
+            top, _, rel = str(x.get("Path")).partition("/"); k = places.get(top)
+            if not k or not self.wanted(self.sets[k], rel) or type(x.get("Size")) is not int or x["Size"] < 0: continue
+            if rel in got[k]: twice.add((k, rel))                            # some cloud drives can have two files with one name
+            got[k][rel] = {"size": x["Size"], "time": str(x.get("ModTime")), "sums": {a.lower().replace("-", ""): b for a, b in (x.get("Hashes") or {}).items() if b}}
+        for k, rel in twice: got[k][rel]["bad"] = True
+        return got
+    # --- this computer
+    def wanted(self, s, rel):
+        if "whole" not in s: s["whole"] = re.compile("|".join(f"(?:{pattern(p)})" for p in s["what"]), re.S)
+        return bool(s["whole"].fullmatch(rel)) and all(p and p[0] != "." for p in rel.split("/")) and not rel.endswith(PART) and ".sync-conflict-" not in rel and not re.search(r"[\0-\x1f\x7f\ufffd]", rel)
+    def here(self, s):
+        """{file: (size, time, time of the last change of any kind)}. Links are left out, whatever they lead to. A folder that can't be read is an error, not an empty one."""
+        root = os.path.realpath(s["at"]); out = {}
+        def bad(e): raise e
+        if os.path.islink(s["at"]) and not os.path.isdir(root): raise NoSync("a save folder is a link to a place that isn't there now")
+        if not os.path.isdir(root): return out
+        for d, ds, fs in os.walk(root, onerror=bad):
+            ds[:] = [x for x in ds if x[0] != "."]
+            for n in fs:
+                f = os.path.join(d, n); rel = os.path.relpath(f, root)
+                try: rel.encode()
+                except UnicodeError: self.wrong += self.wanted(s, rel.encode("utf-8", "replace").decode()); continue
+                if n.endswith(PART) and self.held: os.unlink(f)              # from a run that was cut off
+                elif self.wanted(s, rel):
+                    t = os.lstat(f)
+                    if stat.S_ISREG(t.st_mode): out[rel] = (t.st_size, t.st_mtime_ns, t.st_ctime_ns)
+                elif re.search(r"[\0-\x1f\x7f]", rel) and self.wanted(s, re.sub(r"[\0-\x1f\x7f]", "_", rel)): self.wrong += 1
+        return out
+    def path(self, s, rel):
+        """Where a file goes here, but never through a link that leads out of the folder."""
+        root = os.path.realpath(s["at"]); f = os.path.join(root, rel); up = os.path.realpath(os.path.dirname(f))
+        if not within(up, root) or up != os.path.dirname(os.path.normpath(f)) or os.path.islink(f) or os.path.isdir(f): raise NoSync("a link or folder is in the way of a save")
+        return f
+    def unit(self, s, rel): return "/".join(rel.split("/")[:s["deep"]]) if s["deep"] else rel
+    # --- the last sync
+    def base_file(self, s): return f"{SAVED}/last/{hashlib.sha1(self.at().encode()).hexdigest()[:12]}/{s['key']}.json"
+    def base(self, s):
+        d = read_json(self.base_file(s)); f = d.get("files"); ok = lambda v: isinstance(v, dict) and isinstance(v.get("here"), list) and len(v["here"]) == 3 and isinstance(v.get("sum"), str) and isinstance(v.get("there"), dict) and isinstance(v["there"].get("sums"), dict) and {"size", "time"} <= v["there"].keys()
+        return {"joined": d.get("joined") is True and isinstance(f, dict), "files": {k: v for k, v in f.items() if ok(v)} if isinstance(f, dict) else {}}
+    @staticmethod
+    def alike(a, b):
+        both = a["sums"].keys() & b["sums"].keys(); return a["size"] == b["size"] and (all(a["sums"][k] == b["sums"][k] for k in both) if both else a["time"] == b["time"])
+    # --- earlier saves
+    def backups(self):
+        """[(when, whose, set, save, its files)], newest first."""
+        out = {}; top = SAVED + "/earlier"
+        for f in glob.iglob(glob.escape(top) + "/*/*/**", recursive=True):
+            m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d) (here|cloud)/([^/]+)/(.+)", f[len(top) + 1:], re.S)
+            if m and m[3] in self.sets and self.wanted(self.sets[m[3]], m[4]) and not os.path.isdir(f): out.setdefault((m[1], m[2], m[3], self.unit(self.sets[m[3]], m[4])), []).append(m[4])
+        return [(*k, sorted(v)) for k, v in sorted(out.items(), reverse=True)]
+    def now(self):
+        """The date for this run's copies: always after the ones that are there, even if the clock went back."""
+        if not self.stamp:
+            form = "%Y-%m-%d %H.%M.%S"; t = datetime.datetime.now()
+            for n in glob.glob(glob.escape(SAVED) + "/earlier/*"):
+                try: t = max(t, datetime.datetime.strptime(os.path.basename(n)[:19], form) + datetime.timedelta(seconds=1))
+                except (ValueError, OverflowError): pass
+            self.stamp = t.strftime(form)
+        return self.stamp
+    def back_up(self, s, src, rel, whose="here"): put(src, f"{SAVED}/earlier/{self.now()} {whose}/{s['key']}/{rel}")
+    def tidy(self):
+        """Ten earlier versions of each save stay, three of a save state."""
+        n = collections.Counter()
+        for t, whose, k, u, files in self.backups():
+            n[k, u] += 1
+            if n[k, u] <= (3 if self.sets[k]["state"] else 10) or t == self.stamp: continue
+            for rel in files:
+                d = f"{SAVED}/earlier/{t} {whose}/{k}/{rel}"
+                try:
+                    os.unlink(d)
+                    while (d := os.path.dirname(d)) != SAVED + "/earlier": os.rmdir(d)
+                except OSError: pass
+    def replace(self, s, new):
+        """new: {file: the complete new one}. First every old one is copied away and every new one is on the disk beside it; then they change places at once. Returns {file: its new look}."""
+        to = {rel: self.path(s, rel) for rel in new}; made = []
+        try:
+            for rel, f in to.items():
+                if os.path.exists(f): self.back_up(s, f, rel)
+            for rel, f in to.items(): made.append(f + PART); put(new[rel], f + PART)
+            for f in to.values(): os.replace(f + PART, f)
+        finally:
+            for f in made:
+                if os.path.exists(f): os.unlink(f)
+        return {rel: self.look(f) for rel, f in to.items()}
+    @staticmethod
+    def look(f): t = os.stat(f); return [t.st_size, t.st_mtime_ns, t.st_ctime_ns]
+    # --- one emulator
+    def sync(self, who, mode, prefer=""):
+        """mode: before (only fetch, a game is waiting), or after. prefer: which side counts where both have a save already at the very first sync: newer, cloud or here; without it those are left as they are.
+        Returns {set: {left, undecided, why}}."""
+        if self.is_open(who): raise NoSync(f"{who} is open")
+        kept = syncthing_paths(); mine = [s for s in self.sets.values() if s["who"] == who and s["key"] not in self.c["skip"] and (self.c["states"] or not s["state"]) and not touching(os.path.realpath(s["at"]), kept) and (os.path.isdir(s["at"]) or not s["app"] or installed(s["app"]))]; mine = [s for s in mine if s["app"] or os.path.isdir(HOME + "/Games/Xenia/app")]
+        out = {}
+        if not mine: return out
+        shutil.rmtree(self.work, ignore_errors=True); os.makedirs(self.work); there = self.there(who)
+        try:
+            for part in ([[s for s in mine if not s["state"]], [s for s in mine if s["state"]]] if mode == "before" else [mine]):      # a game waits for its saves first, then for save states if there is time
+                if part: self.some(who, part, there, mode, prefer, out)
+        finally: shutil.rmtree(self.work, ignore_errors=True)
+        return out
+    def some(self, who, mine, there, mode, prefer, out):
+        jobs = []; need = {}
+        for s in mine:
+            L, R, B = self.here(s), there[s["key"]], self.base(s); F = B["files"]; units = {}; key = lambda rel: unicodedata.normalize("NFC", rel).casefold(); n = collections.Counter(key(r) for r in L.keys() | R.keys())
+            odd = {r for r in L.keys() | R.keys() if n[key(r)] > 1 or R.get(r, {}).get("bad")}; self.wrong += len(odd); j = dict(s=s, L=L, R=R, B=B, F=F, units=units, sums={}); jobs.append(j)      # names that differ only in capitals would replace each other on some cloud drives
+            for rel in sorted((L.keys() | R.keys()) - odd):
+                u = units.setdefault(self.unit(s, rel), {"new": [], "gone": [], "lack": [], "diff": {}}); b = F.get(rel); f = os.path.join(os.path.realpath(s["at"]), rel)
+                if rel not in R: u["gone" if b and (list(L[rel]) == b["here"] or self.sum(j, rel) == b["sum"]) else "new"].append(rel); continue      # gone: the cloud had it and lost it, so it gets it again
+                if rel not in L: u["lack"].append((rel, not b or not self.alike(b["there"], R[rel]))); continue
+                a, c = L[rel], R[rel]; mine_ = theirs = True
+                if b: mine_ = list(a) != b["here"] and self.sum(j, rel) != b["sum"]; theirs = not self.alike(b["there"], c)
+                if not mine_ and not theirs: b["here"] = list(a); continue
+                k = next((k for k in ("sha256", "md5", "sha1") if k in c["sums"]), None); known = a[0] != c["size"] or k or mine_ != theirs
+                if k and a[0] == c["size"] and digest(f, k) == c["sums"][k].lower(): F[rel] = {"here": list(a), "sum": self.sum(j, rel), "there": c}; continue
+                u["diff"][rel] = [mine_, theirs, bool(known)]
+            for name, u in units.items():
+                u["both"] = self.both(u); ask = u["both"] and not B["joined"] and not prefer; u["get"] = [r for r, v in u["diff"].items() if (not v[2] if ask else v[1] or u["both"])] + [r for r, _ in u["lack"]]
+                for rel in u["get"]: need[s["name"] + "/" + rel] = R[rel]["size"]
+        got = self.fetch(who, need) if need else {}; send = []
+        for j in jobs:
+            s, L, R, B, F = (j[k] for k in "sLRBF"); mark = out[s["key"]] = {"left": 0, "undecided": 0, "why": ""}; new = lambda r: got[s["name"] + "/" + r]; ours = []
+            try:
+                for name, u in j["units"].items():
+                    for rel in [r for r in u["get"] if r in u["diff"] and s["name"] + "/" + r in got]:
+                        if digest(new(rel)) == self.sum(j, rel): F[rel] = {"here": list(L[rel]), "sum": self.sum(j, rel), "there": R[rel]}; del u["diff"][rel]; u["get"].remove(rel)      # the same after all
+                    diff, lack = u["diff"], [r for r, _ in u["lack"]]; up = u["new"] + u["gone"]; both = self.both(u); way = "" if not diff else "ask" if both and not B["joined"] and not prefer else self.winner(j, u, prefer if not B["joined"] else "") if both else "cloud" if any(v[1] for v in diff.values()) else "here"
+                    if way == "ask": mark["undecided"] += 1; continue
+                    down = lack + (list(diff) if way == "cloud" else []); up = up + (list(diff) if way == "here" else [])
+                    if any(s["name"] + "/" + r not in got for r in down): mark["left"] += 1; continue
+                    if both and way == "here" and mode == "before": mark["left"] += 1; continue      # settled when the game has closed
+                    if down:
+                        if self.is_open(who): raise NoSync(f"{who} is open")
+                        try: [self.path(s, r) for r in down]
+                        except NoSync: self.wrong += 1; mark["left"] += 1; continue
+                        if any(r in L and (not os.path.exists(f := self.path(s, r)) or self.look(f) != list(L[r])) or r not in L and os.path.lexists(self.path(s, r)) for r in down): mark["left"] += 1; continue      # it changed just now
+                        looks = self.replace(s, {r: new(r) for r in down}); [F.__setitem__(r, {"here": looks[r], "sum": digest(new(r)), "there": R[r]}) for r in down]
+                    if both:
+                        if way == "here": [self.back_up(s, new(r), r, "cloud") for r in diff]
+                        if B["joined"]: self.told.append(self.sentence(s, name, way, u.get("clock")))      # at the first sync the user has just decided it
+                    ours += up; mark["left"] += len(up) if mode == "before" else 0
+                B["joined"] = B["joined"] or not mark["undecided"]
+            finally: write_json(self.base_file(s), {"joined": B["joined"], "files": F})
+            if ours and mode != "before": send.append((j, ours, mark))
+        if send: self.send(who, send)
+    def both(self, u): return bool(u["diff"]) and (any(v[0] for v in u["diff"].values()) or bool(u["new"])) and (any(v[1] for v in u["diff"].values()) or any(new for _, new in u["lack"]))
+    def sum(self, j, rel):
+        if rel not in j["sums"]: j["sums"][rel] = digest(os.path.join(os.path.realpath(j["s"]["at"]), rel))
+        return j["sums"][rel]
+    def winner(self, j, u, prefer):
+        """The side with the newer save. A time in the future, or one that isn't after the last sync's although the save changed, comes from a wrong clock and doesn't count; if none is left, the one on this computer stays."""
+        if prefer in ("cloud", "here"): return prefer
+        now = time.time(); mine, theirs = [], []; ok = lambda t, last: 946684800 < t <= now + 600 and t > last
+        for r, v in u["diff"].items():
+            b = j["F"].get(r); v[0] and mine.append((j["L"][r][1] / 1e9, b["here"][1] / 1e9 if b else 0)); v[1] and theirs.append((when_there(j["R"][r]["time"]), when_there(b["there"]["time"]) if b else 0))
+        mine += [(j["L"][r][1] / 1e9, 0) for r in u["new"]]; theirs += [(when_there(j["R"][r]["time"]), 0) for r, new in u["lack"] if new]; a, b = (max((t for t, last in l if ok(t, last)), default=0) if all(ok(*x) for x in l) else 0 for l in (mine, theirs)); u["clock"] = not a or not b; return "cloud" if b > a else "here"
+    def sentence(self, s, name, way, clock):
+        where = "the cloud" if way == "cloud" else "this computer"; return f"{s['who']}, {s['name']}: {os.path.basename(name)} had changed both here and in the cloud. The {'one' if clock else 'newer one'}, from {where}, is used{'; a clock seems to be wrong' if clock else ''}. The other is in Earlier saves."
+    def room(self, n):
+        if shutil.disk_usage(self.work).free < n * 3 + (64 << 20): raise NoSync("the disk is nearly full")
+    def fetch(self, who, need):
+        """{file: where the complete copy is}. What isn't whole is left out."""
+        self.room(sum(need.values())); to = self.work + "/down"; self.rclone("copy", self.at(who), to, *self.names(need)); return {r: to + "/" + r for r, n in need.items() if os.path.isfile(to + "/" + r) and not os.path.islink(to + "/" + r) and os.path.getsize(to + "/" + r) == n}
+    def send(self, who, jobs):
+        """Copy what is to go, send that to a folder of its own in the cloud, and only when it is all there move it into place. The files it replaces go to Older versions, also in the cloud."""
+        self.room(sum(j["L"][r][0] for j, l, _ in jobs for r in l) // 2); up = self.work + "/up"; ready = {}
+        for j, l, mark in jobs:
+            s = j["s"]; mark["left"] += len(l)
+            for r in l:
+                f = self.path(s, r); to = f"{up}/{s['name']}/{r}"
+                try: put(f, to); same = self.look(f) == list(j["L"][r])
+                except FileNotFoundError: same = False
+                if same: ready[s["name"] + "/" + r] = (j, r, digest(to), mark)      # else it is being written right now: the next time
+        if not ready: return
+        id_ = read(SAVED + "/id").strip()
+        if not re.fullmatch("[0-9a-f]{16}", id_): id_ = os.urandom(8).hex(); open(SAVED + "/id", "w").write(id_)
+        if not self.stamp: self.now()
+        way = self.at(".incoming", id_, who); self.rclone("copy", up, way, "--ignore-times", *self.names(ready)); again = self.there(who); ready = {p: v for p, v in ready.items() if self.unmoved(v[0]["R"].get(v[1]), again[v[0]["s"]["key"]].get(v[1]))}      # another computer sent the same save meanwhile: settle that the next time
+        if not ready: return
+        try: self.rclone("move", way, self.at(who), "--ignore-times", "--backup-dir", self.at(OLDER, who, self.now()), *self.names(ready))
+        finally:
+            self.end = max(self.end, time.monotonic() + 30); after = self.there(who); done = set()
+            for p, (j, r, sum_, mark) in ready.items():
+                s = j["s"]; now = after[s["key"]].get(r); was = j["R"].get(r); f = up + "/" + p; k = next((k for k in ("sha256", "md5", "sha1") if now and k in now["sums"]), None)
+                if now and now["size"] == j["L"][r][0] and (digest(f, k) == now["sums"][k].lower() if k else not was or not self.alike(was, now) or abs(when_there(now["time"]) - j["L"][r][1] / 1e9) < 2): j["F"][r] = {"here": list(j["L"][r]), "sum": sum_, "there": now}; mark["left"] -= 1; done.add(s["key"])
+            for j, _, _ in jobs: write_json(self.base_file(j["s"]), {"joined": j["B"]["joined"], "files": j["F"]})
+        try: self.tidy_there(who)
+        except NoSync: pass
+    @staticmethod
+    def unmoved(was, now): return Cloud.alike(was, now) if was and now else was is now
+    def tidy_there(self, who):
+        """The same number of older versions in the cloud. Only files in that folder, with a date of ours, are ever deleted there."""
+        code, out = self.rclone("lsjson", "-R", "--files-only", "--fast-list", self.at(OLDER, who), fine=(3,)); places = {s["name"]: s for s in self.sets.values() if s["who"] == who}; n = collections.defaultdict(dict); old = []
+        for x in json.loads(out) if code == 0 else []:
+            m = re.fullmatch(r"(\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d)/([^/]+)/(.+)", str(x.get("Path")), re.S); s = places.get(m[2]) if m else None
+            if s and self.wanted(s, m[3]): n[m[2], self.unit(s, m[3])].setdefault(m[1], []).append(m[0])
+        for (name, _), by in n.items():
+            for t in sorted((t for t in by if t != self.stamp), reverse=True)[(3 if places[name]["state"] else 10) - (self.stamp in by):]: old += by[t]
+        if old: self.rclone("delete", self.at(OLDER, who), *self.names(old))
+    # --- what the window shows
+    def status(self): d = read_json(SAVED + "/status.json"); d["sets"] = {k: v for k, v in d.get("sets", {}).items() if k in self.sets and isinstance(v, dict)} if isinstance(d.get("sets"), dict) else {}; d["news"] = [x for x in d["news"] if isinstance(x, str)][-5:] if isinstance(d.get("news"), list) else []; d["count"] = d["count"] if type(d.get("count")) is int else 0; d["doing"] = d["doing"] if isinstance(d.get("doing"), str) else ""; return d
+    def note(self, sets=(), doing="", news=()):
+        d = self.status(); d["doing"] = doing; d["sets"].update(sets); d["news"] = (d["news"] + list(news))[-5:]; d["count"] += len(news)
+        try: write_json(SAVED + "/status.json", d)
+        except OSError as e: print("saves:", e.strerror, file=sys.stderr)
+    def forget(self):
+        """Another drive or folder: how the last one went doesn't matter any more."""
+        d = self.status(); d["sets"] = {}
+        try: write_json(SAVED + "/status.json", d)
+        except OSError as e: print("saves:", e.strerror, file=sys.stderr)
+    def one(self, who, mode, prefer=""):
+        """Sync one emulator and write down how it went. Returns why it didn't, or nothing."""
+        self.told = []; self.wrong = 0; self.stamp = ""; why = ""; got = {}; mine = [k for k, s in self.sets.items() if s["who"] == who and k not in self.c["skip"] and (self.c["states"] or not s["state"])]; self.note(doing=who)
+        try: got = self.sync(who, mode, prefer)
+        except NoSync as e: why = str(e)
+        except OSError as e: why = "the disk is full" if e.errno in (28, 122) else f"a file can't be read or written ({e.strerror})"
+        except Exception as e: why = "something unexpected happened"; print("saves:", repr(e), file=sys.stderr)
+        if mode != "before" and not why:
+            try: self.tidy()
+            except OSError: pass
+        t = int(time.time()); old = self.status()["sets"]; new = {k: {**{"at": 0, "left": 0, "undecided": 0}, **old.get(k, {}), **got.get(k, {}), "why": why, "odd": self.wrong, **({"at": t} if k in got and not why else {})} for k in (mine if why else got)}
+        self.note(new, news=self.told); return why
+    def before(self, who, limit=BEFORE):
+        """Newer saves, before a game starts. Returns what to tell the player, or nothing. The game starts in any case."""
+        self.end = time.monotonic() + limit; self.quick = True; short = {"offline": "The cloud drive can't be reached"}
+        if not self.lock(min(5, limit)): return "Saves are still being synced. Playing with the ones on this computer."
+        try: why = self.one(who, "before"); told = self.told
+        finally: self.free()
+        return f"{short.get(why) or why[0].upper() + why[1:]}. Playing with the saves on this computer." if why else " ".join(told)
+    def run(self, what, *more):
+        """As a program of its own: after EMULATOR, now [which side], or again (what didn't work the last time)."""
+        if self.c["way"] != "cloud" or not self.lock(900): return
+        try:
+            old = self.status()["sets"]; all_ = list(dict.fromkeys(s["who"] for s in self.sets.values())); whos = [w for w in all_ if w in more] if what == "after" else [w for w in all_ if any(old.get(k, {}).get("why") or old.get(k, {}).get("left") for k, s in self.sets.items() if s["who"] == w)] if what == "again" else all_; prefer = next((m for m in more if m in ("newer", "cloud", "here")), "") if what == "now" else ""
+            for who in whos:
+                self.end = time.monotonic() + 1200
+                for _ in range(15 if what == "after" else 1):                # a flatpak takes a moment to be gone
+                    if not self.is_open(who): break
+                    time.sleep(1)
+                why = self.one(who, what, prefer)
+                if why in ("offline", "rclone isn't installed", "rclone has to sign in again"): self.note({k: {"at": 0, "left": 0, "undecided": 0, **old.get(k, {}), "why": why} for k, s in self.sets.items() if s["who"] in whos[whos.index(who):] and os.path.isdir(s["at"])}); break      # the others won't do better
+        finally: self.free()
+    def put_back(self, when, whose, k, u):
+        """An earlier save instead of the present one, which becomes an earlier one itself. Returns why not, or nothing."""
+        s = self.sets[k]
+        if not self.lock(1): return "Saves are being synced. Try again in a moment."
+        try:
+            if self.is_open(s["who"]): return f"{s['who']} is open. Close it first."
+            files = next((f for a, b, c, d, f in self.backups() if (a, b, c, d) == (when, whose, k, u)), None)
+            if not files: return "That earlier save isn't there any more."
+            top = f"{SAVED}/earlier/{when} {whose}/{k}/"; self.stamp = ""; os.makedirs(os.path.realpath(s["at"]), exist_ok=True); self.replace(s, {r: top + r for r in files}); [os.utime(self.path(s, r)) for r in files]; return ""
+        except NoSync as e: return f"{str(e)[0].upper()}{str(e)[1:]}."
+        except OSError as e: return f"It can't be put back: {e.strerror}."
+        finally: self.free()
 
 # --- games added by hand (the Add game button), kept in own.json: {number: {name, how, file or app, system, with, options}}
 OWN_FILE = DATA + "/own.json"; WINDOWS = (".exe", ".msi", ".bat"); NATIVE = (".appimage", ".sh", ".x86_64", ".x86", ".run", ".bin.x86_64")
@@ -3055,6 +3440,7 @@ class Card:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
+    if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
     if sys.argv[1:] == ["--folders"]:
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
