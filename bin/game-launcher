@@ -1352,7 +1352,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); ENDLESS = ("infinite", "stadium"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.stepped = 0.; self.quick = False; self.late = 0; self.pace_of = {}
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.pace_of = {}
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1374,7 +1374,7 @@ class Covers(Gtk.Box):
         except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
     # --- the list
     def show_games(self, games, first=None, mode=None):
-        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
+        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.littles = {}; ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
         if old and old["id"] == first and i < len(ids): self.pos = i + max(-1, min(self.pos - self.base, 1))
         else: self.pos = float(i)
         if self.mode not in self.LINE: self.pos = float(i)
@@ -1561,7 +1561,9 @@ class Covers(Gtk.Box):
         return float(i // 12)
     # --- what to draw
     def item(self, i, k, x, z=0., y=None, turn=0., scale=1., light=1., roll=0., alpha=1., kind=0, glow=0., mirror=False, order=0., s=None, rad=.022):
-        born = self.born.get(k); s = s or self.shape.get(k, (2 / 3, 1, 1, 1)); y = (0. if mirror else .5 - s[1] * scale / 2) if y is None else y
+        born = self.born.get(k); k2 = self.little(k) if k else k; soon = self.born.get(k2); s = s or self.shape.get(k, (2 / 3, 1, 1, 1))
+        if soon is not None and k: k, born = (k2, soon) if born is None else (k, min(born, soon))      # with its little picture there it only gets sharper: nothing to fade in
+        y = (0. if mirror else .5 - s[1] * scale / 2) if y is None else y
         return dict(i=i, k=k, x=x, z=z, y=y, turn=turn, scale=scale, light=light, roll=roll, alpha=alpha, kind=kind, glow=glow, mirror=mirror, order=order, s=s, rad=rad, seen=LOOK.get("seen", 1.) if not k else min(1., (self.last - born) / .12) if born and self.last else 1. if born else 0.)
     def shadow(self, q, order, much=.6): w, h = q["s"][0] + .22, q["s"][1] + .22; return self.item(None, "", q["x"], q["z"] - .001, q["y"] - .13 * q["scale"], q["turn"], q["scale"], 0., q["roll"], much * q["alpha"], 3, order=order, s=(w, h, 1, 1))
     def lit(self, i, p):
@@ -1796,9 +1798,18 @@ class Covers(Gtk.Box):
         if self.mode in self.ENDLESS: self.hit == self.cell or self.goto(i, self.hit)
         elif i != self.target() or abs(self.pos - i) >= .35: self.goto(i)
         return True
-    # --- pictures: "s:" small ones, "b:" the backs of boxes, the rest full size
+    # --- pictures: "s:" small ones, "b:" the backs of boxes, "q:" and "t:" little ones, the rest full size
     def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
-    def need(self, more=0, far=True):
+    def little(self, k):
+        """The key of a cover's little picture, which stands in for it until the right one has been read: at 80 games a second none would be there in time."""
+        return k if k[:2] == "b:" else ("t:" if self.mode in self.ENDLESS else "q:") + (k[2:] if k[:2] in ("s:", "u:", "t:", "q:") else k)
+    def all_little(self, more):
+        """Those of the nearest games, for as long as the view is open: about 0.25 MB each on the graphics card."""
+        N = len(self.games); t = self.target() // 16 * 16 + 8; key = N, self.mode, t, more
+        if key not in self.littles: self.littles = {k: v for k, v in self.littles.items() if k[:3] == key[:3]}; self.littles[key] = [(self.little(self.name(g)), g) for g in (self.games[(t + d) % N] for d in sorted(range(-min(75 + more, N // 2), min(76 + more, N - N // 2)), key=abs))]
+        return self.littles[key]
+    def need(self, more=0, far=True): return self.near_by(more, far) + (self.all_little(more) if far else [])
+    def near_by(self, more, far):
         """The pictures for what is near, most wanted first. far: also what isn't on screen yet, for wall and channels."""
         N, t, m = len(self.games), self.target(), self.mode; ring = self.ring(); by = lambda a, b, o=t: [i % N for i in sorted(range(a, b) if ring else range(max(0, a), min(N, b)), key=lambda i: abs(i - o))]; key = lambda way, ids: [(way + self.name(self.games[i]), self.games[i]) for i in ids]
         if m in self.LINE:
@@ -1818,10 +1829,13 @@ class Covers(Gtk.Box):
     def wish(self):
         """Load what is near and let go of what is far."""
         if not self.get_mapped(): return
+        if self.quick and self.mode in self.ENDLESS:                         # many places to look through, and what comes next is there already
+            def then(): self.late = 0; self.quick, was = False, self.quick; self.wish(); self.quick = was; return False
+            self.late = self.late or GLib.timeout_add(60, then); return
         keep = {k for k, _ in self.need(5)}
         with self.lock:
-            self.want = [(k, g) for k, g in dict((k, (k, g)) for k, g in self.need()).values() if k not in self.born and k not in self.pics]; [self.pics.pop(k) for k in list(self.pics) if k not in keep]
-            self.first = {k for k, _ in self.need(0, False)} - self.born.keys(); self.want.sort(key=lambda x: x[0] not in self.first)      # these are waited for: the rest comes after them, one at a time
+            self.want = [(k, g) for k, g in dict((k, (k, g)) for k, g in self.need()).values() if k not in self.born and k not in self.pics and k not in self.reading]; [self.pics.pop(k) for k in list(self.pics) if k not in keep]
+            self.first = {k for k, _ in self.need(0, False)} - self.born.keys(); self.want.sort(key=lambda x: (x[0] not in self.first, x[0][:2] != "b:" and self.little(x[0]) in self.born))      # these are waited for, most of all those with nothing to stand in: the rest comes after them, one at a time
             while self.loading < min(3, len(self.want)): self.loading += 1; threading.Thread(target=self.load, daemon=True).start()
         old = [k for k in self.born if k not in keep]
         if old and self.gl and self.area.get_realized(): self.area.make_current(); [self.gl.forget(self.tex.pop(k)) for k in old if k in self.tex]
@@ -1832,10 +1846,10 @@ class Covers(Gtk.Box):
                 rest = self.want and self.want[0][0] not in self.first
                 if not self.want or rest and self.loading > 1: self.loading -= 1; return
                 if rest and not self.first <= self.born.keys(): k = None         # not on screen yet
-                else: k, g = self.want.pop(0)
+                else: k, g = self.want.pop(0); self.reading.add(k)
             if k is None: time.sleep(.03); continue
             if rest: time.sleep(.012)
-            p = None; size = (0, 0); most = {"s:": 512, "b:": 90, "u:": 512, "t:": 256}.get(k[:2], 900)
+            p = None; size = (0, 0); most = {"s:": 512, "b:": 90, "u:": 512, "t:": 256, "q:": 256}.get(k[:2], 900)
             if g["cover"]:
                 try:
                     name = (g["cover"], most, os.stat(g["cover"]).st_mtime_ns)
@@ -1844,17 +1858,20 @@ class Covers(Gtk.Box):
                     elif most == 256: p, size = small(g["cover"], 512); z = min(1, 256 / max(p.get_width(), p.get_height())); p = p.scale_simple(max(1, round(p.get_width() * z)), max(1, round(p.get_height() * z)), GdkPixbuf.InterpType.BILINEAR)
                     else: p, size = small(g["cover"], most)
                     with self.lock:                                          # the last ones stay, about 80 MB, so that going back doesn't read them again
-                        self.kept[name] = p, size
+                        if most != 256: self.kept[name] = p, size
                         while len(self.kept) > 48: self.kept.pop(next(iter(self.kept)))
                 except (GLib.Error, TypeError, OSError): pass
             col = main_color(p) if p and k[:2] == "b:" else None             # here, not in the window's own thread
             GLib.idle_add(self.loaded, g, k, p, size, col, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing, which may never pause
     def loaded(self, g, k, p, size, col=None):
+        self.reading.discard(k)
         if self.get_mapped() and k not in self.born and k not in self.pics:
             s = fit(*size) if p and size[0] else (2 / 3, 1, 1, 1)
             if k[:2] in ("t:", "u:") and p and size[0]: a = size[0] / size[1]; s = (min(self.BOX, a), min(1, self.BOX / a), 1, 1)      # its real shape, all of it
             if k[:2] == "b:": self.pics[k] = spine(g, p, s[1], col); self.shape[k] = (self.SW, s[1], 1, 1)
-            else: self.pics[k] = p or text_tile(g); self.shape[k] = s
+            else:
+                self.pics[k] = p or text_tile(g); self.shape[k] = s
+                if k[:2] == "q:": [self.shape.setdefault(q + k[2:], s) for q in ("", "s:")]
             self.go()
         return False
     def let_go(self, *_):
@@ -1867,7 +1884,7 @@ class Covers(Gtk.Box):
         if not self.gl: return False
         start = time.perf_counter()
         for k in sorted(self.pics, key=lambda k: k not in self.first):        # what is on screen all at once; the rest a few milliseconds a frame, so it doesn't stutter
-            if time.perf_counter() - start > (.06 if k in self.first and not self.spin else .005): GLib.idle_add(lambda: self.go() and False); break
+            if time.perf_counter() - start > (.06 if k in self.first and not self.spin and self.little(k) not in self.born else .005): GLib.idle_add(lambda: self.go() and False); break
             self.tex[k] = self.gl.upload(self.pics.pop(k)); self.born[k] = self.last or time.monotonic(); GLib.idle_add(lambda: self.go() and False)      # to fade it in
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(LOOK.get("tile", 0x2a2d33) << 8 | 255); self.tex[""] = self.gl.upload(b)
         items, view, line, _ = self.frame(); self.gl.draw(items, view, line, self.tex, self.mode == "shelf"); self.frames.append(time.perf_counter() - start); del self.frames[:-600]; return True
