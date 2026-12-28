@@ -4833,15 +4833,15 @@ class Night:
 # Menu sounds. A style: what sounds along with every tone (times its Hz, strength, how much sooner it fades), above which Hz it gets duller, and its sounds.
 # A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz, or from one such number to another. After the sounds, for a style with a room: how loud that is, its ms, above which Hz it gets duller, and below which Hz nothing is left (half of that for a start).
 RINGS = {
-    "deep": (((2, .62, 1.05), (3, .40, 1.2), (4, .16, 1.4)), 840, {            # of the same stuff as the background with that name, but an octave above it, or the two would be mud together: pushes and thuds, as if through a wall
-        "move": (-24.5, 5, ((0, 176, 160, 1, 5, 24, 0), (0, 0, (600, 300), .9, 5, 20, 0))),
-        "tab": (-21, 3, ((0, 168, 156, .8, 6, 42, -.6), (38, 168, 156, .8, 7, 52, .6), (0, 0, (660, 340), .9, 7, 46, 0))),
-        "open": (-21.5, 3, ((0, 140, 180, 1, 9, 80, 0), (0, 0, (260, 840), 1., 9, 85, 0))),
-        "back": (-22, 3, ((0, 184, 132, 1, 7, 72, 0), (0, 0, (800, 240), 1., 7, 70, 0))),
-        "favorite": (-21, 2, ((0, 160, 168, .75, 8, 62, -.3), (150, 160, 172, 1, 12, 95, .3), (0, 0, (360, 660), .6, 8, 60, 0), (150, 0, (360, 800), .8, 12, 90, 0))),
-        "unfavorite": (-21.5, 2, ((0, 168, 112, 1, 9, 115, 0), (0, 0, (640, 200), .9, 9, 105, 0))),
-        "start": (-20.5, 1, ((0, 116.5, 116.5, .8, 11, 170, 0), (30, 116.5, 121, 1, 330, 400, 0), (60, 174.6, 174.6, .55, 400, 380, -.4), (60, 233, 236, .5, 430, 390, .4), (0, 0, (220, 1120), 1.3, 380, 360, 0))),
-        "cant": (-20.5, 2, ((0, 132, 114, 1, 5, 27, 0), (0, 0, (440, 240), .9, 5, 22, 0)))}, (.55, 330, 520, 100)),
+    "deep": (((2, .22, 1.3), (3, .07, 1.7)), 900, {                            # as muffled and far away as the background with that name, but two octaves above it, or the two would be mud together. Only round tones: with noise in it, it sounds like a snare drum
+        "move": (-29, 5, ((0, 352, 320, 1, 13, 26, 0),)),
+        "tab": (-26.5, 3, ((0, 336, 312, .9, 15, 44, -.6), (0, 336, 312, .9, 19, 62, .6))),
+        "open": (-24.5, 3, ((0, 280, 360, 1, 17, 84, 0),)),
+        "back": (-25.5, 3, ((0, 368, 264, 1, 14, 76, 0),)),
+        "favorite": (-24, 2, ((0, 320, 336, .75, 16, 64, -.3), (150, 320, 344, 1, 20, 95, .3))),
+        "unfavorite": (-24.5, 2, ((0, 336, 224, 1, 18, 115, 0),)),
+        "start": (-24, 1, ((0, 233.1, 233.1, .8, 20, 170, 0), (30, 233.1, 233.1, 1, 330, 400, 0), (60, 349.6, 349.6, .5, 400, 380, -.4), (60, 466.2, 466.2, .35, 430, 390, .4))),
+        "cant": (-23.5, 2, ((0, 264, 228, 1, 12, 30, 0),))}, (.55, 330, 900, 165)),
     "wood": (((3.9, .20, 3.4), (2, .16, 1.8)), 1500, {
         "move": (-19, 5, ((0, 330, 322, 1, 2.5, 13, 0), (0, 0, 800, .5, 2, 4, 0))),
         "tab": (-18, 3, ((0, 262, 260, .8, 3, 22, 0), (34, 311, 309, 1, 3, 30, 0), (0, 0, 700, .5, 2, 5, 0))),
@@ -4874,9 +4874,7 @@ AIRS = {
         (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
         (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
         (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
-up = lambda f: tuple(x * 2 for x in f) if type(f) is tuple else f * 2
-RINGS["clear"] = RINGS["deep"][0], 1680, {n: (peak - 1.5, many, tuple((a, up(f), up(to), *q) for a, f, to, *q in parts)) for n, (peak, many, parts) in RINGS["deep"][2].items()}, (.55, 330, 1040, 165)      # the same, another octave up
-RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("clear", "Clear"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
 def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
 def thin(s, f, w):
     """Take away what is below f Hz."""
@@ -4895,8 +4893,13 @@ def ring(style, name, turn=0, R=RINGRATE):
                 else: q = c + c2 * env; low += q * (rnd.random() * 2 - 1 - low); low2 += q * (low - low2); v = low2 * e
                 L[i] += v * l; Q[i] += v * r; env *= k; env2 *= k2
                 if not i & 1023: nap()
-    for s, lengths in zip(sides, ((29, 37, 43, 53), (31, 35, 47, 51))) if wet else ():      # the room: four echoes of echoes, each duller than the one before
+    for s, lengths in zip(sides, ((29, 37, 43, 53), (31, 35, 47, 51))) if wet else ():      # the room: four echoes of echoes, each duller than the one before. What goes in is smeared first, or the first ones could be told apart, like a rattle
         c = 1 - math.exp(-w * damp); add = [0.] * size; s0 = s[:]
+        for ms in (5, 11, 17, 23) if s is L else (6, 10, 19, 22):
+            n = int(ms * R / 1000); line = [0.] * n
+            for i, v in enumerate(s0):
+                k = i % n; x = line[k]; line[k] = y = v + .62 * x; s0[i] = x - .62 * y
+                if not i & 1023: nap()
         for _ in 1, 2: thin(s0, low_ * 1.6, w)                                # least of all the room may boom
         for ms in lengths:
             n = int(ms * R / 1000); g = 10 ** (-3 * ms / tail); line = [0.] * n; low = 0.
@@ -5213,7 +5216,9 @@ class Sounds:
         return dict(at=at, layers=(p.get_visible() and p.card.get_child(), self.menu.get_visible(), self.guide.get_visible(), f is self.search, bool(self.search.get_text()), bool(self.sift)), place=(self.view, self.group), stars=len(self.fav), start=self.starting, film=self.film, saver=self.saver.on,
             looks=(self.theme, self.accent, Cover.BOX, self.sort, self.text, self.hours, self.by_console, self.tilted, self.rest, self.scene, self.online))
     def answer(self, was, way="", held=False, mouse=False):
-        now = self.moment(); new = lambda k: now[k] != was[k]; back = way == "back" or self.knob in self.CLOSERS; less = sum(map(bool, now["layers"])) - sum(map(bool, was["layers"])); knocked, self.knocked = self.knocked, False; self.weather()
+        now = self.moment(); new = lambda k: now[k] != was[k]
+        if held and not self.tried and now == was: return                      # the views don't take every step that a held key sends
+         back = way == "back" or self.knob in self.CLOSERS; less = sum(map(bool, now["layers"])) - sum(map(bool, was["layers"])); knocked, self.knocked = self.knocked, False; self.weather()
         if now["film"] or now["saver"] or was["saver"]: return                 # a trailer has its own sound, and what wakes the window from the screensaver does nothing else
         if was["layers"][3] and now["layers"][3] and not mouse: return         # typing a search
         if now["start"] and not was["start"]: self.chime("start")
@@ -5221,7 +5226,8 @@ class Sounds:
         elif new("place"): self.chime("tab", held)
         elif new("layers"): self.chime("back" if back and less <= 0 or mouse and not self.knob and less < 0 else "open")
         elif new("looks"): self.chime("open", held)
-        elif new("at"): self.chime("back" if back else "move", held)
+        elif new("at"):
+            if not mouse or not isinstance(now["at"][0] if type(now["at"]) is tuple else None, Gtk.Button): self.chime("back" if back else "move", held)      # a button that is pressed says more in a moment
         elif now["start"] and (way == "play" or self.knob): self.chime("cant")
         elif self.knob: self.chime("back" if back else "open")
         elif way in HOLD | {"tilt"} and (self.tried or self.panel.get_visible() or self.menu.get_visible()) and not (self.panel.get_visible() and self.panel.on is self.panel.entry):      # the end of a list: once, however long it is held
