@@ -59,7 +59,7 @@ Every console and store with games has a tab at the top, next to Recent, Favorit
 
 ## Themes
 
-There are twenty-six, dark and light. One has Steam's colors, and another, From Cover, takes its colors from the chosen game. `t` puts on the next, `T` the one before.
+There are thirty-two, dark and light. Seven look like Steam, GameCube, Wii, Wii U, Nintendo 64, PlayStation 2 and Xbox, and another, From Cover, takes its colors from the chosen game. `t` puts on the next, `T` the one before.
 
 <table>
 <tr>
@@ -76,7 +76,7 @@ There are twenty-six, dark and light. One has Steam's colors, and another, From 
 </tr>
 </table>
 
-**Console colors**: a switch above the themes in the view menu. The tab of each console then wears that console's own colors, such as indigo for the GameCube (the last picture above) or green for the Game Boy, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 53 systems and is off at first.
+**Console colors**: a switch above the themes in the view menu. The tab of each console then looks like that console, such as neon violet for the GameCube (the last picture above), charcoal with the four colors of the logo for the Nintendo 64 or glowing green for the Xbox, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 54 systems and is off at first.
 
 <p align="center"><img src="menu.webp" width="560" alt="The view menu: eleven views, the switch Console colors, themes, Full screen and Settings"></p>
 
