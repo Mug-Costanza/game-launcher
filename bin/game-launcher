@@ -956,7 +956,7 @@ popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12p
 window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:hover { background: #3c3f45; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
-.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
+.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
@@ -2251,16 +2251,16 @@ def nearest(w, row):
 class Panel(Gtk.EventBox):
     """A small sheet over the window: a game's menu, its launch options, an accent color. Mouse, keyboard and controller all work in it."""
     def __init__(self, app):
-        super().__init__(no_show_all=True, above_child=False, visible_window=False); self.app = app; self.rows = []; self.on = self.entry = self.after = self.board = self.up = self.grab = self.list = None; self.connect("draw", self.dim); self.connect("button-press-event", lambda *_: self.close() or True); self.connect("scroll-event", lambda *_: True); self.add_events(Gdk.EventMask.SCROLL_MASK)
+        super().__init__(no_show_all=True, above_child=False, visible_window=False); self.app = app; self.rows = []; self.reel = self.on = self.entry = self.after = self.board = self.up = self.grab = self.list = None; self.connect("draw", self.dim); self.connect("button-press-event", lambda *_: self.close() or True); self.connect("scroll-event", lambda *_: True); self.add_events(Gdk.EventMask.SCROLL_MASK)
         self.card = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER); self.card.connect("button-press-event", lambda *_: True); self.add(self.card)
     def dim(self, _w, c): c.set_source_rgba(0, 0, 0, .38); c.paint(); return False
-    def open(self, title, rows, note="", at=None, entry=None, ok=None, after=None, wide=0, up=None, fixed=None, first=None, down=0):
+    def open(self, title, rows, note="", at=None, entry=None, ok=None, after=None, wide=0, up=None, fixed=None, first=None, down=0, bare=False):
         """rows: lists of things side by side. at: where the mouse is. ok: what Enter in the text box does. after: called when it closes, whatever closed it.
-        up: where Esc goes, if not back to the games. fixed: how many rows stay while the others scroll. first: what is chosen at the start, and down: how far it is scrolled."""
+        up: where Esc goes, if not back to the games. fixed: how many rows stay while the others scroll. first: what is chosen at the start, and down: how far it is scrolled. bare: whoever opens it puts the rows in."""
         self.shut(); self.rows, self.entry, self.ok, self.after, self.up = [list(r) for r in rows], entry, ok, after, up; box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6 if wide else 2); box.get_style_context().add_class("guide"); wide and box.set_size_request(wide, -1)
         l = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=60 if wide else 34, margin_bottom=6); l.get_style_context().add_class("title"); box.add(l); self.note = Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=64, margin_bottom=6, no_show_all=True); self.note.get_style_context().add_class("note"); box.add(self.note); self.note.set_visible(bool(note)); self.board = None
         whole = box
-        for n, r in enumerate(rows):
+        for n, r in enumerate([] if bare else rows):
             if n == fixed: self.list = q = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=max(120, min(620, self.app.win.get_allocated_height() - 250))); box.add(q); q.inside = box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_end=14); q.add(box)
             if hasattr(r[0], "head"): l = Gtk.Label(label=r[0].head, xalign=0, margin_top=10); l.get_style_context().add_class("title"); box.add(l)
             row = Gtk.Box(spacing=6); box.add(row)
@@ -2290,7 +2290,7 @@ class Panel(Gtk.EventBox):
         pad = self.app.hand == "pad"; self.pads.set(self.pads.items, self.app.kind); self.foot.show_all(); self.foot.set_visible_child(self.pads if pad else self.keys)
         if self.board: self.board.set_visible(pad); not pad and self.on in sum(self.board.rows, []) and self.aim(self.entry)
     def shut(self):
-        after, self.after = self.after, None; self.on = self.entry = self.board = self.up = self.grab = self.list = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
+        after, self.after = self.after, None; self.reel = self.on = self.entry = self.board = self.up = self.grab = self.list = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
     def close(self): up = self.up; self.shut(); up() if up else (self.app.normal(), self.app.hint())
     def tell(self, text): self.note.set_text(text); self.note.set_visible(bool(text))
     def in_sight(self, w):
@@ -2300,6 +2300,7 @@ class Panel(Gtk.EventBox):
             if x: q = x.get_style_context(); q.add_class("aim") if on else q.remove_class("aim")
         self.on = w; self.in_sight(w)
     def steer(self, a):
+        if self.reel and self.reel.steer(a): return
         rows = [r for r in ([w for w in row if w.get_mapped() and w.get_sensitive()] for row in self.rows + (self.board.rows if self.board else [])) if r]; y = next((n for n, r in enumerate(rows) if self.on in r), None); step = {"left": -1, "right": 1, "up": -1, "down": 1}.get(a)
         if a == "back": self.close()
         elif not rows: return
@@ -2313,6 +2314,7 @@ class Panel(Gtk.EventBox):
         elif a == "play" and isinstance(self.on, Gtk.Button): self.on.clicked()
     def key(self, k, held, c):
         """c: the key as chord() writes it. True: done here. False: it is for the text box, which keeps the focus all the time."""
+        if self.reel and self.reel.key(c, held): return True
         if k == "Escape": held or self.close(); return True
         if self.grab and c not in FIXED: held or self.grab(c); return True
         if self.entry:
@@ -3819,6 +3821,133 @@ def player():
         gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None); has = Gst.ElementFactory.find
         return Gst if all(any(map(has, l.split())) for l in ("playbin", "gtksink", "souphttpsrc", "hlsdemux hlsdemux2", "avdec_h264 openh264dec vah264dec vaapih264dec nvh264dec v4l2h264dec", "avdec_aac faad fdkaacdec")) else None
     except (ImportError, ValueError, GLib.Error): return None
+class Film:
+    """A trailer in a panel, with what a video player has. The film can fill the window's whole screen; its controls then lie over it and go away by themselves."""
+    KEYS = {"space": "play", "comma": "back", "period": "on", "f": "full", "F11": "full", "m": "mute", "minus": "softer", "plus": "louder", "equal": "louder", "0": "start", "Home": "start"}
+    PAD = {"system-": "back", "system+": "on", "letter-": "softer", "letter+": "louder", "options": "play", "favorite": "full", "random": "mute"}
+    TIPS = {"start": "From the start (0)", "back": "10 seconds back (,)", "play": "Play or pause (Space)", "on": "10 seconds on (.)", "mute": "Sound on or off (M)", "full": "Full screen (F)", "close": "Close (Esc)"}
+    def __init__(self, app, G, g, uri):
+        self.app, self.G, self.g = app, G, g; self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = False; self.last = None; p = self.p = G.ElementFactory.make("playbin"); see = G.ElementFactory.make("gtksink"); w = see.get_property("widget")
+        p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
+        W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
+        room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); room.add_overlay(tap)      # by itself the film would ask for its own size
+        tap.connect("button-press-event", self.click); tap.connect("motion-notify-event", self.moved)
+        self.at = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 5); self.at.set_draw_value(False); self.at.set_sensitive(False); self.at.connect("value-changed", self.slid); self.at.get_accessible().set_name("Position"); self.time, self.whole = Gtk.Label(label="0:00", width_chars=5), Gtk.Label(label="0:00", width_chars=5)
+        self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5); self.vol.set_draw_value(False); self.vol.set_size_request(130, -1); self.vol.set_value(app.loud[0]); self.vol.connect("value-changed", self.voiced); self.vol.get_accessible().set_name("Volume")
+        self.b = {k: self.button(k) for k in ("start", "back", "play", "on", "mute", "full", "close")}; low = Gtk.Box(spacing=8); mid = Gtk.Box(spacing=8); left = Gtk.Box(spacing=8); right = Gtk.Box(spacing=8, halign=Gtk.Align.END); b = self.b
+        for box, l in ((left, (b["mute"], self.vol)), (mid, (b["start"], b["back"], b["play"], b["on"])), (right, (b["full"], b["close"]))): [box.pack_start(x, False, False, 0) for x in l]
+        low.pack_start(left, False, False, 0); low.set_center_widget(mid); low.pack_end(right, False, False, 0); top = Gtk.Box(spacing=8); top.pack_start(self.time, False, False, 0); top.pack_start(self.at, True, True, 0); top.pack_start(self.whole, False, False, 0)
+        self.bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); self.bar.add(top); self.bar.add(low); self.bar.get_style_context().add_class("reel"); self.bar.connect("size-allocate", self.fit); self.left = left
+        a = app.panel; a.open(g["name"], [[b["close"]]], "Loading the trailer\u2026", wide=wide, after=self.stop, bare=True); a.rows = [[self.at], [b["mute"], b["start"], b["back"], b["play"], b["on"], b["full"], b["close"]]]; a.reel = self      # the volume bar is for the mouse: left and right would get stuck on it, and there are buttons for it
+        box = self.box = a.card.get_child(); self.head = box.get_children()[0]
+        for n, x in enumerate((room, self.bar)): box.add(x); box.reorder_child(x, 2 + n)
+        a.keys.set_text("Space to pause, comma and period for 10 seconds, F for full screen, Esc to go back"); a.pads.set([(("play",), "Choose"), (("back",), "Back"), (("l1", "r1"), "10 seconds"), (("l2", "r2"), "Volume"), (("favorite",), "Full screen")], app.kind); room.show_all(); self.bar.show_all(); a.aim(b["play"])
+        bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); p.set_state(G.State.PLAYING)
+    # --- how it looks
+    def button(self, k):
+        a = Gtk.DrawingArea(); a.set_size_request(30, 30); a.connect("draw", self.draw, k); b = Gtk.Button(can_focus=False, tooltip_text=self.TIPS[k]); b.add(a); b.what = k; b.get_style_context().add_class("do"); k == "play" and b.get_style_context().add_class("chief"); b.connect("clicked", lambda *_: self.do(k)); b.get_accessible().set_name(self.TIPS[k].split(" (")[0]); return b
+    def draw(self, w, c, k):
+        W_, H_ = w.get_allocated_width(), w.get_allocated_height(); q = w.get_style_context().get_color(Gtk.StateFlags.NORMAL); c.set_source_rgba(q.red, q.green, q.blue, q.alpha); c.translate(W_ / 2, H_ / 2); c.set_line_width(2.6); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND)
+        def lines(*ls): [(c.move_to(*l[0]), [c.line_to(*p) for p in l[1:]]) for l in ls]; c.stroke()
+        def solid(*ps): c.move_to(*ps[0]); [c.line_to(*p) for p in ps[1:]]; c.close_path(); c.fill_preserve(); c.set_line_width(1.5); c.stroke(); c.set_line_width(2.6)
+        if k == "play" and self.over: k = "start"
+        if k == "play": solid((-7, -11), (12, 0), (-7, 11)) if not self.playing else (solid((-9, -11), (-3, -11), (-3, 11), (-9, 11)), solid((3, -11), (9, -11), (9, 11), (3, 11)))
+        elif k == "start": c.arc(0, 1, 10, -2.2, 3.6); c.stroke(); solid((-6.4, -11.5), (-6.4, -3), (.6, -7.4))
+        elif k in ("back", "on"):
+            s = -1 if k == "back" else 1; lay = PangoCairo.create_layout(c); f = Pango.FontDescription("Sans Bold"); f.set_absolute_size(12 * Pango.SCALE); lay.set_font_description(f); lay.set_text("10", -1); tw, th = lay.get_pixel_size(); c.save(); c.move_to(-tw / 2 - s * 6, -th / 2); PangoCairo.show_layout(c, lay); c.restore(); c.new_path(); lines(((s * 6, -6), (s * 12, 0), (s * 6, 6)))
+        elif k == "mute":
+            solid((-12, -4), (-7, -4), (-1, -9), (-1, 9), (-7, 4), (-12, 4)); off = self.app.loud[1] or not self.app.loud[0]
+            if off: lines(((4, -4), (12, 4)), ((12, -4), (4, 4)))
+            else: c.new_path(); c.arc(0, 0, 6, -.8, .8); c.stroke(); self.app.loud[0] > 50 and (c.new_path(), c.arc(0, 0, 11.5, -.8, .8), c.stroke())
+        elif k == "full": a, b = (5, 11) if self.full else (11, 5); lines(*(((s * a, t * b), (s * a, t * a), (s * b, t * a)) for s in (-1, 1) for t in (-1, 1)))
+        else: lines(((-8, -8), (8, 8)), ((8, -8), (-8, 8)))
+        return False
+    def fit(self, _w, a):                                                       # a narrow window: the volume bar goes, its button stays
+        if (a.width > 700) != self.vol.get_visible(): GLib.idle_add(lambda: self.vol.set_visible(a.width > 700) and False)
+    # --- what the buttons do
+    def do(self, k):
+        self.wake()
+        if k == "close": self.app.panel.close(); return
+        if self.broken: return
+        if k == "full": self.fill(not self.full)
+        elif k == "play" and not self.over: self.run(not self.playing)
+        elif k in ("start", "play"): self.go(0); self.run(True)
+        elif k in ("back", "on"): self.go(self.now() + (-10 if k == "back" else 10))
+        elif k == "mute": self.app.loud[1] = not self.app.loud[1]; self.app.loud[0] = self.app.loud[0] or 50; self.voiced()
+        elif k in ("softer", "louder"): self.app.loud = [max(0, min(100, self.app.loud[0] + (5 if k == "louder" else -5))), False]; self.voiced()
+    def run(self, on):
+        self.playing = on; self.b["play"].queue_draw(); on and self.low or self.p.set_state(self.G.State.PLAYING if on else self.G.State.PAUSED)
+    def now(self):
+        """Where the film is, or where it is going: a held button counts on from there."""
+        if self.goal is not None: return self.goal
+        ok, t = self.p.query_position(self.G.Format.TIME); return t / 1e9 if ok else self.at.get_value()
+    def go(self, to):
+        if not self.long: return
+        self.over = False; self.b["play"].queue_draw(); self.goal = max(0., min(to, self.long - .3)); self.show(self.goal); self.jump()
+    def jump(self):
+        """One jump at a time: the film goes to the newest place asked for as soon as the last jump is done."""
+        if self.goal is None or self.waiting: return
+        self.waiting = True; self.sought = time.monotonic(); self.last = self.goal; G = self.G; self.p.seek_simple(G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.ACCURATE, int(self.goal * 1e9)) or self.landed()
+    def landed(self):
+        self.waiting = False
+        if self.goal is not None and self.goal != self.last: self.jump()
+        else: self.goal = None
+    def slid(self, w): self.mine or (self.wake(), self.go(w.get_value()))
+    def sound(self): v, off = self.app.loud; self.p.set_property("volume", (v / 100) ** 3); self.p.set_property("mute", off)
+    def voiced(self, w=None):
+        if w and not self.mine: self.wake(); self.app.loud = [round(w.get_value()), False]
+        self.mine = True; self.vol.set_value(self.app.loud[0]); self.mine = False; self.sound(); self.b["mute"].queue_draw()
+    def show(self, t): self.mine = True; self.at.set_value(t); self.mine = False; self.time.set_text(f"{int(t) // 60}:{int(t) % 60:02}")
+    def tick(self):
+        if self.app.film is not self: return False
+        if not self.long and self.begun:
+            ok, d = self.p.query_duration(self.G.Format.TIME)
+            if ok and d > 0: self.long = d / 1e9; self.mine = True; self.at.set_range(0, self.long); self.mine = False; self.at.set_increments(5, 10); self.at.set_sensitive(True); self.whole.set_text(f"{int(self.long) // 60}:{int(self.long) % 60:02}")
+        if self.waiting and time.monotonic() - self.sought > 5: self.landed()     # a jump that never came back
+        if self.goal is None and not self.over: self.show(self.now())
+        if self.full and self.playing and not self.over and self.bar.get_visible() and time.monotonic() - self.touched > 3: self.bar.hide(); self.app.mouse.hide()
+        return True
+    # --- the whole screen
+    def wake(self): self.touched = time.monotonic(); hidden = not self.bar.get_visible(); self.bar.show(); return hidden
+    def moved(self, _w, e):
+        at = e.x_root, e.y_root; self.full and at != getattr(self, "mouse", at) and self.wake(); self.mouse = at; return False
+    def click(self, _w, e):
+        if e.button == 1: self.do("full") if e.type == Gdk.EventType._2BUTTON_PRESS else e.type == Gdk.EventType.BUTTON_PRESS and self.do("play")
+        return True
+    def fill(self, on, last=False):
+        if on == self.full: return
+        a = self.app.panel; card, box, bar, win = a.card, self.box, self.bar, self.app.win; self.full = on; c = box.get_style_context(); (c.add_class if on else c.remove_class)("cinema"); bar.get_parent().remove(bar); way = Gtk.Align.FILL if on else Gtk.Align.CENTER; card.set_halign(way); card.set_valign(way)
+        if on: self.was = bool(win.get_window().get_state() & Gdk.WindowState.FULLSCREEN); self.was or win.fullscreen(); bar.set_valign(Gtk.Align.END); self.room.add_overlay(bar); self.head.hide(); a.note.hide(); a.foot.hide(); self.base.set_size_request(-1, -1); box.set_size_request(-1, -1); box.set_spacing(0)
+        else: self.was or win.unfullscreen(); bar.set_valign(Gtk.Align.FILL); box.add(bar); box.reorder_child(bar, 3); self.head.show(); a.note.set_visible(bool(a.note.get_text())); a.foot.show(); self.base.set_size_request(*self.size); box.set_size_request(self.size[0], -1); box.set_spacing(6)
+        box.child_set_property(self.room, "expand", on); box.child_set_property(self.room, "fill", True); self.b["full"].queue_draw(); self.wake()
+    # --- keys and the controller; True: done here
+    def steer(self, a):
+        hidden = self.wake()
+        if a == "back" and self.full: self.fill(False); return True
+        if a in self.PAD: self.do(self.PAD[a]); return True
+        if hidden and a in ("left", "right", "up", "down"): return True         # the first press only brings the controls back
+        if hidden and a == "play": self.do("play"); return True
+        return False
+    def key(self, c, held):
+        k = self.KEYS.get(c)
+        if c == "Escape": held or self.steer("back") or self.app.panel.close(); return True
+        if k: held and k not in ("back", "on", "softer", "louder") or self.do(k)
+        return bool(k)
+    # --- what GStreamer says
+    def told(self, _b, m):
+        T = self.G.MessageType
+        if self.app.film is not self: return
+        if m.type == T.EOS: self.over = True; self.playing = False; self.goal = None; self.waiting = False; self.p.set_state(self.G.State.PAUSED); self.long and self.show(self.long); self.b["play"].queue_draw(); self.wake(); self.app.panel.aim(self.b["play"])
+        elif m.type == T.ERROR:
+            print("trailer:", m.parse_error()[0].message, file=sys.stderr); self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.app.panel.tell("The trailer can't be played now. Try again later.")
+        elif m.type == T.BUFFERING:
+            low = m.parse_buffering() < 100                                  # hundreds of these come at once: only a change counts
+            if low != self.low: self.low = low; self.playing and self.p.set_state(self.G.State.PAUSED if low else self.G.State.PLAYING)
+        elif m.type == T.ASYNC_DONE:
+            self.waiting and self.landed()
+            if not self.begun: self.begun = True; self.app.panel.tell("")
+    def stop(self):
+        self.full and not self.was and self.app.win.unfullscreen(); self.bus.remove_signal_watch(); self.p.set_state(self.G.State.NULL); self.app.film = None; self.app.save()
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
@@ -3845,7 +3974,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.online = s.get("online") is not False; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -3908,21 +4037,7 @@ class Details:
     def trailer(self, g=None):
         g = g or self.here()
         if not self.has_trailer(g): return
-        self.settle(); G = self.films; p = self.film = G.ElementFactory.make("playbin"); see = G.ElementFactory.make("gtksink"); w = see.get_property("widget"); W_, H_ = self.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 300) * 16 / 9, 1280))); room = Gtk.Overlay(); q = Gtk.Box(); q.set_size_request(wide, wide * 9 // 16); room.add(q); room.add_overlay(w)      # by itself the film would ask for its own size
-        on = [True, False, False]      # playing, begun, waiting for more
-        p.set_property("uri", TRAILERS + self.facts[g["id"]]["trailer"]); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); self.speaker and p.set_property("audio-sink", G.ElementFactory.make(self.speaker)); bus = p.get_bus(); bus.add_signal_watch()
-        def stop(): bus.remove_signal_watch(); p.set_state(G.State.NULL); self.film = None
-        def hold(): on[0] = not on[0]; p.set_state(G.State.PLAYING if on[0] else G.State.PAUSED); a.set_label("Pause" if on[0] else "Play")
-        def hush(): p.set_property("mute", not p.get_property("mute")); b.set_label("Sound on" if p.get_property("mute") else "Sound off")
-        def told(_b, m):
-            if self.film is not p: return
-            if m.type == G.MessageType.EOS: self.panel.close()
-            elif m.type == G.MessageType.ERROR: print("trailer:", m.parse_error()[0].message, file=sys.stderr); p.set_state(G.State.NULL); room.hide(); a.set_sensitive(False); b.set_sensitive(False); self.panel.aim(c); self.panel.tell("The trailer can't be played now. Try again later.")
-            elif m.type == G.MessageType.BUFFERING: 
-                low = m.parse_buffering() < 100                              # hundreds of these come at once: only a change counts
-                if low != on[2]: on[2] = low; on[0] and p.set_state(G.State.PAUSED if low else G.State.PLAYING)
-            elif m.type == G.MessageType.ASYNC_DONE and not on[1]: on[1] = True; self.panel.tell("")
-        a, b, c = self.update_choice("Pause", hold), self.update_choice("Sound off", hush), self.update_choice("Close", self.panel.close); self.panel.open(g["name"], [[a, b, c]], "Loading the trailer\u2026", wide=wide, after=stop, first=c); box = self.panel.card.get_child(); box.add(room); box.reorder_child(room, 2); room.show_all(); bus.connect("message", told); p.set_state(G.State.PLAYING)
+        self.settle(); self.film = Film(self, self.films, g, TRAILERS + self.facts[g["id"]]["trailer"])
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
@@ -4276,7 +4391,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
