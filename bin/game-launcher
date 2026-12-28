@@ -2660,7 +2660,7 @@ class Page(Gtk.Box):
         if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
         c.set_source_surface(self.sheet[1]); c.paint(); b = self.app.behind
         if not b.of(self.g): self.veil = None; return
-        if not self.veil or self.veil[0] != key: v = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, key[3], key[4]); self.cloak(cairo.Context(v), key[3], key[4], key[5]); self.veil = key, v      # all that lies over the trailer, drawn once
+        if not self.veil or self.veil[0] != key: v = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, key[3], key[4]); self.cloak(cairo.Context(v), key[3], key[4], key[5], film=True); self.veil = key, v      # all that lies over the trailer, drawn once
         b.paint(c, key[3], key[4], self.veil[1])
     veil = None
     def compose(self, c, W_, H_, scale=1):
@@ -2668,11 +2668,12 @@ class Page(Gtk.Box):
         if flat: c.set_source_rgb(*under_words(p, LOOK.get("ink", (.95, .95, .96)), (LOOK.get("logo", (.87, .88, .9)),))); c.paint()
         else: k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
         self.cloak(c, W_, H_, scale, flat)
-    def cloak(self, c, W_, H_, scale=1, flat=False):
+    def cloak(self, c, W_, H_, scale=1, flat=False, film=False):
         """What lies over the picture: its shade, the cover and the words."""
         back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
         for at, a in ((0, 0), (.6, 0), (.8, .4), (1, 1)) if flat else ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
         c.set_source(dim); c.paint(); q = self.cover
+        if film: l = cairo.LinearGradient(0, 0, self.spots(W_, H_)[0] * 1.1, 0); [l.add_color_stop_rgba(at, *back, a) for at, a in ((0, .5), (.6, .4), (1, 0))]; c.set_source(l); c.paint()      # a trailer can turn white or black at any moment: more behind the words
         if not q: return
         self.story(c, W_, H_); x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()

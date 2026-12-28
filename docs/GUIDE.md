@@ -110,6 +110,8 @@ Steam's and Heroic's own files on this computer go first. What is missing is ask
 
 Steam games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button.
 
+Trailers can also play in the background: switch on **Trailers in the background** in Settings, under **Looks**. When you rest on a game in List or Spotlight for a moment, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+
 <p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
 | | Keys | Xbox controller |
