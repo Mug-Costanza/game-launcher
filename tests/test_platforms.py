@@ -183,7 +183,7 @@ class Platforms(unittest.TestCase):
             u = "https://x.y/a/film.m3u8"; self.assertIsNone(m.saved_film(u)); put(m.saved_at(u), b"12345"); put(m.HOARD + "/half.mp4.video", b"1"); self.assertEqual(m.saved_films(), (1, 5)); self.assertTrue(m.file_of(m.saved_film(u)).startswith(m.HOARD + "/")); self.assertTrue(m.HOARD.startswith(m.CACHE))
             m.drop_oldest(0); self.assertEqual((m.saved_films(), os.listdir(m.HOARD)), ((0, 0), []))
             f = h + "/new.wav"; put(f, b"RIFF"); m.keep_sound("move", f); self.assertEqual(os.path.basename(m.own_sounds()["move"]), "move.wav"); self.assertEqual(m.own_titles(), {"move": "new.wav"})
-            with mock.patch.object(m.Gio.File, "new_for_path", side_effect=m.GLib.Error("no trash")): m.keep_sound("move", "")
+            with mock.patch.object(m.Gio.File, "new_for_path", side_effect=m.GLib.Error("no trash")), mock.patch.object(m, "recycle", side_effect=OSError(5, "no bin")): m.keep_sound("move", "")
             self.assertEqual(m.own_sounds(), {}); self.assertTrue(os.path.exists(m.DATA + "/sounds/move.wav.old"))
         self.assertEqual(found, ["linux"])
         with mock.patch.object(m.GLib, "filename_from_uri", return_value=("C:\\a\\b.mp4", None)): self.assertEqual(m.file_of("file:///C:/a/b.mp4"), "C:/a/b.mp4")

@@ -6498,8 +6498,13 @@ def own_titles():
     d = load(DATA + "/sounds/titles.json"); return {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
 def put_away(f):
     """To the trash; where there is none, it stays under a name that isn't used."""
-    try: Gio.File.new_for_path(f).trash(None)
-    except GLib.Error: swap_in(f, f + ".old")
+    try: recycle(f) if SYS == "win" else Gio.File.new_for_path(f).trash(None)
+    except (GLib.Error, OSError): swap_in(f, f + ".old")
+def recycle(f):
+    """Windows: to the Recycle Bin, without the question that GTK's way may wait for behind the window."""
+    class Op(ctypes.Structure): _fields_ = [("window", ctypes.c_void_p), ("what", ctypes.c_uint), ("of", ctypes.c_void_p), ("to", ctypes.c_void_p), ("how", ctypes.c_ushort), ("stopped", ctypes.c_int), ("names", ctypes.c_void_p), ("title", ctypes.c_wchar_p)]
+    n = ctypes.create_unicode_buffer(os.path.abspath(f) + "\0"); o = Op(what=3, of=ctypes.addressof(n), how=0x454)      # delete; to the bin, silently, no questions, no messages
+    if ctypes.WinDLL("shell32").SHFileOperationW(ctypes.byref(o)) or os.path.exists(f): raise OSError(5, "not put away")
 def keep_sound(name, f):
     """Copy a sound file to where the user's own are, for this use. f empty: back to the usual sound."""
     d = DATA + "/sounds"; os.makedirs(d, exist_ok=True); was = own_sounds().get(name); titles = own_titles(); titles.pop(name, None)
@@ -6965,6 +6970,7 @@ class Welcome:
         self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": self.trails, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
         about = {"fetch": ("Covers and pictures", "They take about 1 MB of disk space per game."), "online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
                  "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Nothing is saved, but each one uses your internet connection."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
+        if SYS != "linux": del about["updates"]                              # a newer version is a new download there
         def lit():
             for k, b in lines.items(): b.set_sensitive(k != "trails" or now["online"]); b.note.set_text(about[k][1] if b.get_sensitive() else "They need Descriptions, genres and years."); b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
         def turn(k):
