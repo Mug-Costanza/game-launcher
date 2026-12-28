@@ -6137,7 +6137,7 @@ class Welcome:
     """Part of the launcher: the first start, what to do when there are no games, and getting an emulator that is missing."""
     def recall(self):
         """first: nobody has said yet what may come from the internet, so nothing does. hello: the welcome is still to come."""
-        super().recall(); s = saved(); self.first = not self.back if s is None else s.get("new") is True; self.hello = self.first; self.fetch = (s or {}).get("fetch") is not False; self.getting = None; self.looked = self.choosing = False; badge.wait = math.inf if self.first else 0.
+        super().recall(); s = saved() or {}; self.first = not os.path.exists(STATE) and not self.back or s.get("new") is True; self.hello = self.first; self.fetch = s.get("fetch") is not False; self.getting = None; self.looked = self.choosing = False; badge.wait = math.inf if self.first else 0.
     def system_folder(self): os.makedirs(RETRO_SYSTEM, exist_ok=True); spawn(["xdg-open", RETRO_SYSTEM]); self.say("Opening the folder\u2026", 3)
     def visit(self, url): spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
     def big_sheet(self, title, text, small, *choices, above=(), **more):
@@ -6177,12 +6177,10 @@ class Welcome:
     def consent(self):
         """The second and last sheet: what may come from the internet. Only once there are games; closing it in any way means what its switches show."""
         if not self.win or not self.first or self.choosing or all(g["group"] == "Emulators" for g in self.games): return False
-        if self.films is None: self.see_films()
-        if self.films is None or self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(150 if self.films is None else 1000, self.consent); return False
+        if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.consent); return False
         self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": self.trails, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
-        about = {"fetch": ("Covers and pictures", "So that every game has its picture. They take about 1 MB of disk space per game."), "online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
-                 "trails": ("Trailers", "Short videos of your games, without sound, in the views List and Spotlight. Nothing is saved, but they use your internet connection each time."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
-        if not self.films: del about["trails"]
+        about = {"fetch": ("Covers and pictures", "They take about 1 MB of disk space per game."), "online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
+                 "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Nothing is saved, but each one uses your internet connection."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
         def lit():
             for k, b in lines.items(): b.set_sensitive(k != "trails" or now["online"]); b.note.set_text(about[k][1] if b.get_sensitive() else "They need Descriptions, genres and years."); b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
         def turn(k):
@@ -6190,10 +6188,15 @@ class Welcome:
         for k, (name, _) in about.items():
             b = lines[k] = Gtk.Button(can_focus=False); b.get_style_context().add_class("wide-choice"); b.get_style_context().add_class("ask"); q = Gtk.Box(spacing=18); b.add(q); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER); q.pack_start(v, True, True, 0); q.pack_start(self.rocker(lambda k=k: on(k)), False, False, 0); b.connect("clicked", lambda _b, k=k: turn(k))
             l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); b.note = Gtk.Label(xalign=0, wrap=True, max_width_chars=60); b.note.get_style_context().add_class("note"); v.add(b.note)
+        def filmless():
+            """Without GStreamer there are no trailers, so no line about them. Mostly that is known by now."""
+            if not self.choosing or p.after is not done: return False
+            if self.films is False: now["trails"] = False; b = lines["trails"]; p.on is b and p.aim(go); b.get_visible() and (b.hide(), setattr(p, "still", time.monotonic() + .5)); lit()
+            return self.films is None
         def done(): self.choosing = False; self.fetch, self.online, self.trails, self.updates = (on(k) for k in ("fetch", "online", "trails", "updates")); self.greeted()
-        lit(); self.big_sheet("What may All Games get from the internet?", "You can change all of this later in Settings.", "", ("Show my games", lambda: time.monotonic() < p.still or p.close()), above=list(lines.values()), after=done); p.still = time.monotonic() + .5; go = p.rows[-1][0]
+        lit(); self.big_sheet("What may All Games get from the internet?", "You can change all of this later in Settings.", "", ("Show my games", lambda: time.monotonic() < p.still or p.close()), above=list(lines.values()), after=done); p.still = time.monotonic() + .5; go = p.rows[-1][0]; go.set_margin_top(6)
         def eye(w): p.keys.set_text("Or press Enter" if w is go else "Enter turns it on or off"); p.pads.set([(("play",), "Show my games" if w is go else "On or off")], self.kind)
-        p.eye = eye; eye(go); return False
+        p.eye = eye; eye(go); self.see_films(); filmless() and GLib.timeout_add(100, filmless); return False
     def greeted(self):
         """The choice is made: what is allowed starts at once."""
         self.first = False; badge.wait = 0.; self.save(); self.lit(); self.behind.look(); self.offer(self.remembered() if self.updates else None); self.fill_art(); self.learn(); self.look_feats(); self.ours() and self.check_updates()
