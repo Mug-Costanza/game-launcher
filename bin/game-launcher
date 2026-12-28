@@ -4831,17 +4831,17 @@ class Night:
 
 # --- sounds: all of them are worked out here, from the numbers in these tables
 # Menu sounds. A style: what sounds along with every tone (times its Hz, strength, how much sooner it fades), above which Hz it gets duller, and its sounds.
-# A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz, or from one such number to another. After the sounds, for a style with a room: how loud that is, and its ms.
+# A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz, or from one such number to another. After the sounds, for a style with a room: how loud that is, its ms, above which Hz it gets duller, and below which Hz nothing is left (half of that for a start).
 RINGS = {
-    "deep": (((2, .62, 1.05), (3, .40, 1.2), (4, .16, 1.4)), 420, {            # of the same stuff as the background with that name: pushes and thuds, as if through a wall
-        "move": (-22, 5, ((0, 88, 80, 1, 10, 24, 0), (0, 0, (300, 150), .9, 9, 20, 0))),
-        "tab": (-20, 3, ((0, 84, 78, .8, 12, 42, -.6), (38, 84, 78, .8, 14, 52, .6), (0, 0, (330, 170), .9, 14, 46, 0))),
-        "open": (-18.5, 3, ((0, 70, 90, 1, 17, 80, 0), (0, 0, (130, 420), 1., 17, 85, 0))),
-        "back": (-19, 3, ((0, 92, 66, 1, 13, 72, 0), (0, 0, (400, 120), 1., 13, 70, 0))),
-        "favorite": (-18, 2, ((0, 80, 84, .75, 16, 62, -.3), (150, 80, 86, 1, 24, 95, .3), (0, 0, (180, 330), .6, 16, 60, 0), (150, 0, (180, 400), .8, 24, 90, 0))),
-        "unfavorite": (-19, 2, ((0, 84, 56, 1, 18, 115, 0), (0, 0, (320, 100), .9, 18, 105, 0))),
-        "start": (-17, 1, ((0, 58.3, 58.3, .8, 22, 170, 0), (30, 58.3, 60.5, 1, 330, 400, 0), (60, 87.3, 87.3, .55, 400, 380, -.4), (60, 116.5, 118, .5, 430, 390, .4), (0, 0, (110, 560), 1.3, 380, 360, 0))),
-        "cant": (-18, 2, ((0, 66, 57, 1, 8, 27, 0), (0, 0, (220, 120), .9, 8, 22, 0)))}, (.55, 330)),
+    "deep": (((2, .62, 1.05), (3, .40, 1.2), (4, .16, 1.4)), 840, {            # of the same stuff as the background with that name, but an octave above it, or the two would be mud together: pushes and thuds, as if through a wall
+        "move": (-24.5, 5, ((0, 176, 160, 1, 5, 24, 0), (0, 0, (600, 300), .9, 5, 20, 0))),
+        "tab": (-21, 3, ((0, 168, 156, .8, 6, 42, -.6), (38, 168, 156, .8, 7, 52, .6), (0, 0, (660, 340), .9, 7, 46, 0))),
+        "open": (-21.5, 3, ((0, 140, 180, 1, 9, 80, 0), (0, 0, (260, 840), 1., 9, 85, 0))),
+        "back": (-22, 3, ((0, 184, 132, 1, 7, 72, 0), (0, 0, (800, 240), 1., 7, 70, 0))),
+        "favorite": (-21, 2, ((0, 160, 168, .75, 8, 62, -.3), (150, 160, 172, 1, 12, 95, .3), (0, 0, (360, 660), .6, 8, 60, 0), (150, 0, (360, 800), .8, 12, 90, 0))),
+        "unfavorite": (-21.5, 2, ((0, 168, 112, 1, 9, 115, 0), (0, 0, (640, 200), .9, 9, 105, 0))),
+        "start": (-20.5, 1, ((0, 116.5, 116.5, .8, 11, 170, 0), (30, 116.5, 121, 1, 330, 400, 0), (60, 174.6, 174.6, .55, 400, 380, -.4), (60, 233, 236, .5, 430, 390, .4), (0, 0, (220, 1120), 1.3, 380, 360, 0))),
+        "cant": (-20.5, 2, ((0, 132, 114, 1, 5, 27, 0), (0, 0, (440, 240), .9, 5, 22, 0)))}, (.55, 330, 520, 100)),
     "wood": (((3.9, .20, 3.4), (2, .16, 1.8)), 1500, {
         "move": (-19, 5, ((0, 330, 322, 1, 2.5, 13, 0), (0, 0, 800, .5, 2, 4, 0))),
         "tab": (-18, 3, ((0, 262, 260, .8, 3, 22, 0), (34, 311, 309, 1, 3, 30, 0), (0, 0, 700, .5, 2, 5, 0))),
@@ -4874,12 +4874,17 @@ AIRS = {
         (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
         (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
         (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
-RINGS["short"] = RINGS["deep"][0], 480, {n: (peak, many, tuple((a * .75, f, to, much, max(7, rise * .6), fade * .6, pan) for a, f, to, much, rise, fade, pan in parts)) for n, (peak, many, parts) in RINGS["deep"][2].items()}, (.22, 170)      # the same, closer by
-RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("short", "Short"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
+up = lambda f: tuple(x * 2 for x in f) if type(f) is tuple else f * 2
+RINGS["clear"] = RINGS["deep"][0], 1680, {n: (peak - 1.5, many, tuple((a, up(f), up(to), *q) for a, f, to, *q in parts)) for n, (peak, many, parts) in RINGS["deep"][2].items()}, (.55, 330, 1040, 165)      # the same, another octave up
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("clear", "Clear"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
 def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
+def thin(s, f, w):
+    """Take away what is below f Hz."""
+    z = 0.; h = 1 - math.exp(-w * f)
+    for i, v in enumerate(s): z += h * (v - z); s[i] = v - z
 def ring(style, name, turn=0, R=RINGRATE):
     """One menu sound, as 16-bit stereo. turn: which of its slightly different ones."""
-    over, dull, all_, *room = RINGS[style]; wet, tail = room[0] if room else (0, 0); peak, many, parts = all_[name]; bend = 2 ** ((0, 30, -26, 52, -48)[turn % many] / 1200); size = int(R * max(p[0] + p[4] + 6.5 * p[5] for p in parts) / 1000) + int(R * tail * .8 / 1000); sides = [0.] * size, [0.] * size; rnd = random.Random(name + str(turn)); w = 2 * math.pi / R; L, Q = sides
+    over, dull, all_, *room = RINGS[style]; wet, tail, damp, low_ = room[0] if room else (0, 0, 0, 25); low_ *= .5 if wet and name == "start" else 1; peak, many, parts = all_[name]; bend = 2 ** ((0, 30, -26, 52, -48)[turn % many] / 1200); size = int(R * max(p[0] + p[4] + 6.5 * p[5] for p in parts) / 1000) + int(R * tail * .8 / 1000); sides = [0.] * size, [0.] * size; rnd = random.Random(name + str(turn)); w = 2 * math.pi / R; L, Q = sides
     for start, f, to, much, rise, fade, pan in parts:
         open_, to = to if type(to) is tuple else (to, to); a = int(start * R / 1000); up = max(1, int(rise * R / 1000)); k = math.exp(-1000 / (fade * R)); slide = 0. if to == f or not f else (f - to) * bend; f0 = to * bend; l, r = (much * math.cos((side + 1) * math.pi / 4) * 1.4142 for side in (pan, -pan))
         for times, loud, soon in (((1, 1, 1), *over) if f else ((0, 2.4, 1),)):
@@ -4891,17 +4896,20 @@ def ring(style, name, turn=0, R=RINGRATE):
                 L[i] += v * l; Q[i] += v * r; env *= k; env2 *= k2
                 if not i & 1023: nap()
     for s, lengths in zip(sides, ((29, 37, 43, 53), (31, 35, 47, 51))) if wet else ():      # the room: four echoes of echoes, each duller than the one before
-        c = 1 - math.exp(-w * 260); add = [0.] * size
+        c = 1 - math.exp(-w * damp); add = [0.] * size; s0 = s[:]
+        for _ in 1, 2: thin(s0, low_ * 1.6, w)                                # least of all the room may boom
         for ms in lengths:
             n = int(ms * R / 1000); g = 10 ** (-3 * ms / tail); line = [0.] * n; low = 0.
-            for i, v in enumerate(s):
+            for i, v in enumerate(s0):
                 k = i % n; x = line[k]; low += c * (x - low); line[k] = v + low * g; add[i] += x
                 if not i & 1023: nap()
         s[:] = [v + wet * .5 * x for v, x in zip(s, add)]
     c = 1 - math.exp(-w * dull * 2.5); end = int(R * .01); out = array.array("h", bytes(size * 4))
     for s in sides:                                                            # all of it a little duller, without the push that a sound makes when it isn't even around zero
-        x = y = z = 0.; h = 1 - math.exp(-w * 25)
-        for i, v in enumerate(s): x += c * (v - x); y += c * (x - y); z += h * (y - z); s[i] = (y - z) * min(1., (size - 1 - i) / end)
+        x = y = 0.
+        for i, v in enumerate(s): x += c * (v - x); y += c * (x - y); s[i] = y
+        for _ in range(3 if wet else 1): thin(s, low_, w)
+        for i in range(size - end, size): s[i] *= (size - 1 - i) / end
     top = 10 ** (peak / 20) * 32767 / max(max(map(abs, s)) for s in sides)
     for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
     return out.tobytes()
@@ -5007,7 +5015,9 @@ class Chimes(threading.Thread):
             if not do: break
             try: do(*a)
             except Exception as e: print("sounds:", repr(e), file=sys.stderr); self.sick = time.monotonic(); self.drop("out"); self.drop("bed")
-        while self.bed and self.gain: self.goal, self.pace = 0., 8.; time.sleep(.02); self.step()      # softly, also when it all ends
+        o = self.out if self.out and self.out.on else None; v = 1.
+        while self.bed and self.gain or o and v > 0:                           # softly, also when it all ends or is muted
+            time.sleep(.01); v -= .12; o and o.vol.set_property("volume", max(0., v)); self.goal, self.pace = 0., 9.; self.bed and self.step()
         self.bed and time.sleep(.2); self.drop("out"); self.drop("bed")
     def wait(self):
         """How long there is nothing to do, or None for until something comes."""
@@ -5042,8 +5052,8 @@ class Chimes(threading.Thread):
             if has("buffer-time") and has("latency-time"): e.set_property("buffer-time", slack * 1000); e.set_property("latency-time", slack * 500)
             if has("client-name"): e.set_property("client-name", "All Games")
             if has("stream-properties"): s = G.Structure.new_empty("props"); [s.set_value(a, v) for a, v in (("application.name", "All Games"), ("application.icon_name", "game-launcher"), ("media.name", title))]; e.set_property("stream-properties", s)
-        caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.pads = []
-        for s in p.src: s.link(last); p.pads.append(s.get_static_pad("src").get_peer())
+        caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.ins = []
+        for s in p.src: s.link(last); p.ins.append(s.get_static_pad("src").get_peer())
         out = add(next((x for x in ([self.sink] if self.sink else ("autoaudiosink", "pulsesink", "wasapi2sink", "directsoundsink", "osxaudiosink")) if G.ElementFactory.find(x)), "")); tune(out); isinstance(out, G.Bin) and out.connect("element-added", lambda _b, e: tune(e))
         for e in (p.vol, add("audioconvert"), add("audioresample"), out): last.link(e); last = e
         p.last = out; return p
@@ -5086,7 +5096,7 @@ class Chimes(threading.Thread):
         if not clock: return
         at = clock.get_time() - p.get_base_time() + 3 * G.MSECOND; k = min(range(self.VOICES), key=self.free.__getitem__)      # a moment ahead, or the mixer would miss the beginning
         if self.free[k] > at: return
-        long = b.get_size() * G.SECOND // (4 * self.rate); self.free[k] = at + long; c = b.copy_region(G.BufferCopyFlags.MEMORY, 0, b.get_size()); c.pts = at; c.duration = long; p.pads[k].set_property("volume", gain * soft); p.src[k].emit("push-buffer", c)
+        long = b.get_size() * G.SECOND // (4 * self.rate); self.free[k] = at + long; c = b.copy_region(G.BufferCopyFlags.MEMORY, 0, b.get_size()); c.pts = at; c.duration = long; p.ins[k].set_property("volume", gain * soft); p.src[k].emit("push-buffer", c)
     # --- the background
     def fade(self, gain, seconds):
         self.goal = gain
@@ -5135,28 +5145,48 @@ def listens(do):
     """For what an input ends up in: compares before and after, and plays the one sound that fits what happened. Within another one it is part of that."""
     @functools.wraps(do)
     def f(self, *a, **k):
-        if not self.chimes or not self.noises["sounds"]["on"] or self.inside: return do(self, *a, **k)
+        if not self.chimes or not self.heard("sounds") or self.inside: return do(self, *a, **k)
         self.inside = True; self.knob = self.tried = ""; was = self.moment(); spoke = self.spoke; what = do.__name__; held = False; way = ""
         if what == "key": e = a[1]; held = e.hardware_keycode > 0 and e.hardware_keycode in self.down; c = self.plain(chord(Gdk.keyval_name(e.keyval) or "", bool(e.state & Gdk.ModifierType.CONTROL_MASK), bool(e.state & Gdk.ModifierType.SHIFT_MASK))); way = "back" if c == "Escape" else self.toward(c) or self.acts.get(c, "")
         elif what == "press": way = a[0] if a[0] != "tilt" else ""; now = time.monotonic(); held = self.pad.again or way == self.lately[0] and now - self.lately[1] < .25; self.lately = way, now; self.tried = way      # a trigger that is held comes as one press after the other
         try: return do(self, *a, **k)
         finally: self.inside = False; self.chimes and self.spoke == spoke and self.answer(was, way, held)
     return f
+SOUNDS_AT = "Sounds\u2026 in the view menu{} turns them on"
 class Sounds:
     """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. Both are off at first, and then nothing of this runs."""
     CLOSERS = {"Close", "Cancel", "Done", "Back", "Not now", "Keep mine", "Leave it as it was"}
     def recall(self):
-        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = self.wished = False; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.
+        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = self.wished = False; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.sound_mark = lambda: None
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
         def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True, "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
-        self.noises = {k: was(k) for k in STYLES}; self.connect("shutdown", lambda *_: self.hush())
+        self.noises = {k: was(k) for k in STYLES}; self.hushed = s.get("muted") is True and self.wanted_any(); self.connect("shutdown", lambda *_: self.hush())
+    # --- the mute: one for all of it, and beside that nothing changes
+    def wanted_any(self): return any(d["on"] for d in self.noises.values())
+    def heard(self, k): return self.noises[k]["on"] and not self.hushed
+    def mute(self):
+        if not self.wanted_any(): k = self.of("menu"); self.say("There is nothing to mute: menu sounds and the background are off. " + SOUNDS_AT.format(f" ({k})" if k else ""), 5); return
+        self.hushed = not self.hushed; self.save(); self.tune(); self.mute_lit(); self.panel.get_visible() and self.sound_mark(); k = self.of("mute")
+        if self.hushed: self.say("Sounds muted. " + (f"{k} turns them on again" if k else "The speaker at the top turns them on again"), 4)
+        else: self.say("Sounds on", 1.5); self.rung.pop("open", None); self.chime("open")
+    def mute_button(self):
+        def draw(w, c):
+            c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(0, (w.get_allocated_height() - 16) / 2); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND); c.set_line_width(1.6)
+            c.move_to(1, 5.5); [c.line_to(*p) for p in ((4, 5.5), (8, 2), (8, 14), (4, 10.5), (1, 10.5))]; c.close_path(); c.fill_preserve(); c.stroke()
+            if self.hushed: c.move_to(11.5, 5.5); c.line_to(16.5, 10.5); c.move_to(16.5, 5.5); c.line_to(11.5, 10.5); c.stroke()
+            else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
+        b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
+    def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
+    def mute_lit(self):
+        """The speaker at the top is only there for who uses the sounds."""
+        b = self.muter; on = self.wanted_any(); self.bar is b and not on and self.aim(None); b.set_visible(on); b.queue_draw(); t = self.mute_says(); b.set_tooltip_text(t); b.get_accessible().set_name(t)
     def around(self, v, low):
-        w = self.win; over = super().around(v, low); w.connect("notify::is-active", lambda *_: self.noises["ambience"]["on"] and GLib.timeout_add(120, self.weather)); w.connect("destroy", lambda *_: self.part()); GLib.idle_add(self.tune); return over      # a moment later: a menu can take the focus and give it back
+        self.mute_button(); w = self.win; over = super().around(v, low); w.connect("notify::is-active", lambda *_: self.heard("ambience") and GLib.timeout_add(120, self.weather)); w.connect("destroy", lambda *_: self.part()); GLib.idle_add(self.tune); return over      # a moment later: a menu can take the focus and give it back
     def tune(self):
         """After a change: what is needed for it, and nothing if both are off."""
-        on = self.noises["sounds"]["on"]
-        if not (on or self.noises["ambience"]["on"]): self.part(); return False
+        on = self.heard("sounds")
+        if not (on or self.heard("ambience")): self.part(); return False
         if not self.chimes: self.chimes = Chimes(self.speaker, lambda ok: GLib.idle_add(self.can, ok), *(self.noises[k]["style"] for k in STYLES)); self.aired = 0.
         if on and not self.hooked: self.hooked = True; [GObject.add_emission_hook(*x) for x in ((Gtk.Widget, "button-press-event", self.clicking), (Gtk.Widget, "button-release-event", self.clicking), (Gtk.Button, "clicked", self.knobbed))]
         on and self.chimes.ring("", 0, 0); self.weather(); return False
@@ -5164,16 +5194,16 @@ class Sounds:
         """Whether there is a way to play sounds, once that is known. It only says something if they were just switched on."""
         if not ok:
             self.chimes = None
-            if self.wished and self.win: [d.update(on=False) for d in self.noises.values()]; self.save(); self.panel.get_visible() and self.panel.close(); self.say("Sounds need GStreamer with its base parts, which isn't on this computer", 6)
+            if self.wished and self.win: [d.update(on=False) for d in self.noises.values()]; self.save(); self.mute_lit(); self.panel.get_visible() and self.panel.close(); self.say("Sounds need GStreamer with its base parts, which isn't on this computer", 6)
         return False
     def part(self): c, self.chimes = self.chimes, None; c and (c.stop(), setattr(self, "parting", c))
     def hush(self): self.part(); self.parting and self.parting.join(.6)       # softly; but never waits long for a sound server that hangs
-    def gain(self, k): d = self.noises[k]; return LOUD[d["loud"]][1] if d["on"] else 0.
+    def gain(self, k): return LOUD[self.noises[k]["loud"]][1] if self.heard(k) else 0.
     # --- which sound
     def chime(self, name, held=False):
         """Nothing if they are off. The same one again right away is left out, and a held direction soon gets softer."""
         d = self.noises["sounds"]
-        if not d["on"] or not self.chimes: return
+        if not self.heard("sounds") or not self.chimes: return
         now = time.monotonic(); self.run_ = self.run_ + 1 if held else 0; self.spoke = now
         if now - self.rung.get(name, 0) < (.09 if held and name == "move" else .15 if held else .035): return
         self.rung[name] = now; many = RINGS.get(d["style"], RINGS["deep"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.35, .86 ** self.run_) * random.uniform(.88, 1.))
@@ -5198,12 +5228,13 @@ class Sounds:
             self.knocked = True; held and knocked or self.chime("cant")
     def act(self, a, *k, **m):
         self.tried = a
+        if a == "mute": m.get("held") or self.mute(); return True
         if a not in STYLES: return super().act(a, *k, **m)
         self.switch(a, on=not self.noises[a]["on"]); return True
     # --- the mouse: what a click does is known a moment later
     def knobbed(self, b): self.knob = (b.get_label() or "a picture") if b.get_toplevel() is self.win else self.knob; return True
     def clicking(self, w, _e):
-        if self.chimes and self.noises["sounds"]["on"] and not self.inside and w.get_toplevel() is self.win and not self.instant:
+        if self.chimes and self.heard("sounds") and not self.inside and w.get_toplevel() is self.win and not self.instant:
             self.instant = self.moment(); spoke = self.spoke; self.knob = ""
             def after(): was, self.instant = self.instant, None; self.chimes and self.spoke == spoke and self.answer(was, mouse=True); return False
             GLib.timeout_add(1, after)
@@ -5212,33 +5243,37 @@ class Sounds:
     def weather(self):
         """Is it time for the background? It leaves for a game, a trailer and the screensaver, and comes back by itself."""
         if not self.chimes: return False
-        front = self.noises["ambience"]["on"] and self.win.is_active(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
+        front = self.heard("ambience") and self.win.is_active(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
         if gain != self.aired: self.chimes.air(gain, .6 if quick else 3. if self.saver.on else .5 if self.aired else 2.5); self.aired = gain
         if front and not self.watching: self.watching = GLib.timeout_add(400, self.watched)
         return False
     def watched(self):
-        self.weather(); more = bool(self.chimes and self.noises["ambience"]["on"] and self.win.is_active())
+        self.weather(); more = bool(self.chimes and self.heard("ambience") and self.win.is_active())
         if not more: self.watching = 0
         return more
     # --- the panel
     def switch(self, k, **new):
-        """k: sounds or ambience. Whatever is new is heard at once."""
-        d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = True; self.save(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
+        """k: sounds or ambience. Whatever is new is heard at once, so choosing something takes the mute off."""
+        d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = True; self.hushed = self.hushed and not new.get("on") and self.wanted_any(); self.save(); self.mute_lit(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
         if k == "sounds" and d["on"]: self.rung.pop("open", None); self.chime("open")
-    def sound_panel(self):
-        """Loudness and style of both. What is pressed counts at once."""
-        self.settle(); own = own_sounds(); rows = []
-        def put(text, k, items):
-            row = []; rows.append(row)
-            for t, new in items: b = Gtk.Button(label=t); b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, new=new: (self.switch(k, **new), mark())); b.now = lambda new=new: all(self.noises[k][a] == v for a, v in new.items()); row.append(b)
-            row[0].text = text
+    def sound_rows(self):
+        """The rows of the panel: the mute, then loudness and style of both. What is pressed counts at once."""
+        own = own_sounds(); rows = []
+        def row(text, items):
+            r = []; rows.append(r)
+            for t, do, now in items: b = Gtk.Button(label=t); b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, do=do: (do(), mark())); b.now = now; r.append(b)
+            r[0].text = text
         def mark():
             for b in sum(rows, []): hasattr(b, "now") and getattr(b.get_style_context(), "add_class" if b.now() else "remove_class")("on")
+            for b in rows[0]: b.set_sensitive(self.wanted_any())
+        self.sound_mark = mark; row("All of it", [(t, lambda m=m: self.hushed == m or self.mute(), lambda m=m: self.wanted_any() and self.hushed == m) for t, m in (("Sounds on", False), ("Muted", True))])
         for text, k in (("Menu sounds", "sounds"), ("Background", "ambience")):
-            put(text, k, [("Off", {"on": False}), *((t, {"on": True, "loud": n}) for n, (t, _) in enumerate(LOUD))]); there = set(own) - {"background"} if k == "sounds" else set(own) & {"background"}
-            put("Style", k, [(t, {"on": True, "style": x}) for x, t in STYLES[k] + ((("own", "Your own"),) if there or self.noises[k]["style"] == "own" else ())])
-        mark(); rows.append([self.update_choice("Use your own sound files\u2026", self.open_sounds), self.update_choice("Done", self.panel.close)])
-        self.panel.open("Sounds", rows, "Soft sounds when you move, choose or go back, and a calm background while this window is in front. Games and trailers always have the sound to themselves.", wide=560, first=next((b for b in rows[0] if b.now()), None))
+            put = lambda text, l, k=k: row(text, [(t, lambda new=new: self.switch(k, **new), lambda new=new: all(self.noises[k][a] == v for a, v in new.items())) for t, new in l])
+            put(text, [("Off", {"on": False}), *((t, {"on": True, "loud": n}) for n, (t, _) in enumerate(LOUD))]); there = set(own) - {"background"} if k == "sounds" else set(own) & {"background"}
+            put("Style", [(t, {"on": True, "style": x}) for x, t in STYLES[k] + ((("own", "Your own"),) if there or self.noises[k]["style"] == "own" else ())])
+        mark(); rows.append([self.update_choice("Use your own sound files\u2026", self.open_sounds)]); return rows
+    def sound_panel(self):
+        self.settle(); rows = self.sound_rows(); rows[-1].append(self.update_choice("Done", self.panel.close)); self.panel.open("Sounds", rows, "Soft sounds when you move, choose or go back, and a calm background while this window is in front. Games and trailers always have the sound to themselves.", wide=560, first=next((b for b in rows[1] if b.now()), None))
     def open_sounds(self):
         self.panel.close()
         try: spawn(["xdg-open", own_folder()]); self.say("Put your sound files there; names.txt says how to name them. Then open Sounds again and choose Your own", 9)
