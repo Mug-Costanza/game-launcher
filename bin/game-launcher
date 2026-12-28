@@ -4670,6 +4670,13 @@ class Night:
     def apart(self, on):
         if on == self.root.get_window().has_native() if self.root.get_realized() else True: return
         self.root.unrealize(); self.root.realize(); on and self.root.get_window().ensure_native(); self.root.map()
+    # GTK paints into such a window directly, so the background would be seen for some milliseconds before the covers are on it. So all of it is put together out of sight, and shown at once.
+    def gather(self, w, c):
+        if w.get_window().has_native(): c.push_group(); w.group = c
+        return False
+    def show_group(self, w, c):
+        if w.group: w.group = None; c.pop_group_to_source(); c.set_operator(cairo.OPERATOR_SOURCE); c.paint()
+        return False
     def glass(self): self.root.glass = True; self.apart(False)
     def unglass(self): self.root.glass and self.view not in MOVING and not self.saver.on and self.apart(True)
     def around(self, v, low): over = super().around(v, low); self.saver = Saver(self, v); over.add_overlay(self.saver); return over
@@ -4718,7 +4725,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
