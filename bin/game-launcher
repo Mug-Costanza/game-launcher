@@ -947,19 +947,19 @@ def spawn(cmd, at=HOME):
 CSS = b"""
 .grid { padding: 4px 8px 8px 8px; }
 window, scrolledwindow, viewport { background: #17181b; } .grid, flowbox, list { background: none; } .spot { background: #343a44; border-radius: 12px; } .spot.row { border-radius: 8px; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
-button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; } button:hover { background: #26292e; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
-list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .go:hover { box-shadow: inset 0 0 0 2px #8fc7ff; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
-flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: none; } flowboxchild:hover { background: #202226; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
+button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; transition: background-color 200ms ease-out, box-shadow 200ms ease-out; } button:hover, button.aim.under { transition: background-color 130ms ease-out, box-shadow 130ms ease-out; } button.aim { transition: none; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
+list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
+flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: background-color 200ms ease-out; } flowboxchild:hover { background: none; } flowboxchild.under { background: #202226; transition: background-color 130ms ease-out; } flowboxchild:focus { background: none; } flowboxchild:selected { background: #343a44; }
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
-list, list row { background: none; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: none; } list row:hover { background: #202226; } list row:focus { background: none; } list row:selected { background: #343a44; }
-.title.big { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .dice:hover { background: #343a44; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .arrow:hover { background: #343a44; } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
+list, list row { background: none; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: background-color 200ms ease-out; } list row:hover { background: none; } list row.under { background: #202226; transition: background-color 130ms ease-out; } list row:focus { background: none; } list row:selected { background: #343a44; }
+.title.big { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
 popover, popover.background { background: #202226; border: 1px solid #3a3e46; border-radius: 12px; padding: 8px; } popover button { border-radius: 10px; padding: 10px 12px; } popover button:focus { background: #343a44; } popover button label { font-size: 9pt; }
-popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12px; background: #26292e; } popover .wide:hover, popover .wide:focus, popover .wide.on { background: #343a44; } popover .wide .loud { font-size: 11pt; font-weight: bold; } popover scrolledwindow, popover viewport { background: none; } colorbutton button { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 4px; } checkbutton check { background: #232529; border: 1px solid #34373d; } combobox button { background: #232529; border: 1px solid #34373d; border-radius: 8px; }
-window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:hover { background: #3c3f45; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
+popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12px; background: #26292e; } popover .wide:focus, popover .wide.on { background: #343a44; } popover .wide .loud { font-size: 11pt; font-weight: bold; } popover scrolledwindow, popover viewport { background: none; } colorbutton button { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 4px; } checkbutton check { background: #232529; border: 1px solid #34373d; } combobox button { background: #232529; border: 1px solid #34373d; border-radius: 8px; }
+window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
-.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide button:hover { background: #343a44; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
+.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; }  .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
@@ -1040,10 +1040,33 @@ def readable(colors):
 def legible(color, p):
     """An accent color, made lighter or darker as far as this theme's backgrounds need it."""
     b = p[:3] if all(x[0] == "#" for x in p[:3]) else ("#33313f", "#1c1b22", "#565460"); return readable([*b, *PLAIN.split()[3:7], color, color])[7]
+def solid(p): return [x if x[0] == "#" else y for x, y in zip(p or PLAIN.split(), ("#1c1b22", "#33313f", "#565460", *PLAIN.split()[3:]))]
+def filled(a, p): p = solid(p); return next((h for h in (blend(p[0], a, 1 - k / 40) for k in range(41)) if contrast(h, p[6]) >= 4.5), p[2])
+APART = 1.3                                                                     # the least contrast between a button and itself under the mouse
+def shade(backs, ink, other=()):
+    """The nearest color to these backgrounds that can be told from all of them, and a bit from the other ones, and on which the letters can be read: towards the letters' color, or away from it."""
+    for way in (ink, "#000000" if light(ink) > .18 else "#ffffff"):
+        for k in range(1, 101):
+            h = blend(backs[-1], way, k / 100)
+            if contrast(h, ink) < 4.5: break
+            if all(contrast(h, b) >= APART for b in backs) and all(contrast(h, b) >= 1.12 for b in other): return h
+    return max((blend(backs[-1], w, k / 100) for w in (ink, "#000000", "#ffffff") for k in range(101)), key=lambda h: min(1.25, *(contrast(h, b) for b in backs)) * min(4.5, contrast(h, ink)))
+@functools.lru_cache(256)
+def pointed(p, fill=None):
+    """Every button under the mouse: another background than it has, than what is switched on and than the controller's mark. Not while the mouse is hidden. Gives the colors: usual ones, switched on, and the letters."""
+    p, usual = solid(p), not p; on = fill or p[2]; ons = [on] if fill or not usual else ["#343a44", "#33373e"]; return shade([p[0], p[1]] if not usual else ["#17181b", "#202226", "#232529", "#26292e"], p[6], ons), shade(ons, p[6]), p[6]
+def under_mouse(p, fill=None, steam=False):
+    h, on, ink = pointed(tuple(p or ()), fill); see = p and p[1][0] != "#"; w = "window:not(.still) "
+    row = "rgba(255,255,255,.12)" if see else next(x for x in (blend(solid(p)[0], h, k / 40) for k in range(41)) if contrast(x, solid(p)[0]) >= min(1.25, (1 + contrast(solid(p)[2], solid(p)[0])) / 2))      # a row is large: less is enough, and it stays behind the chosen one
+    if see: h = "rgba(255,255,255,.30)"; on = on if fill else "rgba(255,255,255,.28)"
+    q = lambda *l, c, more="": ", ".join(w + x for x in l) + f" {{ background: {c}; {more}}} "
+    return (q("list row.under", "flowboxchild.under", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
+        + f"{w}button:hover label {{ color: {ink}; }} {w}.star.on:hover label, {w}button:hover .key {{ color: {solid(p)[8]}; }} " + ("" if not steam else f"{w}.mast button.on:hover label {{ color: #1a9fff; }} {w}.go:hover {{ background: linear-gradient(to right, #6fe653, #35d46b); }} ")
+        + "window.editor button:hover { background: #4a4e56; } window.editor button.on:hover { background: #28517a; } window.editor button:hover label { color: #ffffff; }")
 def accented(a, p):
     """What a chosen accent colors besides the theme's own small parts: the open tab, Play and what is switched on get as much of it as their letters allow, and the chosen game an edge."""
-    p = [x if x[0] == "#" else y for x, y in zip(p or PLAIN.split(), ("#1c1b22", "#33313f", "#565460", *PLAIN.split()[3:]))]; fill = next((h for h in (blend(p[0], a, 1 - k / 40) for k in range(41)) if contrast(h, p[6]) >= 4.5), p[2])
-    return f"button.on, .mast button.on, .go, .editor button.on {{ background: {fill}; box-shadow: inset 0 0 0 1px {a}; }} .mast button.on {{ border-radius: 99px; }} button.on label, .mast button.on label, .go label {{ color: {p[6]}; }} .star.on {{ background: none; box-shadow: none; }} .star.on label {{ color: {p[8]}; }} .go:hover, .go.aim, button.on.aim, .mast button.on.aim {{ background: {fill}; box-shadow: inset 0 0 0 3px {p[6]}; }} flowboxchild:selected, .spot, list row:selected {{ box-shadow: inset 0 0 0 2px {a}; }} entry:focus {{ border-color: {a}; }}"
+    p = [x if x[0] == "#" else y for x, y in zip(p or PLAIN.split(), ("#1c1b22", "#33313f", "#565460", *PLAIN.split()[3:]))]; fill = filled(a, p)
+    return f"button.on, .mast button.on, .go, .editor button.on {{ background: {fill}; box-shadow: inset 0 0 0 1px {a}; }} .mast button.on {{ border-radius: 99px; }} button.on label, .mast button.on label, .go label {{ color: {p[6]}; }} .star.on {{ background: none; box-shadow: none; }} .star.on label {{ color: {p[8]}; }} .go.aim, button.on.aim, .mast button.on.aim {{ background: {fill}; box-shadow: inset 0 0 0 3px {p[6]}; }} flowboxchild:selected, .spot, list row:selected {{ box-shadow: inset 0 0 0 2px {a}; }} entry:focus {{ border-color: {a}; }}"
 def blend(a, b, k): return "#" + "".join(f"{round(int(a[i:i + 2], 16) * (1 - k) + int(b[i:i + 2], 16) * k):02x}" for i in (1, 3, 5))
 ACCENTS = (("Blue", "#4da3ff"), ("Teal", "#2ec4b6"), ("Green", "#5fd068"), ("Yellow", "#ffd23f"), ("Orange", "#ff9440"), ("Red", "#ff5f5f"), ("Pink", "#ff6ab8"), ("Purple", "#b07cff"))
 LOOK = {"logo": (.87, .88, .9)}                                              # the present theme's drawn colors; "logo" is always there, the rest only where it differs from Default
@@ -1070,7 +1093,7 @@ CONSOLES = {k: v.split() for k, v in dict(
     threedo="#101013 #1f4688 #ff8064 #ffd040", cdi="#0f151d #28506f #86d4ff", intv="#1c110b #603f17 #ecc05a", coleco="#111215 #3d414a #ff9468", vectrex="#020406 #14364a #8fe8ff - #dff6ff", odyssey2="#dddbd4 #d3c09a #864400", channelf="#20140a #6c4712 #ffc955",
     c64="#30257a #4b3fae #b7f08a #ffe27a #c3bcff", amiga="#0a4488 #06285a #ffae5c", msx="#1a1e70 #3a3fb4 #86e2ff", arcade="#0d0719 #4c1674 #ffe23c #ff8fd8", steam="#232830 #3e4f69 #1a9fff - #dfe2e8 #2d333c").items()}
 CONSOLES["3do"] = CONSOLES.pop("threedo"); TITLES = {"Steam": "steam", **{v[0]: k for k, v in SYSTEMS.items() if k in CONSOLES}}      # the tabs with colors of their own
-STEAM_LOOK = " .mast, .mast flowbox { background: #171d24; } .mast button.on { background: none; border-radius: 0; box-shadow: inset 0 -3px 0 #1a9fff; } .mast button.on label { color: #1a9fff; } .go { background: linear-gradient(to right, #4dc732, #1bb24d); border-radius: 3px; } .go label { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); } .go:hover { background: linear-gradient(to right, #62dc46, #2cc75f); }"      # measured in Steam's own window: darker top and bottom, the open page in blue, the green button
+STEAM_LOOK = " .mast, .mast flowbox { background: #171d24; } .mast button.on { background: none; border-radius: 0; box-shadow: inset 0 -3px 0 #1a9fff; } .mast button.on label { color: #1a9fff; } .go { background: linear-gradient(to right, #4dc732, #1bb24d); border-radius: 3px; } .go label { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); }"      # measured in Steam's own window: darker top and bottom, the open page in blue, the green button
 @functools.lru_cache(None)
 def console_look(title):
     """A console's colors as a theme."""
@@ -1127,19 +1150,19 @@ READER = Reader()
 class Mouse:
     """Hides the mouse over the window when keys or a gamepad are used, and shows it again as soon as it moves. A resting mouse stays."""
     def __init__(self, win):
-        self.win = win; self.gone = []; self.at = None; self.motions = []; self.watch(win); self.used = lambda: None; win.connect("button-press-event", lambda *_: (self.used(), self.show()) and False); win.connect("scroll-event", lambda *_: (self.used(), self.show()) and False)
+        self.win = win; self.gone = []; self.at = None; self.motions = []; self.watch(win); self.used = lambda: None; self.moved = lambda at: None; win.connect("button-press-event", lambda *_: (self.used(), self.show()) and False); win.connect("scroll-event", lambda *_: (self.used(), self.show()) and False)
     def watch(self, w):
         """Also for a menu: its movements don't reach the window."""
         w.add_events(Gdk.EventMask.POINTER_MOTION_MASK); m = Gtk.EventControllerMotion(widget=w, propagation_phase=Gtk.PropagationPhase.CAPTURE); m.connect("motion", lambda *_: self.move()); m.connect("enter", lambda *_: self.move()); self.motions.append(m)
     def place(self): p = Gdk.Display.get_default().get_default_seat().get_pointer().get_position(); return p.x, p.y
     def move(self):
         at = self.place()
-        if at != self.at: known, self.at = self.at, at; self.show(); known and self.used()                # covers that slide under a resting mouse don't count
+        if at != self.at: known, self.at = self.at, at; self.show(); known and self.used(); self.moved(at)                # covers that slide under a resting mouse don't count
     def show(self):
         gone, self.gone = self.gone, []
         for w, c in gone: w.is_destroyed() or w.set_cursor(c)
     def hide(self):
-        top = self.win.get_window()
+        top = self.win.get_window(); self.moved(None)
         if self.gone or not top: return
         self.at = self.place(); none = Gdk.Cursor.new_for_display(top.get_display(), Gdk.CursorType.BLANK_CURSOR); todo = [top]
         while todo:                                                          # text boxes have a pointer of their own
@@ -1171,13 +1194,13 @@ class Cover(Gtk.DrawingArea):
     BOX = W, H
     def __init__(self, g, fav, star, high=0):
         super().__init__(); self.g, self.fav, self.star = g, fav, star; self.row = high or H; self.pic = None; self.asked = self.over = False; self.made = Cover.BOX; self.fit()
-        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
-        self.connect("draw", self.paint); self.connect("button-press-event", self.press); self.connect("enter-notify-event", self.hover, True); self.connect("leave-notify-event", self.hover, False)
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
+        self.connect("draw", self.paint); self.connect("button-press-event", self.press)
     def resize(self):
         """Another size: the picture is stretched until it has been read again."""
         self.asked = False; self.fit(); self.queue_draw()
     def fit(self): self.box = Cover.BOX; self.high = round(self.row * self.box[0] / W); self.set_size_request(self.box[0], self.high)      # row: how high its row is at the usual size
-    def hover(self, _w, _e, on): self.over = on; self.queue_draw()
+    def hover(self, on): self.over = on; self.queue_draw()
     def lift(self, high):
         """Its row's height now. One that was hidden while the size changed catches up."""
         old, self.row = self.row, high
@@ -1229,6 +1252,13 @@ class Cover(Gtk.DrawingArea):
         if on or self.over or self.get_parent() and self.get_parent().get_parent() and self.get_parent().get_parent().has_focus():
             c.arc(x1 - 17, y0 + 17, 12, 0, 6.2832); c.set_source_rgba(0, 0, 0, .55); c.fill(); t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans 11")); t.set_text("★" if on else "☆", -1); w, h = t.get_pixel_size()
             c.move_to(x1 - 17 - w / 2, y0 + 17 - h / 2); c.set_source_rgb(*((1, .8, .25) if on else (.9, .9, .9))); PangoCairo.show_layout(c, t)
+    def raised(self, c, v):
+        """Once more, over its neighbors: a little larger, with a shadow and a soft light around it."""
+        x, y, w, h = self.shape(); k = 1 + GROW * v; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y + h * .7); c.scale(k, k); c.translate(-x - w / 2, -y - h * .7)
+        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path()
+        for d in range(1, 11, 2): edge(d, 3); c.set_source_rgba(0, 0, 0, .13 * v); c.fill()
+        for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
+        self.paint(self, c)
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium"}
@@ -1386,14 +1416,16 @@ def jump(marks, i, n, ring=False):
 GLIDE = 36.                                                                    # how fast a step is made: 90% of the way after 3.9 / GLIDE seconds (108 ms), at rest for the eye after 6 / GLIDE (about 165 ms). Smaller is slower
 PACES = {"list": 40, "grid": 11, "along": 22, "flow": 26, "carousel": 20, "wheel": 24, "stack": 20, "wall": 20, "shelf": 24, "channels": 15, "infinite": 20, "stadium": 20}      # games a second while a direction is held, at the most: every cover can still be recognized. grid: rows, along: games in a row
 def gliding(): return Gtk.Settings.get_default().get_property("gtk-enable-animations")
-def glide(gap, speed, dt, held=None):
+HOVER, LEAVE = 33., 21.                                                       # the same for what the mouse is on: 90% after 120 ms, and out again after 190. GROW: how much a cover grows there
+GROW = .05
+def glide(gap, speed, dt, held=None, w=GLIDE):
     """How far to move in dt seconds towards a goal that is gap away, and the speed then. A spring that doesn't swing over; a new goal only changes the gap, so position and speed go on, and it is the same at any number of pictures a second.
     held: (speed of the goal, one step, seconds since the last one). Then it moves on evenly, about one step behind, instead of from step to step."""
     if not gap or not dt: return 0., speed if gap else 0.
     if held and held[0] * gap > 0:
         v, d, t = held; there = d * max(0., 1.4 - t * abs(v) / d); m = min(abs(gap), max(0., abs(v) + 8 * (abs(gap) - there)) * dt); return math.copysign(m, gap), math.copysign(m, gap) / dt if m < abs(gap) else 0.
-    e = math.exp(-GLIDE * dt); k = speed - GLIDE * gap; left = (-gap + k * dt) * e; m = left + gap
-    return (gap, 0.) if left * gap > 0 else (m, (speed - k * GLIDE * dt) * e)
+    e = math.exp(-w * dt); k = speed - w * gap; left = (-gap + k * dt) * e; m = left + gap
+    return (gap, 0.) if left * gap > 0 else (m, (speed - k * w * dt) * e)
 class Gliding:
     """A value on its way to a goal."""
     def __init__(self, at=0., near=.3): self.at = self.goal = at; self.near = near; self.speed = self.pace = 0.; self.size = 1.; self.noted = 0.
@@ -1412,6 +1444,26 @@ class Gliding:
         m, self.speed = glide(self.goal - self.at, self.speed, dt, held); self.at += m
         if abs(self.goal - self.at) < self.near and not held: self.at = self.goal; self.speed = 0.; return False
         return True
+class Hover:
+    """What the mouse is on, and how far that has come up or gone back: at[k] from 0 to 1. Whoever draws it calls on() and step()."""
+    def __init__(self): self.k = None; self.at = {}
+    def on(self, k):
+        """True if this is new."""
+        if k == self.k: return False
+        self.k = k
+        if k is not None: self.at.setdefault(k, (0., 0.))
+        return True
+    def step(self, dt):
+        """False once all are at rest."""
+        busy = False
+        for k, (v, speed) in list(self.at.items()):
+            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else LEAVE) if gliding() else (to - v, 0.); v += m
+            if abs(to - v) < .004: v, speed = to, 0.
+            else: busy = True
+            self.at[k] = v, speed
+            if not v and not to: del self.at[k]
+        return busy
+    def of(self, k): return self.at[k][0] if k in self.at else 0.
 class Clock:
     """Calls move(seconds) for every picture until it gives False."""
     def __init__(self, w, move): self.w, self.move, self.tick, self.last = w, move, 0, 0.
@@ -1472,13 +1524,35 @@ class Spot:
         if g and g.get_toplevel().get_focus() is g: Gtk.render_background(self.look.get_style_context(), c, *self.now())
         return False
 
+class Under:
+    """The game under the mouse in Grid or List. Only a mouse that is moved finds one, not covers that slide below a resting one."""
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint)
+    def on(self, x=None, y=None):
+        c = None if x is None else self.find(x, y); old = self.hover.k
+        if not self.hover.on(c): return
+        for q, on in ((old, False), (c, True)):
+            if q and q.get_parent(): p = q.get_style_context(); p.add_class("under") if on else p.remove_class("under"); hasattr(q, "cover") and q.cover.hover(on)
+        self.clock.go()
+    def drop(self, c): self.hover.at.pop(c, None); self.hover.k = None if self.hover.k is c else self.hover.k
+    def move(self, dt):
+        for c in [c for c in self.hover.at if not c.get_mapped()]: self.drop(c)
+        all_ = list(self.hover.at); more = self.hover.step(dt)
+        for q in all_:
+            at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0); at and self.w.queue_draw_area(at[0] - 18, at[1] - 18, q.cover.box[0] + 36, q.cover.high + 40)
+        return more
+    def paint(self, _w, c):
+        for q in sorted(self.hover.at, key=self.hover.of):
+            at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v = self.hover.of(q)
+            if at and v > .001: c.save(); c.translate(*at); q.cover.raised(c, v); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
+        return False
+
 class Covers(Gtk.Box):
     """The views with moving covers. Drawn with OpenGL, or simpler with cairo where that isn't possible; nothing runs while everything stands still.
     One-line views (flow, carousel, wheel, stack) are drawn from "pos", which follows "aim". The others (wall, shelf, channels) stand still and are seen from "cam", while the chosen cover rises ("pop"); so are the endless ones (infinite, stadium; see below)."""
     LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); ENDLESS = ("infinite", "stadium"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1503,7 +1577,7 @@ class Covers(Gtk.Box):
         except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
     # --- the list
     def show_games(self, games, first=None, mode=None):
-        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.littles = {}; self.speeds = {}; ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
+        old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
         if old and old["id"] == first and i < len(ids): self.pos = i + max(-1, min(self.pos - self.base, 1))
         else: self.pos = float(i)
         if self.mode not in self.LINE: self.pos = float(i)
@@ -1611,6 +1685,7 @@ class Covers(Gtk.Box):
     def step(self, n):
         if self.games: lap = self.ring(); self.roll(self.past(self.target(), max(1 - lap, min(n, lap - 1)) if lap else n, len(self.games) - 1))
     def head(self, aim):
+        self.touch()
         before = self.target(); was = self.spin; self.spin = None; self.aim = float(aim) if self.ring() else max(0., min(float(aim), len(self.games) - 1.)); self.unwind()
         if self.mode not in self.LINE: self.pos = self.aim
         elif abs(self.aim - self.pos) > 12: self.pos = self.aim - math.copysign(12, self.aim - self.pos)      # a long way: skip the middle
@@ -1655,12 +1730,13 @@ class Covers(Gtk.Box):
     def again(self): self.area and (self.area.queue_render() if self.gl else self.area.queue_draw())
     def move(self, _w, clock):
         now = clock.get_frame_time() / 1e6; real = min(now - self.last, .3) if self.last else 1 / 120; dt = min(real, .05); self.last = now; self.quick = self.quick and now - self.stepped < min(.17, self.lasts)
+        if self.mouse and not self.spin: self.find(*self.mouse); self.mouse = None      # once for each picture, however often the mouse reports
         if self.spin:
             t, a, b = self.spin; t = min(1, t + real / 1.7); at = b + (a - b) * (1 - t) ** 4; self.spin = (t, a, b) if t < 1 else None
             if self.mode in self.LINE: self.pos = at
             else: self.cam = at; self.sink = self.swing[1] + (self.swing[0] - self.swing[1]) * (1 - t) ** 4
             self.spin or self.caption(); self.again(); return True
-        left = self.aim - self.pos; self.pos += self.chase("pos", left, real); busy = abs(left) > .0008 or self.quick
+        left = self.aim - self.pos; self.pos += self.chase("pos", left, real); busy = self.hover.step(real) | (abs(left) > .0008) | self.quick
         if not busy: self.pos = self.aim
         if self.mode not in self.LINE:
             to = self.cam_aim(); gap = to - self.cam; self.cam += self.chase("cam", gap, real); t = self.cell if self.mode in self.ENDLESS else self.target()
@@ -1690,6 +1766,26 @@ class Covers(Gtk.Box):
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
         return float(i // 12)
     # --- what to draw
+    def touch(self, at=None):
+        """The mouse moved to this place, or what it was on moves away below it."""
+        self.mouse = at; at or self.hover.on(None)
+        if at or self.hover.at: self.go()
+    def key(self, q): return q.get("cell", q["i"])
+    def come(self, q, v, view, size):
+        """What the cover under the mouse does: it comes a little nearer, turns a little to whoever looks at it, and gets brighter. False: it is the large one, which stays calm."""
+        i, m = q["i"], self.mode
+        if m in self.LINE and (abs(short(i - self.pos, len(self.games)) if self.ring() else i - self.pos) < .5): return False
+        if m not in self.LINE: v *= 1 - self.pop.get(self.key(q), 0.)
+        if v < .001: return False
+        inside = lambda p: (max(0., -min(a for a, _ in p)), max(0., max(a for a, _ in p) - size[0]), max(0., -min(b for _, b in p)), max(0., max(b for _, b in p) - size[1])); was = inside(self.quad(q, view, size)); h = q["s"][1] * q["scale"]
+        if m == "shelf": q["z"] += .10 * v
+        else:
+            q["scale"] *= 1 + GROW * v; q["y"] -= h * GROW * v * (0 if q["mirror"] else .5); q["turn"] *= 1 - .16 * v
+            if m == "stack": q["x"] += (.035 if i > self.pos else -.035) * v; q["y"] += .015 * v      # they lie on each other: it looks out a little further
+        q["light"] += max(0., 1 - q["light"]) * .75 * v; q["glow"] = max(q["glow"], .4 * v)
+        if m != "stack": q["order"] += 5 * v + 1                             # over its neighbors
+        now = inside(self.quad(q, view, size)); k = (1 - q["z"] / 2.6) * 2; q["x"] += k * (max(0., now[0] - was[0]) - max(0., now[1] - was[1])) / size[0] / view[0]; q["y"] -= k * (max(0., now[2] - was[2]) - max(0., now[3] - was[3])) / size[1] / view[1]      # and not cut off by the window if it wasn't before
+        return True
     def item(self, i, k, x, z=0., y=None, turn=0., scale=1., light=1., roll=0., alpha=1., kind=0, glow=0., mirror=False, order=0., s=None, rad=.022):
         born = self.born.get(k); k2 = self.little(k) if k else k; soon = self.born.get(k2); s = s or self.shape.get(k, (2 / 3, 1, 1, 1))
         if soon is not None and k: k, born = (k2, soon) if born is None else (k, min(born, soon))      # with its little picture there it only gets sharper: nothing to fade in
@@ -1706,7 +1802,11 @@ class Covers(Gtk.Box):
         if n != self.span: self.span = n; GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)
     def frame(self):
         """Everything to draw, farthest first, and how it maps to the window: scale, eye height and where the floor is."""
-        w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); out.sort(key=lambda q: q["order"]); vy = 2 * px / h; floor = cy - eye * vy
+        w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); vy = 2 * px / h; floor = cy - eye * vy
+        for q in [q for q in out if q["i"] is not None and self.key(q) in self.hover.at] if self.hover.at else ():
+            v = self.hover.of(self.key(q))
+            if self.come(q, v, (2 * px / w, vy, eye, floor), (w, h)): out.append(self.shadow(q, q["order"] - .001, .6 * v))
+        out.sort(key=lambda q: q["order"])
         return out, (2 * px / w, vy, eye, floor), (floor + 1) / 2 if line else -9, (w, h, px)
     def at_flow(self, w, h):
         px = min(h * .70, w * .62); out = []; self.reach(max(9, min(24, int(w / px / .38) + 1)))
@@ -1908,6 +2008,7 @@ class Covers(Gtk.Box):
         for a, b in ((-.5, .5), (.5, .5), (.5, -.5), (-.5, -.5)):
             lx, ly = a * w * c - b * h * s, a * w * s + b * h * c; k = 1 - (q["z"] - lx * st) / 2.6; out.append((((q["x"] + lx * ct) * vx / k + 1) / 2 * size[0], (1 - ((q["y"] + h / 2 + ly - eye) * vy / k + eye * vy + floor)) / 2 * size[1]))
         return out
+    def find(self, x, y): i = self.at(x, y); self.hover.on(None if i is None else self.hit if self.mode in self.ENDLESS else i)
     def at(self, x, y):
         items, view, _, size = self.frame()
         for q in reversed(items):
@@ -2012,7 +2113,7 @@ class Covers(Gtk.Box):
         """Another view is showing: give the memory back."""
         with self.lock: self.want = []; self.first = set(); self.kept.clear()
         if self.gl and self.tex and self.area.get_realized(): self.area.make_current(); [self.gl.forget(t) for t in self.tex.values()]
-        self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.quick = False; self.pos = self.aim = float(self.target())
+        self.tex.clear(); self.pics.clear(); self.born.clear(); ctypes.CDLL(None).malloc_trim(0); self.tick and self.area.remove_tick_callback(self.tick); self.tick = 0; self.rest and GLib.source_remove(self.rest); self.rest = 0; self.spin = None; self.hover = Hover(); self.mouse = None; self.quick = False; self.pos = self.aim = float(self.target())
     # --- drawing
     def render(self, a, _c):
         if not self.gl: return False
@@ -2414,7 +2515,7 @@ class Panel(Gtk.EventBox):
         return False
     def aim(self, w, sight=True):
         for x, on in ((self.on, False), (w, True)):
-            if x: q = x.get_style_context(); q.add_class("aim") if on else q.remove_class("aim")
+            if x: q = x.get_style_context(); (q.remove_class if sight else q.add_class)("under"); q.add_class("aim") if on else q.remove_class("aim")
         self.on = w; sight and self.in_sight(w)
     def steer(self, a):
         if self.reel and self.reel.steer(a): return
@@ -4613,7 +4714,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def wire(self):
         w = self.win; t = self.triggers = Gtk.GestureMultiPress(widget=w, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE); t.connect("pressed", lambda t, *_: self.pad.clicked(t.get_current_button()) and t.set_state(Gtk.EventSequenceState.CLAIMED))      # before anything in the window sees the click
         w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.add_game); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
-        w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); w.connect("map", lambda *_: self.mouse.show())
+        w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); self.mouse.moved = self.under; w.connect("leave-notify-event", lambda _w, e: e.detail != Gdk.NotifyType.INFERIOR and e.mode == Gdk.CrossingMode.NORMAL and self.under(()) and False); w.connect("map", lambda *_: self.mouse.show())
     def build(self):
         css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
@@ -4634,7 +4735,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
-        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); self.gunder, self.lunder = Under(self.body, self.cell_at), Under(self.rows, lambda x, y: self.rows.get_row_at_y(int(y))); [r.a.connect("value-changed", lambda *_, u=u: u.on()) for r, u in ((self.roll, self.gunder), (self.lroll, self.lunder))]; lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         self.guide_cells = []; lines = self.guide_lines()
@@ -4912,6 +5013,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
         if a: css += accented(a, p)
+        css += under_mouse(p, filled(a, p) if a else None, self.over == "Steam" or name == "steam" and not self.over)
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
             if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
@@ -4964,6 +5066,24 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def put(self, c):
         """Choose a cell or row, and bring it into view once it has its place."""
         self.mark = c; c.grab_focus(); self.spot().go(time.monotonic() < self.fresh_until); self.reveal(c); GLib.timeout_add(30, self.reveal, c)      # at once, or a held direction would run out of sight; and again, for what has no place yet
+    def under(self, at):
+        """The mouse is there on the screen now, or gone (None). The game below it stands out a little."""
+        if not hasattr(self, "gunder"): return
+        if at != ():                                                         # () is a mouse that left the window; None one that is hidden, and then its button isn't marked either
+            q = self.win.get_style_context(); q.has_class("still") == bool(at) and (q.remove_class if at else q.add_class)("still")
+        at = at or None
+        if at and (self.panel.get_visible() or self.menu.get_visible() or self.guide.get_visible() or self.saver.on): at = None
+        w = self.shelf.holder if self.view in MOVING else self.rows if self.view == "list" else self.body; q = w.get_window() if at and w.get_mapped() else None
+        if q:
+            _, x, y = q.get_origin(); a = w.get_allocation(); at = (at[0] - x, at[1] - y) if w.get_has_window() else (at[0] - x - a.x, at[1] - y - a.y); sc = w if self.view in MOVING else (self.lroll if self.view == "list" else self.roll).sw; X, Y = w.translate_coordinates(sc, *map(int, at)); at = at if 0 <= X < sc.get_allocated_width() and 0 <= Y < sc.get_allocated_height() else None
+        else: at = None
+        for v, u in (("grid", self.gunder), ("list", self.lunder)): u.on(*(at or ()) if self.view == v else ())
+        self.shelf.touch(at if self.view in MOVING else None)
+    def cell_at(self, x, y):
+        for f in self.boxes:
+            a = f.get_allocation(); at = f.translate_coordinates(self.body, 0, 0)
+            if at and f.get_mapped() and at[1] <= y < at[1] + a.height: return f.get_child_at_pos(int(x - at[0]), int(y - at[1]))
+        return None
     def spot(self): return self.lspot if self.view == "list" else self.gspot
     def reveal(self, c):
         if self.mark is c and c.get_mapped():
