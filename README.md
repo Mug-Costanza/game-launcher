@@ -20,9 +20,11 @@
 
 Linux Mint, Ubuntu and Debian
 
-1. Click the link above.
-2. Double-click the file you got.
-3. Press **Install** and enter your password. Done!
+1. Click the link above. A file called **All-Games.deb** is downloaded.
+2. Open your **Downloads** folder and double-click that file. A window with an **Install** button opens.
+3. Press **Install** and type the password you use for this computer.
+
+Done! Open the menu, type **all games** and press Enter.
 
 </td>
 <td width="50%" valign="top">
@@ -31,15 +33,19 @@ Linux Mint, Ubuntu and Debian
 
 Windows
 
-1. Click the link above.
-2. Double-click the file you got.
-3. Follow the installer. Done!
+1. Click the link above. A file called **All-Games-windows-setup** is downloaded.
+2. Open your **Downloads** folder and double-click that file.
+3. A blue window may say **Windows protected your PC**. Windows says that about programs it doesn't know yet. Click **More info**, then **Run anyway**.
+
+It installs by itself. Press **Finish**, and All Games opens. Later, double-click **All Games** on your desktop.
 
 </td>
 </tr>
 </table>
 
-Open **All Games** from your menu. Your games are already there.
+The first time, it says how many games it found. Press **Show my games**, and double-click a picture to play.
+
+No games yet? The window shows what to do. Games for old consoles are single files, called ROMs; if you have some, press **I have games in a folder** and show it where they are.
 
 ## What you get
 
@@ -52,7 +58,7 @@ Steam, Epic, GOG and your console games, side by side.
 </td>
 <td width="50%" valign="top">
 <img src="docs/tilted.webp" alt="A tilted wall of game covers that goes on past the edges">
-<h3>Eleven ways to browse</h3>
+<h3>Twelve ways to browse</h3>
 Flip through covers, spin a wheel, or fly along an endless wall.
 </td>
 </tr>
@@ -72,7 +78,7 @@ Can't decide? Watch the trailer without leaving the window.
 <td valign="top">
 <img src="docs/console-gamecube.webp" alt="GameCube games on an indigo background">
 <h3>Make it yours</h3>
-Pick from 26 themes, or let each console wear its own colors.
+Pick from 32 themes, or let each console wear its own colors.
 </td>
 <td valign="top">
 <img src="docs/channels.webp" alt="Large covers in two rows">

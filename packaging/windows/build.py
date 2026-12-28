@@ -17,8 +17,8 @@ py = os.path.basename(next(iter(glob.glob(src + "/lib/python3.*")))); shutil.cop
 for d in ("lib/girepository-1.0", "lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/AdwaitaLegacy", "share/icons/hicolor", "share/fontconfig", "share/licenses", "share/themes", "etc/ssl"):
     if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors"))
 shutil.copy(work + "/x/run/PACKAGES.txt", rt)
-# --- GStreamer, for trailers: only the plugins that an HLS film with H.264 and AAC needs, out of some 240
-PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad"
+# --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs, the menu sounds, and sound files of one's own, out of some 240
+PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
 for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"]), ("lib/girepository-1.0", ["Gst-1.0.typelib", "GstBase-1.0.typelib", "GstVideo-1.0.typelib"])):
     os.makedirs(f"{rt}/{d}", exist_ok=True); [shutil.copy(f"{film}/{d}/{n}", f"{rt}/{d}") for n in l]
 def imports(f):

@@ -2,13 +2,13 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#eleven-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
-## Eleven views
+## Twelve views
 
-Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the last two. Cover Flow, Carousel, Wall, Wheel, Infinite Wall and Stadium go around: after the last game comes the first again.
+Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
 
 <table>
 <tr><th width="33%">1 Grid</th><th width="33%">2 Cover Flow</th><th width="33%">3 Carousel</th></tr>
@@ -41,6 +41,8 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the la
 
 <p align="center"><img src="list.webp" width="800" alt="The view List: Portal 2 is chosen, with a wide picture, its cover, buttons, the year, genres and a short description, and below when it was last played and 7 of 13 achievements"></p>
 
+**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get the main color of their cover, and the cover itself large on the right.
+
 **The Infinite Wall** has no end up or down either, and `z` or the right stick tilts it. With fewer than 42 games it shows each one once instead.
 
 **Hold a direction**, on the keyboard or a controller, and it gets faster the longer you hold it.
@@ -57,7 +59,7 @@ Every console and store with games has a tab at the top, next to Recent, Favorit
 
 ## Themes
 
-There are twenty-six, dark and light. One has Steam's colors, and another, From Cover, takes its colors from the chosen game. `t` puts on the next, `T` the one before.
+There are thirty-two, dark and light. Seven look like Steam, GameCube, Wii, Wii U, Nintendo 64, PlayStation 2 and Xbox, and another, From Cover, takes its colors from the chosen game. `t` puts on the next, `T` the one before.
 
 <table>
 <tr>
@@ -74,17 +76,17 @@ There are twenty-six, dark and light. One has Steam's colors, and another, From 
 </tr>
 </table>
 
-**Console colors**: a switch above the themes in the view menu. The tab of each console then wears that console's own colors, such as indigo for the GameCube (the last picture above) or green for the Game Boy, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 53 systems and is off at first.
+**Console colors**: a switch above the themes in the view menu. The tab of each console then looks like that console, such as neon violet for the GameCube (the last picture above), charcoal with the four colors of the logo for the Nintendo 64 or glowing green for the Xbox, and the Steam tab wears Steam's. All other tabs keep your theme. It covers 54 systems and is off at first.
 
-<p align="center"><img src="menu.webp" width="560" alt="The view menu: eleven views, the switch Console colors, themes, accent colors, cover sizes, sorting, updates, Save syncing, Details online, clock, ROMs folder and Shortcuts"></p>
+<p align="center"><img src="menu.webp" width="560" alt="The view menu: eleven views, the switch Console colors, themes, Full screen and Settings"></p>
 
-**Accent color**: eight colors, the theme's own, or any other with Custom, below the themes in the view menu. It colors the open tab, Play, what is switched on and the edge of the chosen game, and stays when you change the theme.
+**Accent color**: eight colors, the theme's own, or any other with Custom, in Settings. It colors the open tab, Play, what is switched on and the edge of the chosen game, and stays when you change the theme.
 
-**Your own themes**: Customize, at the bottom of the view menu, has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
+**Your own themes**: **Customize…** in Settings has nine colors, a typewriter font and scan lines. Changes show at once, and it can fix colors that are hard to read.
 
 <p align="center"><img src="customize.webp" width="700" alt="The window Customize theme, with a color for each part, next to All Games in those colors"></p>
 
-**Clock**: 12-hour or 24-hour, or like the system, in the view menu.
+**Clock**: 12-hour or 24-hour, or like the system, in Settings.
 
 ### Screensaver
 
@@ -92,13 +94,17 @@ After five minutes without any input, your games drift by on black, inside the w
 
 <p align="center"><img src="screensaver.webp" width="700" alt="The screensaver: a dim wall of covers seen from the side, with one cover and its name in front"></p>
 
-**Screensaver…** in the view menu sets 2, 5 or 10 minutes or Off, and has **Start now**. Hidden games never show, and your computer's own screen lock is left alone.
+**Screensaver** in Settings sets 2, 5 or 10 minutes or Off, and has **Start now**. Hidden games never show, and your computer's own screen lock is left alone.
+
+### Sound
+
+All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds, and a folder for files of your own.
 
 ## About each game
 
 List shows when a game came out, its genres, who made it and a short description. `I`, or About this game in its own menu, shows the whole text in any view.
 
-Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org) or [Wikipedia](https://en.wikipedia.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Details online** in the view menu turns the asking off.
+Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org) or [Wikipedia](https://en.wikipedia.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Look up details online** in Settings turns the asking off.
 
 ### Trailers
 
@@ -131,7 +137,7 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
-- **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder…** in the view menu changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
+- **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 
 ### A game's own menu
@@ -162,7 +168,7 @@ The **Covers** button opens it, so that you can pick another picture for any gam
 
 ## Saves on all your computers
 
-**Save syncing…** in the view menu decides how emulator saves get to your other computers. It shows every save folder it found and how it is doing, and any of them can be left out. List also says it for each emulator game.
+**Save syncing** in Settings decides how emulator saves get to your other computers. It shows every save folder it found and how it is doing, and any of them can be left out. List also says it for each emulator game.
 
 | | |
 |---|---|
@@ -180,7 +186,7 @@ The **Covers** button opens it, so that you can pick another picture for any gam
 
 ## Keys and controller
 
-The mouse works too: one click selects, a double-click plays. `?` shows all keys, and **Shortcuts…** in the view menu changes them: choose a key and press another one. If it is taken, the launcher offers to swap.
+The mouse works too: one click selects, a double-click plays. `?` shows all keys, and **Shortcuts** in Settings changes them: choose a key and press another one. If it is taken, the launcher offers to swap.
 
 | Keys | |
 |---|---|
@@ -201,6 +207,9 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `S` | Sort by something else |
 | `Ctrl` with `+` or `-` | Larger, smaller covers in Grid |
 | `z` | Tilt the Infinite Wall |
+| `,` | Settings: looks, sound, games, and everything else. Also in the view menu |
+| `M` | Mute the menu sounds and the background, or bring them back |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
 | `f` | Open the ROMs folder |
 
 | Xbox controller | |
@@ -227,13 +236,13 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 
 - **Update**: press the Update button when it shows up at the top of All Games.
 - **Remove**: in Linux Mint, right-click All Games in the menu and choose **Uninstall**. Anywhere else: `sudo apt remove all-games`. Your games, ROMs, favorites and play times stay.
-- **Fedora, Arch, openSUSE and others**: download [AllGames-Setup](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/AllGames-Setup) and run `bash ~/Downloads/AllGames-Setup` in a terminal. It gets what is missing and installs All Games in your home folder.
+- **Fedora, Arch, openSUSE and others**: download [AllGames-Setup](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/AllGames-Setup) and run `bash ~/Downloads/AllGames-Setup` in a terminal. It asks once if something is missing, installs All Games in your home folder and opens it.
 - **From the source**: see [Developing](DEVELOPING.md#from-the-source).
 - **You had All Games in your home folder before the .deb**: your settings stay. If the menu still opens the old version, press its Update button and then Restart; from then on there is only the package. The old program files are kept in `~/.local/share/game-launcher/before-update`.
 
 ## Updates
 
-Once a day, All Games asks GitHub for a newer release. If there is one, an **Update** button appears at the top. It shows what is new, installs it when you say so (the `.deb` asks for your password), and opens All Games again in the same place; if anything goes wrong, the version you had stays. **Look for updates** in the view menu turns this off, and **Check now** asks right away. While this repository is private, it needs the `gh` program, signed in.
+Once a day, All Games asks GitHub for a newer release. If there is one, an **Update** button appears at the top. It shows what is new, installs it when you say so (the `.deb` asks for your password), and opens All Games again in the same place; if anything goes wrong, the version you had stays. **Look for updates by itself** in Settings turns this off, and **Check now** asks right away. While this repository is private, it needs the `gh` program, signed in.
 
 ## On Windows
 
@@ -276,15 +285,16 @@ Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. They are
 ## If it doesn't work
 
 - The double-click on **All-Games.deb** opens something else (on some Ubuntu versions): right-click the file, then Open With, and choose App Center or Software. Or run `sudo apt install ~/Downloads/All-Games.deb`.
-- Nothing happens on a double-click on **AllGames-Setup**: run `bash ~/Downloads/AllGames-Setup` in a terminal to see why.
+- Nothing happens on a double-click on **AllGames-Setup**: run `bash ~/Downloads/AllGames-Setup` in a terminal. If the setup says that something went wrong, `~/.cache/game-launcher-setup.log` has the details.
 - A game doesn't start: the reason is in `~/.cache/game-launcher.log`.
-- An emulator is missing: choose one of its games, and the launcher says what to install.
+- An emulator is missing: start one of its games and press **Install**. It comes from [Flathub](https://flathub.org), only for you and without a password. Some consoles also need a file of their own, a BIOS, or keys; those can only come from your own console, and the launcher says so.
+- The window has no games: it shows what to do. As soon as there are games, they appear by themselves.
 
 ## Where it looks for games
 
-Steam in `~/.steam/steam`, ROMs in the folder you choose with **ROMs folder…** in the view menu; without that, `~/Games/ROMs` and `/mnt/games/ROMs`. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it. The installer makes a folder for each console, with a list of which is which, and leaves the ones you have as they are; `game-launcher --folders` does the same.
+Steam in `~/.steam/steam`, or Steam from Flathub; ROMs in the folder you choose with **ROMs folder** in Settings; without that, `~/Games/ROMs` and `/mnt/games/ROMs`. The first time you open it, it uses the ROMs folder with the most games. Later, if those have no games, it looks whether you have a ROMs folder somewhere else (in your home folder, Documents, Downloads or on another drive, also those of EmuDeck, RetroPie, ES-DE, RetroDECK and RetroBat) and asks whether to use it; the first time it doesn't ask. **Look for ROMs on this computer** in the same place does that at any time. Each system has its own folder there, such as `gc`, `wii`, `ps2`, `nes`, `snes`, `gba`, `ps1`, `genesis` or `dreamcast`; all of them are in `SYSTEMS` and `MORE` in the program. A console shows up as soon as its folder has games in it. Names that other programs use work too, such as `Nintendo - Game Boy Advance`, `3DS` or `PSX`. Games can also be in folders of their own or sorted into more folders, such as `snes/RPGs`, and ones that only one console can have, such as `.gba` or `.z64`, are found anywhere in the ROMs folder. Homemade games work like any others; a fan-made version keeps what its file has in brackets, so that `Super Mario 64 (Star Road hack)` is beside the original. Xbox `.xbe` and 3DS `.cia` files don't show up, as the emulators can't start them directly. PICO-8 carts need RetroArch's core `retro8`. The installer makes a folder for each console, with a list of which is which, unless it finds ROMs somewhere else, and leaves the ones you have as they are; `game-launcher --folders` does the same.
 
-Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If an emulator or a RetroArch core is missing, the launcher says which one. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
+Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If one is missing, the launcher offers to install it when you start a game, with `flatpak install --user`. A missing RetroArch core comes from [RetroArch's own site](https://buildbot.libretro.com), as with its Core Downloader. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 
 ## Where the details come from
 
