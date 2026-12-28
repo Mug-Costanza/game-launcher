@@ -1,6 +1,8 @@
 ; The Windows installer, for this user only, so it asks for no administrator rights. Built by build.py, which sets VERSION, FILES and OUTPUT.
 Unicode true
 !include MUI2.nsh
+!include FileFunc.nsh
+Var UPDATING      ; 1 when All Games itself started this with /UPDATE: then it waits for All Games to close, asks nothing and opens it again
 !define KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllGames"
 Name "All Games"
 OutFile "${OUTPUT}"
@@ -22,6 +24,7 @@ ShowInstDetails nevershow
 !define MUI_PAGE_HEADER_TEXT "Installing All Games"
 !define MUI_PAGE_HEADER_SUBTEXT "This takes a minute or two. You don't have to do anything."
 !insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE NoLastPage
 !define MUI_FINISHPAGE_TITLE "All Games is ready"
 !define MUI_FINISHPAGE_TEXT "To open it later, double-click All Games on the desktop. If it isn't there, press the Windows key and type All Games."
 !define MUI_FINISHPAGE_BUTTON "Finish"
@@ -32,7 +35,23 @@ ShowInstDetails nevershow
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+Function .onInit
+    StrCpy $UPDATING 0
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/UPDATE" $1
+    IfErrors +2
+        StrCpy $UPDATING 1
+FunctionEnd
+Function NoLastPage
+    StrCmp $UPDATING 1 0 +2
+        Abort
+FunctionEnd
+
 Section
+    StrCmp $UPDATING 1 0 +2
+        SetAutoClose true
+    StrCpy $2 0
     ReadRegStr $1 HKCU "${KEY}" "InstallLocation"      ; empty the first time
     ; An open copy keeps its files locked
     IfFileExists "$INSTDIR\runtime\bin\pythonw.exe" 0 free
@@ -40,6 +59,12 @@ Section
         ClearErrors
         FileOpen $0 "$INSTDIR\runtime\bin\pythonw.exe" a
         IfErrors 0 closed
+        StrCmp $UPDATING 1 0 ask      ; it is closing right now: up to half a minute for that
+        IntOp $2 $2 + 1
+        IntCmp $2 60 ask 0 ask
+        Sleep 500
+        Goto again
+        ask:
         MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "All Games is still open. Close its window, then click Retry here." /SD IDCANCEL IDRETRY again
         Abort
     closed:
@@ -63,6 +88,8 @@ Section
     WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKCU "${KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+    StrCmp $UPDATING 1 0 +2
+        Exec '"$INSTDIR\All Games.exe"'
 SectionEnd
 
 ; Favorites and covers in $LOCALAPPDATA\All Games stay, as do all games and the ROMs folders

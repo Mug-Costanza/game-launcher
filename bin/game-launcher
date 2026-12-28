@@ -3891,9 +3891,10 @@ class Extras:
             *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else [])]
         kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
-        if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *kept]      # a newer version is a new download there
+        news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
+        if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [*([button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))] if self.ours() else []), button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *(news if self.ours() else []), *kept]      # a copy from the zip is a new download
         return keys + [("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
-            ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates)), *kept]
+            *news, *kept]
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
         k = self.chosen_part; self.panel.home = lambda: self.settings(k); do()
@@ -4121,9 +4122,9 @@ class Keys:
         self.panel.open(DOES[a], [self.choice("Reset it, and take " + " and ".join(map(shown, lost)) + " back", do), self.choice("Leave it as it was", back)], "Now used elsewhere: " + ", ".join(f"{shown(c)} for {DOES[b]}" for c, b in lost.items()) + ".", up=back)
     def reset_all(self): self.panel.open("Reset all shortcuts?", [self.choice("Keep mine", self.shortcuts), self.choice("Reset all", lambda: (self.assign(USUAL), self.shortcuts()))], "Every action gets its usual keys again.", up=self.shortcuts)
 
-# --- updates: releases of this repository on GitHub that have the setup file for Linux in them
+# --- updates: releases of this repository on GitHub that have the setup file for this system in them
 REPO = "Mug-Costanza/game-launcher"; RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=100"; FILES = f"https://github.com/{REPO}/releases/download"
-SETUP = "All-Games.deb" if PACKAGE else "AllGames-Setup"; MOST = 64 << 20; INSTALLED = (SYSTEM or HOME + "/.local") + "/bin/game-launcher"; NEXT = (PACKAGE or HOME + "/.local") + "/bin/game-launcher"; NEWS = DATA + "/update.json"; DAY = 86400
+SETUP = "All-Games-windows-setup.exe" if SYS == "win" else "All-Games.deb" if PACKAGE else "AllGames-Setup"; MOST = 64 << 20; WINHOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))); INSTALLED = (SYSTEM or HOME + "/.local") + "/bin/game-launcher"; NEXT = (PACKAGE or HOME + "/.local") + "/bin/game-launcher"; NEWS = DATA + "/update.json"; DAY = 86400
 class Trouble(Exception):
     """Why an update can't be had, in words for the user."""
 def number(v):
@@ -4158,7 +4159,7 @@ def releases():
     if not isinstance(l, list): raise Trouble("GitHub's answer couldn't be read. Try again later.")
     return l, private
 def newest(l, only=None):
-    """The highest version with a setup file for Linux, or None. Drafts, pre-releases and releases for other systems don't count. only: this version and no other."""
+    """The highest version with a setup file for this system, or None. Drafts, pre-releases and releases for other systems don't count. only: this version and no other."""
     found = []
     for r in l:
         n = number(r.get("tag_name")) if isinstance(r, dict) and r.get("draft") is False and r.get("prerelease") is False else None; a = r.get("assets") if n else None
@@ -4250,14 +4251,18 @@ class Updates:
         try: self.updates = json.load(open(STATE)).get("news") is not False      # "updates" was a button that was easily pressed by mistake
         except (OSError, ValueError, AttributeError): self.updates = True
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
-    def ours(self=None): return SYS == "linux" and os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
+    def ours(self=None):
+        """Is this the installed copy, which an update can replace? Not one that runs from its source, and on Windows not one from the zip or a test copy: only what the setup file put there has an Uninstall.exe."""
+        if SYS == "win": return not COPY and os.path.basename(os.path.dirname(sys.argv[0])) == "bin" and os.path.isfile(WINHOME + "/Uninstall.exe") and os.path.isfile(WINHOME + "/All Games.exe")
+        return SYS == "linux" and os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)
     def update_button(self, top):
         def draw(w, c):
             c.set_source_rgb(*LOOK.get("hot", (.56, .78, 1))); c.set_line_width(2); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND); c.translate(0, (w.get_allocated_height() - 16) / 2)
             c.move_to(8, 1.5); c.line_to(8, 10); c.move_to(4.5, 6.8); c.line_to(8, 10.3); c.line_to(11.5, 6.8); c.move_to(1.5, 10.5); c.line_to(1.5, 14.5); c.line_to(14.5, 14.5); c.line_to(14.5, 10.5); c.stroke()
         b = self.fresher = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(16, 16); a.connect("draw", draw); box = Gtk.Box(spacing=7); box.add(a); self.fresher.word = Gtk.Label(label="Update"); self.fresher.word.get_style_context().add_class("key"); box.add(self.fresher.word); box.show_all(); b.add(box); b.get_style_context().add_class("dice")
         b.connect("clicked", lambda *_: self.update_panel()); top.pack_start(b, False, False, 0); self.win.connect("delete-event", lambda *_: self.updating == "busy" and self.gauge.sure)
-        self.updates and SYS == "linux" and self.offer(self.remembered())
+        self.updates and (SYS == "linux" or self.ours()) and self.offer(self.remembered())
+        if SYS == "win" and self.ours(): [shutil.rmtree(x, ignore_errors=True) for x in glob.glob(DATA + "/game-launcher-update-*")]      # the setup file of the update that brought this version
     def remembered(self):
         """What GitHub answered last time, and when that was."""
         try: d = json.load(open(NEWS)); self.asked = d["at"] if type(d["at"]) in (int, float) else 0; return {"version": d["version"], "notes": plain(d["notes"])}
@@ -4297,7 +4302,7 @@ class Updates:
         if self.starting: self.say(f"{self.starting} is starting. Update after that.", 4)
         elif self.updating == "done": self.update_sheet(f"All Games {v} is installed", "It opens again in the same place. Until then you still use the version from before.", ("Restart", self.restart), ("Later", close))
         elif self.updating or not v: return
-        elif not self.ours(): self.update_sheet(f"All Games {v} is here", f"You have {VERSION}. This copy runs from its source folder, so nothing is replaced here: git pull in that folder does it.", ("Close", close))
+        elif not self.ours(): self.update_sheet(f"All Games {v} is here", f"You have {VERSION}. " + ("This copy wasn't installed with the setup file, so nothing is replaced here." if SYS == "win" else "This copy runs from its source folder, so nothing is replaced here: git pull in that folder does it."), ("Close", close))
         else: self.update_sheet(f"All Games {v} is here", "\n\n".join(filter(None, (f"You have {VERSION}.", self.newer["notes"]))), ("Update", self.update), ("Later", close))
     def update(self):
         """Download, compare, install. Until the installing begins it can be canceled, and closing the panel does that."""
@@ -4312,14 +4317,20 @@ class Updates:
         def clear(): to[0] and shutil.rmtree(to[0], ignore_errors=True)
         def load():
             try:
-                at = HOME + "/.cache"; os.makedirs(at, exist_ok=True)
+                at = DATA if SYS == "win" else HOME + "/.cache"; os.makedirs(at, exist_ok=True)
                 for x in glob.glob(at + "/game-launcher-update-*"): time.time() - os.path.getmtime(x) > DAY and shutil.rmtree(x, ignore_errors=True)      # left by one that was cut short
                 to[0] = tempfile.mkdtemp(prefix="game-launcher-update-", dir=at); f = fetch(v, to[0], tell, stop)
             except Exception as e: clear(); self.soon(failed, e); return
             self.soon(ready, f)
         def ready(f):
             if stop.is_set() or not self.win or not f: clear(); return
+            if SYS == "win": leave(f); return
             sheet("Installing… Your system asks for your password." if PACKAGE else "Installing…", True); GLib.timeout_add(120, lambda: pulse(self.gauge)); threading.Thread(target=install, args=(f,)).start()
+        def leave(f):
+            """Windows: a program that is open can't be replaced. So this closes, and the setup file goes on by itself: it waits until All Games is gone, shows its bar while it installs, and opens the new one in the same place."""
+            try: os.environ["GAME_LAUNCHER_BACK"] = self.place(self.here() or {"id": self.cur}); subprocess.Popen([f, "/UPDATE"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            except Exception as e: os.environ.pop("GAME_LAUNCHER_BACK", None); clear(); failed(e); return
+            self.updating = "left"; self.panel.after = None; self.panel.close(); self.win.close()
         def install(f):
             e = None
             try: upgrade(f, v) if PACKAGE else put_in(f, to[0], v)
@@ -7164,7 +7175,7 @@ class Welcome:
         self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": self.trails, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
         about = {"fetch": ("Covers and pictures", "They take about 1 MB of disk space per game."), "online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
                  "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Nothing is saved, but each one uses your internet connection."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
-        if SYS != "linux": del about["updates"]                              # a newer version is a new download there
+        if SYS != "linux" and not self.ours(): del about["updates"]         # a newer version is a new download there
         def lit():
             for k, b in lines.items(): b.set_sensitive(k != "trails" or now["online"]); b.note.set_text(about[k][1] if b.get_sensitive() else "They need Descriptions, genres and years."); b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
         def turn(k):
