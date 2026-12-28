@@ -2,7 +2,7 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
@@ -41,7 +41,7 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` f
 
 <p align="center"><img src="list.webp" width="800" alt="The view List: Portal 2 is chosen, with a wide picture, its cover, buttons, the year, genres and a short description, and below when it was last played and 7 of 13 achievements"></p>
 
-**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Games without a wide picture get the main color of their cover, and the cover itself large on the right.
+**Spotlight** shows the chosen game's wide picture over the whole view, with a row of small covers near its lower edge. Up goes to its buttons, and down comes back. Console games get a screenshot by themselves when nothing better is found. Games without any wide picture get the main color of their cover, and the cover itself large on the right.
 
 **The Infinite Wall** has no end up or down either, and `z` or the right stick tilts it. With fewer than 42 games it shows each one once instead.
 
@@ -104,11 +104,19 @@ All Games is silent at first. In Settings, under **Sound**, you can turn on soft
 
 List shows when a game came out, its genres, who made it and a short description. `I`, or About this game in its own menu, shows the whole text in any view.
 
-Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org) or [Wikipedia](https://en.wikipedia.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Look up details online** in Settings turns the asking off.
+Steam's and Heroic's own files on this computer go first. What is missing is asked once per game from Steam's store, [Wikidata](https://www.wikidata.org), [Wikipedia](https://en.wikipedia.org) or the [Internet Archive](https://archive.org); only the game's title or Steam number is sent. If it isn't certain which game is meant, the launcher shows nothing instead of a guess. **Look up details online** in Settings turns the asking off.
 
 ### Trailers
 
-Steam games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button.
+Games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button. Below the player it says where the trailer comes from:
+
+1. **This computer**, for console games: the videos that ES-DE, EmuDeck, RetroPie or Skyscraper downloaded for your ROMs. These play without the internet.
+2. **Steam's store**, for Steam games and for other games that Steam sells too.
+3. **The Internet Archive**, [archive.org](https://archive.org), for all other games. TV commercials are left out, as many show actors instead of the game.
+
+The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
+
+Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**. When you rest on a game in List or Spotlight for a moment, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
 <p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
@@ -122,7 +130,7 @@ Steam games that have a trailer get a **Trailer** button, in List if there is ro
 | From the start | `0` | The button on the screen |
 | Close | `Esc` | B |
 
-Hold the mouse over the seek bar for a small picture of that moment. The mouse can also drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS and H.264 parts; without them there is no button. The `.deb` brings them along.
+Hold the mouse over the seek bar for a small picture of that moment. The mouse can also drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS, MP4 and H.264 parts; without them there is no button. The `.deb` brings them along.
 
 ### Achievements
 
@@ -137,7 +145,9 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 
 - **Other stores**: installed games from [Heroic](https://heroicgameslauncher.com) (Epic Games, GOG, Amazon, itch.io and more) and [Lutris](https://lutris.net) (EA, Ubisoft, Battle.net and more) show up by themselves, each store as its own group. The launcher only reads what those programs keep on the disk; sign in and install games there.
 - **Add game**: for anything it doesn't find by itself. Press Add game or `+`, or drop a file on the window: a Linux program, a Windows `.exe` or installer (it runs with Steam's Proton, or Wine), a game file for an emulator, or a program that's already installed. You can change or remove it in the same window.
-- **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
+- **ROMs**: the ROMs button (`f`) opens the ROMs folder, or the chosen console's folder in it, so you can copy games there. **ROMs folder** in Settings opens it too, and changes which folder that is, without moving any files. [Where it looks for games](#where-it-looks-for-games) has the folders.
+- **PC games in the same place**: the ROMs folder also has a folder called `PC`. Put each game's folder in there, for Windows or Linux, and it shows up under PC. All Games finds the program that starts it; if it picked the wrong one, choose the right one with **Add game**. An installer has to be run first, also with **Add game**.
+- **DOS**: put a game in the folder `dos`, as a `.zip` or as its folder. RetroArch plays it.
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 
 ### A game's own menu
@@ -164,7 +174,7 @@ All Games closes while you play and comes back, in the same place, as soon as th
 
 <p align="center"><img src="artwork.webp" width="700" alt="Game Artwork: all games with their covers, a search box and a choice of system"></p>
 
-The **Covers** button opens it, so that you can pick another picture for any game or use your own. `c`, or Choose the cover in a game's own menu, goes straight to that game. Type to search there, or show one console or store, or only what is missing a picture.
+The **Covers** button opens it, so that you can pick another picture for any game or use your own. `c`, or Choose the cover in a game's own menu, goes straight to that game. **Wide picture** there changes the large one in List and Spotlight in the same way, also when none was found for a game. Type to search there, or show one console or store, or only what is missing a picture.
 
 ## Saves on all your computers
 
@@ -209,7 +219,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `z` | Tilt the Infinite Wall |
 | `,` | Settings: looks, sound, games, and everything else. Also in the view menu |
 | `M` | Mute the menu sounds and the background, or bring them back |
-| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu and in Settings. `Esc` and the button at the top right leave it |
 | `f` | Open the ROMs folder |
 
 | Xbox controller | |
@@ -239,6 +249,10 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 - **Fedora, Arch, openSUSE and others**: download [AllGames-Setup](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/AllGames-Setup) and run `bash ~/Downloads/AllGames-Setup` in a terminal. It asks once if something is missing, installs All Games in your home folder and opens it.
 - **From the source**: see [Developing](DEVELOPING.md#from-the-source).
 - **You had All Games in your home folder before the .deb**: your settings stay. If the menu still opens the old version, press its Update button and then Restart; from then on there is only the package. The old program files are kept in `~/.local/share/game-launcher/before-update`.
+
+## Storage
+
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures** shows how much they take, and **Clear** frees it. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
 
 ## Updates
 
@@ -298,4 +312,4 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 
 ## Where the details come from
 
-Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. None of it comes with the program.
+Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. So do the trailers and commercials that people have put in the Internet Archive: they play straight from archive.org, and nothing is saved. None of it comes with the program.

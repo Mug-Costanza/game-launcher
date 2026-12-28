@@ -109,7 +109,7 @@ def get_picture(url):
     """The picture's bytes. The box art server sometimes lacks a new one that the project's GitHub copy has; there a file can also just name another."""
     d = fetch(url); top = "https://thumbnails.libretro.com/"
     if d or not url.startswith(top): return d
-    repo, _, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + "/master/Named_Boxarts/"
+    repo, kind, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + f"/master/{kind}/"
     for _ in range(2):
         d = fetch(raw + name)
         if not d or len(d) > 300: return d
@@ -169,23 +169,44 @@ def tidy(say):
             if padded(c, h): say(f"Cutting the blur off {e['name']}\u2026"); save(unpad(c, h), own); done.append(e["name"])
         except (GLib.Error, OSError) as x: print(e["name"], repr(x), file=sys.stderr)
     return done
+def scene(e):
+    """A screenshot from a console game, from the box art collection, for a game without a proper wide picture. They are small, so: cut to 16:9 and enlarged step by step, which looks soft instead of blocky."""
+    for m in libretro(e)[:3]:
+        d = get_picture(m["p"].replace("/Named_Boxarts/", "/Named_Snaps/")); p = d and picture(d)
+        if not p or p.get_width() < 200 or p.get_width() < p.get_height(): continue
+        w, h = p.get_width(), p.get_height()
+        if p.get_has_alpha(): q = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h); q.fill(255); p.composite(q, 0, 0, w, h, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255); p = q      # JPEG has nothing see-through
+        high = min(h, w * 9 // 16); p = p.new_subpixbuf(0, (h - high) // 2, w, high)
+        while p.get_width() < 1280: w = min(1280, p.get_width() * 2); p = p.scale_simple(w, max(1, round(p.get_height() * w / p.get_width())), GdkPixbuf.InterpType.BILINEAR)
+        return p
 def widen(say, force, state, key_time):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
-    tried = state.setdefault("wide", {})
+    tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
     for e in entries():
         to = L.wide_file(e["id"])
-        if e["id"].startswith("steam:") or os.path.exists(to) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
+        small = os.path.exists(to) and scenes.get(e["id"]) == os.path.getmtime(to)      # only a screenshot so far: a new key may find something better
+        if e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
         say(f"Looking for a wide picture of {e['name']}\u2026")
         try:
             for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
                 if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
-                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); break
-            else: tried[e["id"]] = time.time()
+                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); break
+            else:
+                tried[e["id"]] = time.time(); pic = None if small else scene(e)
+                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["84"])[1]); scenes[e["id"]] = os.path.getmtime(to)
         except Offline: return True
         except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
     return False
+def put_wide(e, data):
+    """A wide picture that was chosen, for List and Spotlight. None if it can't be read, False if it isn't wide."""
+    p = picture(data) if data else None
+    if not p: return None
+    if p.get_width() < 1.2 * p.get_height(): return False
+    if p.get_width() > 2880: p = p.scale_simple(2880, round(p.get_height() * 2880 / p.get_width()), GdkPixbuf.InterpType.BILINEAR)
+    if p.get_has_alpha(): w, h = p.get_width(), p.get_height(); q = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h); q.fill(0x16181cff); p.composite(q, 0, 0, w, h, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255); p = q      # JPEG has no see-through parts
+    to = L.wide_file(e["id"]); os.makedirs(os.path.dirname(to), exist_ok=True); keep_old(to); write(to, p.save_to_bufferv("jpeg", ["quality"], ["92"])[1]); return True
 def size(path):
     i = path and GdkPixbuf.Pixbuf.get_file_info(path); return i[1:] if i and i[0] else (0, 0)
 def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"]) and 0 < max(size(e["cover"])) < SHARP
@@ -226,14 +247,14 @@ def auto(say=lambda text: None, force=False, wait=False):
     if not broken: widen(say, force, state, key_time)
     write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
-CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; }
+CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; } button:checked { background: #dfe2e7; } button:checked label { color: #111316; font-weight: bold; } stackswitcher button { margin: 0 4px; }
 .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; }"""
 def window():
     gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, Gtk, Pango
     W, H = 120, 180
-    def scaled(p): k = min(W / p.get_width(), H / p.get_height()); return p.scale_simple(max(1, int(p.get_width() * k)), max(1, int(p.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
-    def tile(name, note=""):
+    def scaled(p, W=W, H=H): k = min(W / p.get_width(), H / p.get_height()); return p.scale_simple(max(1, int(p.get_width() * k)), max(1, int(p.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+    def tile(name, note="", W=W, H=H):
         b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4); i = Gtk.Image(); i.set_size_request(W, H); b.add(i)
         for t, c in ((name, "name"), (note, "note")):
             if t: l = Gtk.Label(label=t, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=t); l.get_style_context().add_class(c); b.add(l)
@@ -302,28 +323,44 @@ def window():
                 self.busy = False; self.show((f"Added pictures for {', '.join(added)}. " if added else "Nothing new found. ") + (f"Still incomplete: {', '.join(left)}. " if left else "") + ("Some sites couldn't be reached." if broken else "" if os.path.exists(KEY) or not left else "A free SteamGridDB key (the Key button) finds more."))
             threading.Thread(target=work, daemon=True).start()
         def choose(self, e):
-            d = Gtk.Dialog(title=e["name"], transient_for=self.win, modal=True); d.set_default_size(620, 460); box = d.get_content_area(); note = Gtk.Label(label="Looking for pictures\u2026", margin=12, wrap=True); box.add(note); s = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER); box.add(s); self.dialog = d
-            def use(m):
-                try: ok = put(e, m, True)
-                except (Offline, OSError, GLib.Error) as x: ok = False; print(repr(x), file=sys.stderr)
-                if ok: d.destroy(); self.show(f"New picture for {e['name']}." + (" Steam shows it after a restart." if e["grid"] else ""))
-                else: note.set_text("That picture couldn't be used. Try another one.")
-            f = flow(use); s.add(f)
-            def own(*_):
-                c = Gtk.FileChooserNative(title="Choose a picture", transient_for=d, action=Gtk.FileChooserAction.OPEN); t = Gtk.FileFilter(); t.add_pixbuf_formats(); c.set_filter(t)
-                if c.run() == Gtk.ResponseType.ACCEPT: use({"data": open(c.get_filename(), "rb").read()})
-            b = Gtk.Button(label="Use my own picture\u2026", halign=Gtk.Align.CENTER, margin=10); b.connect("clicked", own); box.add(b); d.show_all()
-            def work():
-                n = 0
+            """Two pages: the cover, and the wide picture for List and Spotlight. Each has what was found, and a button for a picture of one's own."""
+            d = Gtk.Dialog(title=e["name"], transient_for=self.win, modal=True); d.set_default_size(620, 500); box = d.get_content_area(); pages = Gtk.Stack(vexpand=True); tabs = Gtk.StackSwitcher(stack=pages, halign=Gtk.Align.CENTER, margin_top=12); box.add(tabs); box.add(pages); self.dialog = d; notes = {}; flows = {}
+            def use(kind, m):
+                bad = "That picture couldn't be used. Try another one."
                 try:
-                    for m in find(e)[:12]:
-                        m["data"] = get_picture(m["p"]); p = m["data"] and picture(m["data"])
-                        if p: n += 1; GLib.idle_add(place, m, scaled(p))
-                    text = "Click the one you want." if n else "No picture found for this title. You can use your own."
-                except Offline: text = "The artwork sites can't be reached right now."
-                GLib.idle_add(lambda: self.dialog is d and d.get_visible() and note.set_text(text) and False)
-            def place(m, p):
-                if d.get_visible(): b, i = tile(m["title"], m["source"]); i.set_from_pixbuf(p); add(f, b, m); f.show_all()
+                    if kind == "cover": ok = put(e, m, True)
+                    else: ok = put_wide(e, m.get("data") or get_picture(m["_hero"])); bad = "That picture isn't wide enough. Choose one that is wider than it is high." if ok is False else bad
+                except (Offline, OSError, GLib.Error) as x: ok = False; print(repr(x), file=sys.stderr)
+                if ok: d.destroy(); self.show(f"New {'picture' if kind == 'cover' else 'wide picture'} for {e['name']}." + (" Steam shows it after a restart." if e["grid"] and kind == "cover" else ""))
+                else: notes[kind].set_text(bad)
+            def own(kind):
+                c = Gtk.FileChooserNative(title="Choose a picture" if kind == "cover" else "Choose a wide picture", transient_for=d, action=Gtk.FileChooserAction.OPEN); t = Gtk.FileFilter(); t.add_pixbuf_formats(); c.set_filter(t)
+                if c.run() == Gtk.ResponseType.ACCEPT: use(kind, {"data": open(c.get_filename(), "rb").read()})
+            for kind, name in (("cover", "Cover"), ("wide", "Wide picture")):
+                v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); n = notes[kind] = Gtk.Label(label="Looking for pictures\u2026", margin=12, wrap=True); v.add(n); s = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER); v.add(s); f = flows[kind] = flow(lambda m, kind=kind: use(kind, m)); s.add(f); f.set_min_children_per_line(3 if kind == "cover" else 2)
+                b = Gtk.Button(label="Use my own picture\u2026", halign=Gtk.Align.CENTER, margin=10); b.connect("clicked", lambda _b, kind=kind: own(kind)); v.add(b); pages.add_titled(v, kind, name)
+            d.show_all()
+            def tell(kind, text): GLib.idle_add(lambda: self.dialog is d and d.get_visible() and notes[kind].set_text(text) and False)
+            def work():
+                n = 0; found = []; away = "The artwork sites can't be reached right now. You can use your own picture."
+                try:
+                    found = find(e)
+                    for m in found[:12]:
+                        x = dict(m, data=get_picture(m["p"])); p = x["data"] and picture(x["data"])
+                        if p: n += 1; GLib.idle_add(place, "cover", x, scaled(p))
+                    tell("cover", "Click the one you want." if n else "No picture found for this title. You can use your own.")
+                except Offline: tell("cover", away)
+                n = 0; seen = set()
+                try:
+                    for m in found:
+                        a = m.get("_hero")
+                        if not a or a in seen: continue
+                        seen.add(a); x = dict(m, data=get_picture(a)); p = x["data"] and picture(x["data"])
+                        if p and p.get_width() >= 1.2 * p.get_height(): n += 1; GLib.idle_add(place, "wide", x, scaled(p, 270, 152))
+                    tell("wide", "The large picture in List and Spotlight. " + ("Click the one you want." if n else "None found for this title, but you can use your own."))
+                except Offline: tell("wide", away)
+            def place(kind, m, p):
+                if d.get_visible(): b, i = tile(m["title"], m["source"], *((270, 152) if kind == "wide" else ())); i.set_from_pixbuf(p); add(flows[kind], b, m); flows[kind].show_all()
             threading.Thread(target=work, daemon=True).start()
         def ask_key(self, *_):
             d = Gtk.Dialog(title="SteamGridDB key", transient_for=self.win, modal=True); box = d.get_content_area(); box.set_spacing(8); box.set_property("margin", 14)
