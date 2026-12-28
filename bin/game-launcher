@@ -277,6 +277,44 @@ def rom_places(top):
     except OSError: there = []
     return {s: [f"{top}/{n}" for x in dict.fromkeys(called(s)) for n in there if n.casefold() == x and os.path.isdir(f"{top}/{n}")] for s in SYSTEMS}
 def in_roms(games): return sum(str(g.get("file") or "").startswith(tuple(r + "/" for r in roms())) for g in games)
+OFTEN = "roms", "Games/roms", "Emulation/roms", "RetroPie/roms", "ES-DE/roms", "retrodeck/roms", "RetroBat/roms"      # where people and other programs (EmuDeck, RetroPie, ES-DE, RetroDECK, RetroBat) keep them, in any case
+def drives():
+    """The other drives that are connected."""
+    if sys.platform == "win32": return [d for d in (f"{c}:" for c in "CDEFGHIJKLMNOPQRSTUVWXYZ") if os.path.isdir(d + "/")]
+    out = []
+    for up in ("/Volumes",) if sys.platform == "darwin" else (f"/media/{os.path.basename(HOME)}", f"/run/media/{os.path.basename(HOME)}", "/mnt"):
+        try: out += [f"{up}/{n}" for n in sorted(os.listdir(up)) if not n.startswith(".")]
+        except OSError: pass
+    return out
+def rom_count(top):
+    """How many games are in the console folders of a ROMs folder, roughly: folders count when they hold a game."""
+    n = 0
+    for s, places in rom_places(top).items():
+        for d in places:
+            try: names = [x for x in os.listdir(d) if not x.startswith(".")]
+            except OSError: continue
+            for x in names[:3000]: n += x.lower().endswith(SYSTEMS[s][3]) if not os.path.isdir(f"{d}/{x}") else bool(disc_file(f"{d}/{x}", s))
+    return n
+def old_roms():
+    """[(how many games, folder)] for the ROMs folders on this computer that aren't used yet, the fullest first. May take a while: a drive can be asleep."""
+    seen = {os.path.realpath(r) for r in roms()}; out = []
+    for base in dict.fromkeys([HOME, HOME + "/Documents", HOME + "/Downloads", *drives()]):
+        for way in OFTEN:
+            at = [base]
+            for part in way.split("/"):
+                new = []
+                for d in at:
+                    try: new += [f"{d}/{n}" for n in sorted(os.listdir(d + "/")) if n.casefold() == part.casefold() and os.path.isdir(f"{d}/{n}")]
+                    except OSError: pass
+                at = new
+            for d in at:
+                if os.path.realpath(d) in seen: continue
+                seen.add(os.path.realpath(d)); n = rom_count(d)
+                if n: out.append((n, d))
+    return sorted(out, key=lambda x: (-x[0], x[1]))
+def unasked():
+    """Whether the ROMs folder is still open: none was chosen, the question wasn't answered, and the usual ones have no games."""
+    return not own_roms() and not os.path.exists(DATA + "/roms-asked") and not any(rom_count(r) for r in roms())
 def rom_folders():
     """Make a folder for each console, and a list of which is which. A console that already has a folder under any of its names keeps that one. Returns the new ones."""
     top = rom_folder(); new = []; lines = []
@@ -1598,7 +1636,7 @@ class Covers(Gtk.Box):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL()
-        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False)
+        except Exception as e: print("no OpenGL, drawing covers the simple way:", repr(e), file=sys.stderr); GLib.idle_add(lambda: (self.holder.remove(a), self.use_cairo()) and False, priority=GLib.PRIORITY_DEFAULT)
     # --- the list
     def show_games(self, games, first=None, mode=None):
         old = self.here(); was = self.mode; self.mode = mode or self.mode; self.games = games; self.cap.set_visible(self.mode != "spotlight"); self.scenes = self.scenes if was == self.mode else []; self.littles = {}; self.speeds = {}; self.hover = Hover(); ids = [g["id"] for g in games]; i = ids.index(first) if first in ids else 0; self.spin = None; self.lane = None
@@ -4579,7 +4617,7 @@ class Saver(Gtk.EventBox):
         try:
             if a.get_error(): raise RuntimeError(a.get_error().message)
             self.gl = GL(); self.gl.BACK = 0., 0., 0.; self.over = self.gl.build(GL.BACKV, self.PAST)
-        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False)
+        except Exception as e: print("screensaver without OpenGL:", repr(e), file=sys.stderr); GLib.idle_add(lambda: self.on and self.glass(True) and False, priority=GLib.PRIORITY_DEFAULT)      # not after all drawing: without OpenGL that may never have a pause
     def tidy(self, a):
         a.make_current()
         if self.part: self.part[1].close(); self.part = None
@@ -4845,7 +4883,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -4916,18 +4954,40 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         old = seen() if t else None
         if old: self.unsure = True; self.games = old; self.show(); self.typing() or self.normal()
         threading.Thread(target=work, daemon=True).start()
-    def open_roms(self):
+    def open_roms(self, sure=False):
         """Show the ROMs folder in the file manager; with a console's tab open, that console's folder. Folders that are missing are made first."""
         s = next((k for k, v in SYSTEMS.items() if v[0] == self.group), None); top = rom_folder()
+        if not sure and not os.path.isdir(top) and unasked(): self.seek_roms(lambda: self.open_roms(True)); return
         try:
             rom_folders(); d = next(iter(rom_places(top)[s]), top) if s else top
             spawn(["xdg-open", d]); self.say(f"Opening {d.replace(HOME, '~')}", 3)
         except OSError as e: self.say(f"The ROMs folder {top.replace(HOME, '~')} can't be opened: {e.strerror}.", 9)
+    def seek_roms(self, none=None):
+        """Before there is a ROMs folder: are there ROMs somewhere already? Then the user says which folder it is. none: what to do if there are none; without it that is left alone."""
+        def work():
+            try: found = old_roms() if none or unasked() else []
+            except Exception as e: found = []; print("looking for ROMs:", repr(e), file=sys.stderr)
+            self.soon(ask, found)
+        def ask(found):
+            if not self.win: return False
+            none and self.say("", 1)
+            if not found: none and none(); return False
+            if self.panel.get_visible() or self.menu.get_visible() or self.bar or self.starting: GLib.timeout_add(3000, lambda: ask(found) and False); return False
+            self.offer_roms(found); return False
+        none and self.say("Looking for ROMs on this computer\u2026", 20); threading.Thread(target=work, daemon=True).start(); return False
+    def offer_roms(self, found):
+        """found: as from old_roms. Closing it without an answer asks again at the next start."""
+        def take(d): os.makedirs(DATA, exist_ok=True); open(DATA + "/roms-asked", "a").close(); self.set_roms(d) if d else (self.panel.close(), self.open_roms())
+        self.settle(); home = lambda d: d.replace(HOME, "~", 1) if d.startswith(HOME + "/") else d; new = rom_folder()
+        self.panel.open("Use this ROMs folder?" if len(found) == 1 else "Which ROMs folder?", [self.choice(f"{home(d)}  ({n} game{'s' * (n != 1)})", lambda d=d: take(d)) for n, d in found[:5]] + [self.choice(f"None of these: use {home(new)}" if len(found) > 1 else f"No, use {home(new)}", lambda: take("")), self.choice("Not now", self.panel.close)],
+            "There are ROMs on this computer already. All Games can show them where they are. No file is moved or changed.", wide=460)
     def roms_panel(self):
         """Which folder the ROMs are in, and another one if the user wants."""
         self.settle(); own = own_roms(); top = rom_folder(); n = in_roms(self.games); there = os.path.isdir(top)
-        self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("RetroAchievements account\u2026", self.ra_panel), self.choice("Close", self.panel.close)],
+        self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Look for ROMs on this computer", self.look_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("RetroAchievements account\u2026", self.ra_panel), self.choice("Close", self.panel.close)],
             f"{top.replace(HOME, '~')}\n" + (f"{n} game{'s' * (n != 1)} in it now. " if there else "It isn't there now. Is its drive connected? " if own else "It is made when you open it. ") + "Each console has its own folder in it, such as snes, N64 or Game Boy.", wide=440)
+    def look_roms(self):
+        self.panel.close(); self.seek_roms(lambda: self.say("There are no other ROMs folders in the usual places. Choose another folder\u2026 takes any.", 9))
     def choose_roms(self):
         self.panel.close(); c = Gtk.FileChooserNative(title="Choose the folder with your ROMs", transient_for=self.win, action=Gtk.FileChooserAction.SELECT_FOLDER); os.path.isdir(rom_folder()) and c.set_current_folder(rom_folder())
         if c.run() == Gtk.ResponseType.ACCEPT and c.get_filename(): self.set_roms(c.get_filename())
@@ -5699,7 +5759,7 @@ def move_in():
                 if os.path.lexists(x): shutil.move(x, f"{keep}/{os.path.basename(x)}")
             timer("daemon-reload")
         elif wanted:
-            try: rom_folders()
+            try: unasked() and old_roms() or rom_folders()                        # with ROMs somewhere else the window asks first
             except OSError as e: print("folders:", e, file=sys.stderr)
         if wanted: timer("enable", "--now", "game-artwork.timer")
         os.makedirs(DATA, exist_ok=True); open(done, "a").close()
@@ -5709,6 +5769,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
     if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
     if sys.argv[1:] == ["--folders"]:
+        there = unasked() and old_roms()
+        if there: print(f"ROMs found in {there[0][1]}. All Games asks about them when it starts."); sys.exit()
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
     elif sys.argv[1:] == ["--version"]: print(VERSION)
