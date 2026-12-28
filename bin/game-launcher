@@ -104,6 +104,9 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, GObject, Gtk, Pango
 
 HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); MARK = "/share/game-launcher/package"      # only the .deb has that file, with its version in it
+SYSTEM = ROOT if os.path.isfile(ROOT + MARK) else ""; PACKAGE = SYSTEM or ("/usr" if os.path.isfile("/usr" + MARK) else "")      # this copy is the package's; the package is there, beside this copy or as this one
+OWNICONS = SYSTEM + "/share/icons/hicolor/scalable/apps/" if SYSTEM else ICONS; LOGODIR = (SYSTEM + "/share/game-launcher" if SYSTEM else DATA) + "/logos"; ARTWORK = (SYSTEM or HOME + "/.local") + "/bin/game-artwork"
 W, H = 140, 210
 VERSION = "1.1.0"                                                           # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|steamvr|blender$|wallpaper engine)", re.I)
@@ -971,7 +974,7 @@ ALSO = {a: n for n, names in {                                               # o
 def logo(group, h):
     """A system's logo from the logos folder (white, "Wii U" is wii-u.png), h high or at most five times as wide, read once; None where there is no picture."""
     if (group, h) not in LOGOS:
-        n = group.lower().replace(" ", "-"); n = n if os.path.exists(f"{DATA}/logos/{n}.png") else ALSO.get(n, n); f = f"{DATA}/logos/{n}.png"; p = None
+        n = group.lower().replace(" ", "-"); n = n if os.path.exists(f"{LOGODIR}/{n}.png") else ALSO.get(n, n); f = f"{LOGODIR}/{n}.png"; p = None
         try: _, a, b = GdkPixbuf.Pixbuf.get_file_info(f); k = min(h / b, 5 * h / a); p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, max(1, round(a * k)), max(1, round(b * k)), False)
         except (GLib.Error, TypeError, ZeroDivisionError): pass
         LOGOS[group, h] = p
@@ -1098,7 +1101,7 @@ def prepare(games):
     for most in (512, 90, 900):
         for g in games:
             try:
-                if g["cover"]: st = os.stat(g["cover"]); at = f"{SMALL}/{hashlib.sha1(f'{g['cover']}|{st.st_mtime_ns}|{st.st_size}|{most}'.encode()).hexdigest()}.size"; os.path.exists(at) or (small(g["cover"], most), time.sleep(.01))
+                if g["cover"]: st = os.stat(g["cover"]); at = f"{SMALL}/{hashlib.sha1('|'.join(map(str, (g['cover'], st.st_mtime_ns, st.st_size, most))).encode()).hexdigest()}.size"; os.path.exists(at) or (small(g["cover"], most), time.sleep(.01))
             except (GLib.Error, OSError, TypeError): pass
     try:
         old = sorted(os.scandir(SMALL), key=lambda e: e.stat().st_mtime)
@@ -2619,7 +2622,7 @@ class Keys:
 
 # --- updates: releases of this repository on GitHub that have the setup file for Linux in them
 REPO = "Mug-Costanza/game-launcher"; RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=100"; FILES = f"https://github.com/{REPO}/releases/download"
-SETUP = "AllGames-Setup"; MOST = 64 << 20; INSTALLED = HOME + "/.local/bin/game-launcher"; NEWS = DATA + "/update.json"; DAY = 86400
+SETUP = "All-Games.deb" if PACKAGE else "AllGames-Setup"; MOST = 64 << 20; INSTALLED = (SYSTEM or HOME + "/.local") + "/bin/game-launcher"; NEXT = (PACKAGE or HOME + "/.local") + "/bin/game-launcher"; NEWS = DATA + "/update.json"; DAY = 86400
 class Trouble(Exception):
     """Why an update can't be had, in words for the user."""
 def number(v):
@@ -2723,6 +2726,17 @@ def put_in(f, to, version):
             try: os.replace(old, x)                                          # needs no space
             except OSError: shutil.copy2(old, x + ".new"); os.replace(x + ".new", x)
         raise
+def upgrade(f, version):
+    """The same for the package, through apt and the system's own password window. dpkg keeps the old one if it fails."""
+    if number(read(PACKAGE + MARK).strip()) != number(version):                # another user of this computer may have done it already
+        if subprocess.run(["dpkg-deb", "-f", f, "Package", "Version"], capture_output=True, text=True).stdout.split() != ["Package:", "all-games", "Version:", version]: raise Trouble("The file isn't that version of All Games.")
+        if not shutil.which("pkexec"): raise Trouble("Your system has no password window for this. Download All-Games.deb from the website and open it.")
+        p = subprocess.run(["pkexec", "/usr/bin/apt-get", "install", "-y", "-q", "--no-remove", "-o", "DPkg::Lock::Timeout=120", f], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", cwd="/")      # no time limit: someone types a password there
+        if p.returncode in (126, 127): raise Trouble("It needs your password, and none was given.")
+        if p.returncode: print(p.stdout, file=sys.stderr); raise Trouble("There isn't enough space on the disk." if os.strerror(28) in p.stdout else short_line(next((l[3:] for l in p.stdout.splitlines() if l.startswith("E: ")), "The package couldn't be installed.")))
+    try: now = subprocess.run([NEXT, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError): now = ""
+    if number(now) != number(version): raise Trouble("What it installed doesn't work. Open All-Games.deb from the website again.")
 def reason(e):
     if isinstance(e, Trouble): return str(e)
     if isinstance(e, OSError) and e.errno in (28, 122): return "There isn't enough space on the disk."
@@ -2735,7 +2749,7 @@ class Updates:
         try: self.updates = json.load(open(STATE)).get("updates") is not False
         except (OSError, ValueError, AttributeError): self.updates = True
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
-    def ours(self): return os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
+    def ours(self=None): return os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
     def update_button(self, top):
         def draw(w, c):
             c.set_source_rgb(*LOOK.get("hot", (.56, .78, 1))); c.set_line_width(2); c.set_line_cap(cairo.LINE_CAP_ROUND); c.set_line_join(cairo.LINE_JOIN_ROUND); c.translate(0, (w.get_allocated_height() - 16) / 2)
@@ -2804,10 +2818,10 @@ class Updates:
             self.soon(ready, f)
         def ready(f):
             if stop.is_set() or not self.win or not f: clear(); return
-            sheet("Installing…", True); GLib.timeout_add(120, lambda: pulse(self.gauge)); threading.Thread(target=install, args=(f,)).start()
+            sheet("Installing… Your system asks for your password." if PACKAGE else "Installing…", True); GLib.timeout_add(120, lambda: pulse(self.gauge)); threading.Thread(target=install, args=(f,)).start()
         def install(f):
             e = None
-            try: put_in(f, to[0], v)
+            try: upgrade(f, v) if PACKAGE else put_in(f, to[0], v)
             except Exception as x: e = x
             clear(); self.soon(failed if e else good, e)
         def failed(e):
@@ -4397,7 +4411,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -4460,7 +4474,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
                 self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
                 if w: self.start(now) if now else self.say("That game isn't here any more.", 6)
         def artwork():
-            try: out = subprocess.run([HOME + "/.local/bin/game-artwork", "--auto"], capture_output=True, text=True, timeout=180).stdout
+            try: out = subprocess.run([ARTWORK, "--auto"], capture_output=True, text=True, timeout=180).stdout
             except (OSError, subprocess.SubprocessError): return
             if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
         if t: t.join(.2)                                                     # mostly there already: the window's first picture has the games
@@ -4494,7 +4508,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             os.makedirs(DATA, exist_ok=True)
             if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder")
             elif os.path.exists(DATA + "/roms-folder"): os.remove(DATA + "/roms-folder")
-        except (OSError, UnicodeError) as e: self.say(f"The folder can't be saved: {getattr(e, 'strerror', None) or 'its name has letters that can\'t be read'}.", 9); return
+        except (OSError, UnicodeError) as e: self.say("The folder can't be saved: " + (getattr(e, "strerror", None) or "its name has letters that can't be read") + ".", 9); return
         self.say("Looking for games there\u2026", 60); at = rom_folder().replace(HOME, "~")
         def told(n): self.say(f"{n} game{'s' * (n != 1)} in {at}" + ("" if n else ". Put your games in a folder for each console there; Open this folder makes them."), 6 if n else 12)
         self.after_scan = told; self.refresh()
@@ -4583,7 +4597,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         w.connect("drag-data-received", got)
     def artwork(self, g=None):
         """Open the Game Artwork window, at once for the game given. What is chosen there shows here when this window is in front again."""
-        try: p = subprocess.Popen([HOME + "/.local/bin/game-artwork", *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        try: p = subprocess.Popen([ARTWORK, *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         except OSError as e: self.say(f"Game Artwork couldn't open: {e.strerror}.", 5); return
         self.arting = True; self.say(f"Opening the covers for {g['name']}…" if g and g["group"] != "Emulators" else "Opening Game Artwork…", 3)
         def work(): p.wait(); GLib.idle_add(lambda: self.win and self.refresh() and False)
@@ -4592,7 +4606,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         """The button: look for every missing or blurry cover now, also those that were looked for lately, and say what came of it."""
         self.finder.set_sensitive(False); self.say("Looking for artwork…")
         def work():
-            try: p = subprocess.run([HOME + "/.local/bin/game-artwork", "--now"], capture_output=True, text=True, timeout=900); r = json.loads(p.stdout.strip().splitlines()[-1])
+            try: p = subprocess.run([ARTWORK, "--now"], capture_output=True, text=True, timeout=900); r = json.loads(p.stdout.strip().splitlines()[-1])
             except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e: print("artwork:", repr(e), file=sys.stderr); r = None
             GLib.idle_add(done, r)
         def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
@@ -5194,6 +5208,33 @@ class Card:
         b = Gtk.Button(label="Cancel", can_focus=False, valign=Gtk.Align.CENTER, tooltip_text="Stop starting it and go back to All Games (B on a controller)"); b.connect("clicked", lambda *_: self.cancel()); self.job.get("pad") in PADS and with_glyph(b, Hints([(("back",), "")], self.job["pad"]), Gtk.PositionType.RIGHT); row.pack_end(b, False, False, 0)
         x, y, W_, H_ = self.job["at"]; row.show_all(); w.realize(); a, b = w.get_preferred_size()[1].width, w.get_preferred_size()[1].height; w.move(x + (W_ - a) // 2, y + H_ - b - 90); w.show()
 
+def move_in():
+    """The package can't do anything in a home folder, so its program does that when it starts: once, the folders for the consoles and the timer for missing covers.
+    A copy that install.sh put there makes room if it isn't newer: its files go to before-update, and links to this one take their place, for whatever still calls them."""
+    share = HOME + "/.local/share"; units = HOME + "/.config/systemd/user"; keep = DATA + "/before-update"; done = DATA + "/moved-in"; names = "game-launcher", "game-artwork"
+    def timer(*a):
+        try: subprocess.run(["systemctl", "--user", *a], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.SubprocessError): pass
+    try:
+        f = HOME + "/.local/bin/game-launcher"; m = None if os.path.islink(f) else re.search(r'^VERSION = "([0-9.]+)"', read(f), re.M); old = bool(m and number(m[1]) and number(m[1]) <= number(VERSION)); wanted = not old and not os.path.exists(done)
+        if old:
+            os.makedirs(keep, exist_ok=True); wanted = os.path.lexists(units + "/timers.target.wants/game-artwork.timer"); wanted and timer("disable", "--now", "game-artwork.timer")      # who left it out, or switched it off, keeps it so
+            for n in names:
+                x = f"{HOME}/.local/bin/{n}"
+                if not os.path.islink(x):
+                    if os.path.exists(x): shutil.copy2(x, f"{keep}/{n}")
+                    if os.path.lexists(x + ".new"): os.remove(x + ".new")
+                    os.symlink(f"{SYSTEM}/bin/{n}", x + ".new"); os.replace(x + ".new", x)
+            for x in [f"{share}/{d}/{n}.{e}" for n in names for d, e in (("applications", "desktop"), ("icons", "svg"))] + [f"{units}/game-artwork.{e}" for e in ("service", "timer")]:
+                if os.path.lexists(x): shutil.move(x, f"{keep}/{os.path.basename(x)}")
+            timer("daemon-reload")
+        elif wanted:
+            try: rom_folders()
+            except OSError as e: print("folders:", e, file=sys.stderr)
+        if wanted: timer("enable", "--now", "game-artwork.timer")
+        os.makedirs(DATA, exist_ok=True); open(done, "a").close()
+    except OSError as e: print("moving in:", e, file=sys.stderr)
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
     if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
@@ -5202,5 +5243,8 @@ if __name__ == "__main__":
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
     elif sys.argv[1:] == ["--version"]: print(VERSION)
     else:
-        app = Launcher(); app.run([])
-        if app.again: os.execv(INSTALLED, [INSTALLED])                       # after an update
+        if PACKAGE and not SYSTEM and Updates.ours() and (number(read(PACKAGE + MARK).strip()) or ()) >= number(VERSION):      # the package is there and isn't older: it goes on from here
+            try: os.execv(NEXT, [NEXT])
+            except OSError as e: print("package:", e, file=sys.stderr)
+        app = Launcher(); app.register(); SYSTEM and not app.get_is_remote() and threading.Thread(target=move_in).start(); app.run([])
+        if app.again: os.execv(NEXT, [NEXT])                       # after an update
