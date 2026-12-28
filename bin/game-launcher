@@ -1095,11 +1095,11 @@ def logo(group, h):
 def show_logo(image, group, h):
     """Puts the logo in the image, sharp on any screen. False: there is none, so the name should be shown instead."""
     k = image.get_scale_factor(); p = logo(group, h * k); image.shown = group, h
-    if p: s = cairo.ImageSurface(cairo.FORMAT_ARGB32, p.get_width(), p.get_height()); c = cairo.Context(s); c.set_source_rgb(*globals().get("LOOK", {}).get("logo", (.87, .88, .9))); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(p, 1, None), 0, 0); s.set_device_scale(k, k); image.set_from_surface(s); image.set_tooltip_text(group); image.get_accessible().set_name(group)
+    if p: s = cairo.ImageSurface(cairo.FORMAT_ARGB32, p.get_width(), p.get_height()); c = cairo.Context(s); look = globals().get("LOOK", {}); c.set_source_rgb(*(getattr(image, "lit", False) and look.get("tab") or look.get("logo", (.87, .88, .9)))); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(p, 1, None), 0, 0); s.set_device_scale(k, k); image.set_from_surface(s); image.set_tooltip_text(group); image.get_accessible().set_name(group)
     return bool(p)
-def system_mark(group, h, x=0):
-    """The system's logo, or its name where there is no logo."""
-    i = Gtk.Image(xalign=x); i.get_style_context().add_class("logo"); return i if show_logo(i, group, h) else Gtk.Label(label=group, xalign=x)
+def system_mark(group, h, x=0, lit=False):
+    """The system's logo, or its name where there is no logo. The open tab's is lit: in the color of that tab's letters."""
+    i = Gtk.Image(xalign=x); i.lit = lit; i.get_style_context().add_class("logo"); return i if show_logo(i, group, h) else Gtk.Label(label=group, xalign=x)
 
 # --- themes: a name, nine colors (background, card, chosen, edge, quiet text, text, title, accent, star) that take the place of those in CSS, and what the drawn parts need. Default has none, so everything keeps its own colors.
 SLOTS = {c: n for n, cs in enumerate(("#17181b", "#232529 #202226 #26292e #2a2d33", "#33373e #343a44", "#34373d #3a3e46", "#8b9099 #a7adb7 #6b7280", "#ddd #c9ccd1", "#fff #f2f3f5", "#8fc7ff", "#ffcc40")) for c in cs.split()}
@@ -1231,7 +1231,7 @@ LOOKS = {"Steam": STEAM_LOOK,                                                   
     "Super Famicom": dressed("#d10010", "#fff", "#a8000d", lines("#f4f4f6", "#6eb92b", "#ffe100", "#00a7eb", "#e60012"), "#1b1b1b", lines("#ccd9ec", "#6eb92b", "#ffe100", "#00a7eb", "#e60012"), " .mast button.on { box-shadow: inset 0 0 0 1px #b4b4bc; }"),      # its logo's four colors, which are those of its buttons
     "Game Boy": dressed("#8f1f52", "#fff", "#701540"),                       # the round buttons next to the green screen
     "Game Boy Color": dressed(fade("#6b3aa6", "#56298c"), "#fff", fade("#7f4cbd", "#673a9f"), lines("#43246b", "#e0245e", "#7d7af0", "#6eb122", "#daac06", "#00a99e"), "#fff", lines("#5b3789", "#e0245e", "#7d7af0", "#6eb122", "#daac06", "#00a99e")),      # the five letters of COLOR
-    "Nintendo Switch": dressed("#d6000f", "#fff", "#a8000c", "linear-gradient(to right, #0ab9e6 9px, #454545 9px)", "#fff", "#5c5c5c", " .mast button.on { background: linear-gradient(to right, #0ab9e6 9px, #454545 9px, #454545 50%, rgba(0,0,0,0) 50%), linear-gradient(to left, #ff3c28 9px, #454545 9px); }"),      # a Joy-Con on either side
+    "Nintendo Switch": dressed("#d6000f", "#fff", "#a8000c", "linear-gradient(to right, #0ab9e6 6px, #454545 6px)", "#fff", "#5c5c5c", " .mast button.on { background: linear-gradient(to right, #0ab9e6 6px, #454545 6px, #454545 50%, rgba(0,0,0,0) 50%), linear-gradient(to left, #ff3c28 6px, #454545 6px); }"),      # a Joy-Con on either side
     "PlayStation": dressed("#4c4f59", "#fff", "#343740", lines("#e6e6ea", "#de0029", "#f3c202", "#326db3", "#00aa9e"), "#181819", lines("#f8f8fa", "#de0029", "#f3c202", "#326db3", "#00aa9e")),      # its logo's four colors on the gray
     "PlayStation 3": dressed(fade("#e8ecf1", "#a3abb6"), "#14161a", fade("#ffffff", "#cdd4dd")),      # chrome on piano black
     "Sega Genesis": dressed(fade("#4b4c54", "#35363c"), "#fff", fade("#606169", "#4a4b52"), "#1c1c20; box-shadow: inset 0 0 0 1px #b8923e", "#e0b95c", "#34343a"),      # "16-BIT" in gold on black
@@ -5263,6 +5263,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
         if a: css = (css.replace(LOOKS[own[0]], "") if name in WORN[1:] else css) + accented(a, p)      # a chosen accent takes the place of a console's own buttons
+        tab = re.findall(r"button\.on label(?:, \.go label)? \{ color: #([0-9a-f]+)", css); tab and LOOK.update(tab=rgb("#" + (tab[-1] if len(tab[-1]) == 6 else "".join(2 * x for x in tab[-1]))))      # the open tab's logo has the color that its name would have
         css += under_mouse(p, filled(a, p) if a else None, self.over == "Steam" or name == "steam" and not self.over)
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
@@ -5272,7 +5273,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             if hasattr(w, "shown"): show_logo(w, *w.shown)
             elif isinstance(w, Gtk.Container): [again(x) for x in w.get_children()]
         [again(w) for w in (self.tabs, self.rows, c.facts, *(q[0] for q in self.parts.values()))]; c.again(); self.win.queue_draw(); self.tint(); self.lit()
-        old, self.glow = self.glow, LOOKS.get(self.over or (own[0] if name in WORN else ""), "") if self.over or not a else ""; "box-shadow: 0 0 " in old and self.glow != old and GLib.timeout_add(400, lambda: self.win and self.win.queue_draw() and False)      # a glow fades out slowly, and GTK leaves the last of it around the tab
+        old, self.glow = self.glow, LOOKS.get(self.over or (own[0] if name in WORN else ""), "") if self.over or not a else ""; "box-shadow: 0 0 " in old and self.glow != old and [GLib.timeout_add(ms, lambda: self.win and self.win.queue_draw() and False) for ms in (230, 450, 1200)]      # a glow fades out slowly, and GTK leaves the last of it around the tab; later again, for a busy computer
     def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.named()
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
@@ -5504,11 +5505,14 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
         self.groups = groups
         if self.group not in groups: self.group = "All"
-        if groups == self.tabbed: [getattr(c.get_child().get_style_context(), "add_class" if n == self.group else "remove_class")("on") for c, n in zip(self.tabs.get_children(), groups)]      # the same tabs: only another one is lit
+        if groups == self.tabbed:                                             # the same tabs: only another one is lit
+            for c, n in zip(self.tabs.get_children(), groups):
+                b = c.get_child(); i = b.get_child(); on = n == self.group; getattr(b.get_style_context(), "add_class" if on else "remove_class")("on")
+                if getattr(i, "lit", on) != on: i.lit = on; show_logo(i, *i.shown)
         else:
             self.tabbed = groups; [c.destroy() for c in self.tabs.get_children()]
             for n in groups:
-                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); n in self.sets and b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and (self.edit_set(n) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
+                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5, n == self.group)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); n in self.sets and b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and (self.edit_set(n) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
             self.tabs.show_all()
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; self.sift_lit()
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
