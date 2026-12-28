@@ -1560,7 +1560,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.fits = 0
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1576,14 +1576,15 @@ class Covers(Gtk.Box):
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
-        self.tools = t = Deeds(app, self.here); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda *_: self.mode == "spotlight" and GLib.idle_add(lambda: self.tooled() and False))
+        self.tools = t = Deeds(app, self.here); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
     def tooled(self):
         """Its buttons for the chosen game, as many as fit."""
         g = self.here() if self.mode == "spotlight" and not self.spin else None; t = self.tools
         if not t: return
         if g:
-            t.mark(self.is_fav(g)); self.tally.tell(g); t.all["trailer"].set_visible(self.can_show(g)); t.all["cover"].show(); w = self.over.get_allocated_width(); room = w - 2 * self.room(w, 1)[0]
-            for k in ("trailer", "cover", "tally"): w > 1 and t.get_preferred_width()[1] > room and t.all[k].hide()
+            t.mark(self.is_fav(g)); self.tally.tell(g); w = self.over.get_allocated_width(); there = {k: k != "trailer" or self.can_show(g) for k in t.all if k != "tally" or self.tally.get_visible()}; need = {k: t.all[k].get_preferred_width()[1] + 12 + 24 * (k == "tally") for k in there}; room = w - 2 * self.room(w, 1)[0] + 12
+            for k in ("trailer", "cover", "tally"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
+            for k, on in there.items(): t.all[k].get_visible() != on and t.all[k].set_visible(on)
         t.set_visible(bool(g))
     def beside_at(self, over, w, at):
         if w is self.tools: a = over.get_allocation(); q = w.get_preferred_size()[1]; at.x, at.y, at.width, at.height = self.room(a.width, a.height)[0], self.room(a.width, a.height)[3] - q.height, min(q.width, a.width), q.height; return True
@@ -1871,7 +1872,8 @@ class Covers(Gtk.Box):
         if not ring and N: all_ = sum(size(i)[3] for i in range(N)) - gap; x += max(0, min(w - pad - x - all_, pad - x))
         for i in range(first if at > first - 1 else at, end + 1) if N else ():
             n, a, s, step = size(i)
-            if x < w and x + step > 0:
+            if x >= w: break
+            if x + step > 0:
                 g = self.games[i % N]; q = self.item(i % N, "u:" + self.name(g), X(x + a * s / 2), y=low / h, scale=s / h, light=.8 + .2 * n, alpha=self.fade(i), glow=n, order=n, s=(a, 1, 1, 1), rad=.03); n > .02 and out.append(self.shadow(q, n - .001, .7 * n)); out.append(q)
             x += step
         return out, h, .5, 0., False
