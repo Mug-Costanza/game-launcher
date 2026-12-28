@@ -98,7 +98,7 @@ After five minutes without any input, your games drift by on black, inside the w
 
 ### Sound
 
-All Games is silent at first. In Settings, under **Sound**, you can turn on soft menu sounds and a calm background, each quiet, normal or loud; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
+A calm hum plays in the background at first; `M` mutes it. In Settings, under **Sound**, you can turn it off or choose another one, and turn on soft menu sounds, each quiet, normal or loud; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
 
 For **your own sounds**, open that line and drag a sound file onto what it should play for, or press the button there to choose one. Nearly every kind of sound file works, whatever it is called. All Games makes its own copy, and the cross brings the usual sound back. You can also drop a sound anywhere on the window: then All Games asks when it should play.
 
@@ -270,7 +270,7 @@ All of it can be changed later in Settings. If there are no games yet, it asks w
 
 ## Storage
 
-All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures** shows how much they take, and **Clear** frees it. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are only saved if you switch on **Save trailers on this computer** there: then each one that has played behind List or Spotlight for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 2 GB together, and the ones you haven't seen for the longest time go first. Switching it off deletes them. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
 
 ## Updates
 

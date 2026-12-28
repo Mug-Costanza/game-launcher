@@ -1490,8 +1490,8 @@ def prepare(games):
     except OSError: pass
 KEPT = HOME + "/.cache/game-launcher"
 def kept_files():
-    """What is only there to be faster, or can be fetched again: small covers, achievement pictures, the program's own preparation. Nothing that anyone chose."""
-    for d in ("covers", "badges", "code"):
+    """What is only there to be faster, or can be fetched again: small covers, achievement pictures, the program's own preparation. Nothing that anyone chose. Trailers are only there if someone switched that on."""
+    for d in ("covers", "badges", "code", "trailers"):
         for at, _, names in os.walk(f"{KEPT}/{d}"):
             for n in names:
                 f = f"{at}/{n}"
@@ -3318,11 +3318,12 @@ class Extras:
         return [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             ("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
             ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates)),
-            ("Saved pictures", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
+            ("Save trailers on this computer", "They start faster, also offline. Up to 2 GB", flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard)),
+            ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
         k = self.chosen_part; self.panel.home = lambda: self.settings(k); do()
-    def stored(self): n = sum(s for _, s in kept_files()); return room(n) + (" on the disk. Made again when needed" if n else " on the disk right now")
+    def stored(self): n = sum(s for _, s in kept_files()); return room(n) + (" on the disk. Comes back when needed" if n else " on the disk right now")
     def clear_stored(self):
         """Covers that are on screen stay there; the small ones are made again when they are next needed."""
         n = 0
@@ -4874,6 +4875,71 @@ def landed_at(uri):
             if not FROM_ARCHIVE.match(a[-1]): raise OSError("sent elsewhere")
             return super().redirect_request(*a)
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
+HOARD, HOARDED, EACH = KEPT + "/trailers", 2 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
+def saved_at(uri): return f"{HOARD}/{hashlib.sha1(uri.encode()).hexdigest()}.mp4"
+def saved_film(uri):
+    """The address of the saved copy of a trailer, or None."""
+    f = saved_at(uri) if uri and uri.startswith(("http:", "https:")) else ""; return GLib.filename_to_uri(f, None) if f and os.path.isfile(f) else None
+def drop_oldest(most):
+    """The trailers that nobody has seen for the longest time go, until the others take no more than this. What was left half done goes, too."""
+    l = []
+    for x in os.scandir(HOARD) if os.path.isdir(HOARD) else ():
+        try:
+            if x.name.endswith(".mp4"): s = x.stat(); l.append((s.st_mtime, s.st_size, x.path))
+            else: os.remove(x.path)
+        except OSError: pass
+    n = sum(s for _, s, _ in l)
+    for _, s, f in sorted(l):
+        if n <= most: break
+        try: os.remove(f); n -= s
+        except OSError: pass
+def save_film(G, uri, on):
+    """Keep a trailer as one file, 720 lines at most. Called in a thread. on(): whether to go on. False if it wasn't kept."""
+    import io, urllib.request; from urllib.parse import urljoin
+    to = saved_at(uri); parts = [f"{to}.{n}" for n in ("video", "audio", "whole")]; had = 0
+    if shutil.disk_usage(HOME).free < 5 * 10 ** 9: return False                # never the last of the disk
+    os.makedirs(HOARD, exist_ok=True); drop_oldest(HOARDED)
+    def fetch(u, f):
+        nonlocal had
+        far = u.startswith(ARCHIVE); u = landed_at(u) if far else u
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20) as i:
+            if far and int(i.headers.get("Content-Length") or 0) > EACH: raise ValueError("too large")
+            while b := i.read(1 << 18):
+                had += len(b)
+                if had > EACH: raise ValueError("too large")
+                if not on(): raise OSError("stopped")
+                f.write(b)
+    def text(u): b = io.BytesIO(); fetch(u, b); return b.getvalue().decode("utf-8", "replace").splitlines()
+    def there(base, name):
+        u = urljoin(base, name)
+        if not u.startswith(uri.rsplit("/", 1)[0] + "/"): raise ValueError("elsewhere")      # a list may only name its own neighbors
+        return u
+    def pieces(u, f):
+        for l in text(u):
+            m = re.match(r'#EXT-X-MAP:.*URI="([^"]+)"', l)
+            if l.startswith("#EXT-X-KEY") or "BYTERANGE" in l: raise ValueError("another kind of list")
+            if m or l.strip() and l[0] != "#": fetch(there(u, m[1] if m else l.strip()), f)
+    try:
+        if not uri.split("?")[0].endswith(".m3u8"):
+            with open(parts[2], "wb") as f: fetch(uri, f)
+        else:
+            l = text(uri); ways = [(int(m[1]), l[n + 1].strip(), (re.search(r'AUDIO="([^"]+)"', x) or [0, ""])[1]) for n, x in enumerate(l[:-1]) if x.startswith("#EXT-X-STREAM-INF") and (m := re.search(r"[:,]BANDWIDTH=(\d+)", x))]
+            if not ways: raise ValueError("another kind of list")
+            _, film, group = max((w for w in ways if w[0] <= 3500000), default=min(ways)); ears = next((m[1] for x in l if x.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and f'GROUP-ID="{group}"' in x and (m := re.search(r'URI="([^"]+)"', x))), None)
+            for u, f in ((film, parts[0]), (ears, parts[1])):
+                if u:
+                    with open(f, "wb") as o: pieces(there(uri, u), o)
+            p = G.parse_launch("mp4mux name=m ! filesink name=o " + (("filesrc name=v ! tsdemux name=d d. ! queue ! h264parse ! m. " + ("" if ears else "d. ! queue ! aacparse ! m. ")) if open(parts[0], "rb").read(1) == b"G" else "filesrc name=v ! qtdemux ! queue ! h264parse ! m. ") + (f"filesrc name=a ! {'tsdemux' if open(parts[1], 'rb').read(1) == b'G' else 'qtdemux'} ! queue ! aacparse ! m." if ears else "")); [p.get_by_name(n).set_property("location", f) for n, f in zip("vao" if ears else "vo", parts if ears else (parts[0], parts[2]))]
+            try: p.set_state(G.State.PLAYING); m = p.get_bus().timed_pop_filtered(60 * G.SECOND, G.MessageType.ERROR | G.MessageType.EOS); ok = m and m.type == G.MessageType.EOS
+            finally: p.set_state(G.State.NULL)
+            if not ok: raise ValueError("couldn't be joined")
+        if not on() or not shows(G, parts[2]): return False
+        os.replace(parts[2], to); drop_oldest(HOARDED); return True
+    except Exception as e: print("saving a trailer:", repr(e)[:200], file=sys.stderr); return False
+    finally:
+        for f in parts:
+            try: os.remove(f)
+            except OSError: pass
 def goes_there(_p, source):
     """What the player reads a film of the archive with."""
     source.find_property("automatic-redirect") and source.set_property("automatic-redirect", False); source.find_property("user-agent") and source.set_property("user-agent", "game-launcher/" + VERSION)
@@ -5131,6 +5197,8 @@ class Film:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def fail(self, gone):
+        a = self.app
+        if not self.uri.startswith("file:") and a.hoard and saved_film(a.film_of(self.g)): a.soon(lambda: a.film is self and (a.panel.close(), a.trailer(self.g, True)) and False); return
         self.broken = True; self.fill(False); self.p.set_state(self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.credit.hide(); self.app.panel.tell("The trailer isn't there any more." if gone else "The trailer can't be played now. Try again later."); gone and self.app.film_gone(self.g)
     def stop(self):
         self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
@@ -5187,7 +5255,7 @@ class Reel(threading.Thread):
 class Behind:
     """The chosen game's trailer behind the words in List and Spotlight, in place of its wide picture: only if that is switched on, once the choice has rested for a moment, and while nothing else goes on."""
     COME, GO = .5, .18
-    def __init__(self, app): self.app = app; self.key = self.reel = self.frame = self.id = self.new = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
+    def __init__(self, app): self.app = app; self.key = self.reel = self.frame = self.id = self.new = self.kept = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
     def wire(self):
         a = self.app; w = a.win; look = lambda *_: self.look(); w.connect("notify::is-active", look); [x.connect(k, look) for x in (a.panel, a.guide, a.saver) for k in ("show", "hide")]; [a.menu.connect(k, look) for k in ("map", "unmap")]; w.connect("visibility-notify-event", lambda *_: self.look() and False); n = Gtk.Settings.get_default(); n = n, n.connect("notify::gtk-enable-animations", look)
         def end(*_): r = self.reel; self.stop(); n[0].disconnect(n[1]); self.timer and GLib.source_remove(self.timer); self.timer = 0; r and r.join(.5)
@@ -5206,7 +5274,8 @@ class Behind:
         wait = self.at + self.app.linger - now if key and not self.reel else .5
         if wait <= .005:
             if a.down or a.pad.timer or a.pad.pulled: wait = .15              # a direction is held, at the end of the list
-            else: w = a.shelf.area if a.view == "spotlight" else a.page.area; self.frame = self.new = None; self.reel = Reel(a.films, a.film_of(g), a.view == "spotlight" and bool(a.shelf.gl), w.get_allocated_height() * w.get_scale_factor(), self.got, lambda r: GLib.idle_add(self.lost, r, g["id"])); wait = .5
+            else: w = a.shelf.area if a.view == "spotlight" else a.page.area; self.frame = self.new = None; uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, a.view == "spotlight" and bool(a.shelf.gl), w.get_allocated_height() * w.get_scale_factor(), self.got, lambda r: GLib.idle_add(self.lost, r, g["id"])); wait = .5
+        if a.hoard and g and self.reel and not self.kept and self.begun and now - self.begun > 3: self.kept = True; a.save_soon(a.film_of(g))
         if g: self.timer = GLib.timeout_add(max(1, int(wait * 1000)), lambda: setattr(self, "timer", 0) or self.look() or False)
     def stop(self):
         """The picture comes back at once, and nothing more is loaded."""
@@ -5218,7 +5287,14 @@ class Behind:
         if not self.reel: self.frame = self.id = self.sheet = None; self.show()
         return False
     def lost(self, r, i):
-        if r is self.reel: self.bad[i] = time.monotonic(); self.look()
+        if r is self.reel:
+            f = GLib.filename_from_uri(r.uri)[0] if r.uri.startswith("file:") else ""
+            if f.startswith(HOARD + "/") and os.path.isfile(f):               # a damaged copy: away with it, and the trailer comes from the internet again
+                try: os.remove(f)
+                except OSError: self.bad[i] = time.monotonic()
+                self.stop(); self.key = None
+            else: self.bad[i] = time.monotonic()
+            self.look()
         return False
     # --- its pictures. They come from the player's thread; the newest counts
     def got(self, r, f): self.new = r, f; GLib.idle_add(self.fresh, priority=GLib.PRIORITY_DEFAULT)
@@ -5272,7 +5348,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.trails = s.get("trailers") is True; self.casting = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.casting = None; self.hoard = s.get("hoard") is True; self.hoarding = False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -5351,16 +5427,39 @@ class Details:
         f = self.facts.get(g["id"], {}) if g else {}; mine = self.cast.get(g["id"]) if g else None
         if mine == "" or mine and os.path.isfile(mine): return GLib.filename_to_uri(mine, None) if mine else None      # the user's own choice: a video, or none at all
         if f.get("film"): return GLib.filename_to_uri(f["film"], None)
-        return None if not self.online else TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
+        uri = TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
+        return uri if self.online else saved_film(uri) if self.hoard else None
     def has_trailer(self, g): return bool(self.films and self.film_of(g))
     def film_gone(self, g):
         """It isn't where it was: look for another one."""
         if not self.learning and g["id"] in self.web: self.web = {**self.web, g["id"]: {k: v for k, v in self.web[g["id"]].items() if k not in ("archive", "looked")}}; self.facts = merged(self.web, self.disk)
         self.learn()
-    def trailer(self, g=None):
+    def trailer(self, g=None, again=False):
+        """again: it couldn't be reached, so the saved copy."""
         g = g or self.here()
         if not self.has_trailer(g): return
-        self.settle(); uri = self.film_of(g); self.film = Film(self, self.films, g, uri, "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Steam store")
+        self.settle(); uri = self.film_of(g); uri = again and saved_film(uri) or uri; self.film = Film(self, self.films, g, uri, "Saved on this computer" if uri.startswith("file:") and HOARD in GLib.filename_from_uri(uri)[0] else "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Steam store")
+    def seen_film(self, uri):
+        """The ones seen last stay the longest."""
+        try: os.utime(saved_at(uri))
+        except OSError: pass
+    def save_soon(self, uri):
+        """Keep this trailer, once the one before it is done. Only the last one asked for waits, so that running through the list loads little. Never while a game starts or runs."""
+        self.next_film = uri
+        if self.hoarding: return
+        self.hoarding = True
+        def work():
+            try:
+                while (u := self.next_film) and self.hoard and self.win:
+                    self.next_film = None
+                    if not saved_film(u): save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting)
+            finally: self.hoarding = False
+        threading.Thread(target=work, daemon=True).start()
+    def switch_hoard(self):
+        """Switched off, the saved ones go at once: that is what the space is wanted for."""
+        self.hoard = not self.hoard; n = 0; self.next_film = None
+        if not self.hoard: n = sum(s for f, s in kept_files() if f.startswith(HOARD + "/")); drop_oldest(0)
+        self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer you watch in List or Spotlight is saved, up to 2 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
     def recast(self, g, f):
         """f: the video file that is this game's trailer from now on, "" for none, None for the usual one. The file stays where it is."""
         self.cast.pop(g["id"], None)
@@ -5401,7 +5500,7 @@ class Details:
         self.say("Rest on a game in List or Spotlight for a moment, and its trailer plays" if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
     def trailless(self):
         """What is missing for them, or nothing."""
-        return "" if self.online or any(self.cast.values()) else "Needs \u201cLook up details online\u201d: Settings, Games"
+        return "" if self.online or any(self.cast.values()) or self.hoard and any(f.startswith(HOARD + "/") for f, _ in kept_files()) else "Needs \u201cLook up details online\u201d: Settings, Games"
     def trail_lit(self):
         """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
         b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or ("On. They play in List and Spotlight, without sound" if on else "Off. Play behind the picture in List and Spotlight")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
@@ -5790,7 +5889,7 @@ AIRS = {
         (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
         (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
         (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
-RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("hum", "Hum"), ("deep", "Deep"), ("air", "Air"))}; CALM = True      # whether the background is on until someone chooses
 def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
 def thin(s, f, w):
     """Take away what is below f Hz."""
@@ -6109,13 +6208,13 @@ def listens(do):
         finally: self.inside = False; self.chimes and self.spoke == spoke and self.answer(was, way, held)
     return f
 class Sounds:
-    """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. Both are off at first, and then nothing of this runs."""
+    """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. At first there is only the background, a quiet hum. With both off nothing of this runs."""
     CLOSERS = {"Close", "Cancel", "Done", "Back", "Not now", "Keep mine", "Leave it as it was"}
     def recall(self):
         super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = False; self.wished = -99.; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.; self.louds = {}; self.hushers = []; self.own_rows = {}
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True, "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
+        def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True if k in s else CALM and k == "ambience", "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
         self.noises = {k: was(k) for k in STYLES}; self.hushed = s.get("muted") is True and self.wanted_any(); self.afar = s.get("afar") is True; self.connect("shutdown", lambda *_: self.hush())
     # --- the mute: one for all of it, and beside that nothing changes
     def wanted_any(self): return any(d["on"] for d in self.noises.values())
@@ -6511,7 +6610,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
