@@ -1090,11 +1090,12 @@ def prepare(games):
     except OSError: pass
 class Reader:
     """Reads pictures in the background, so that scrolling never waits for one. The last one asked for goes first: that is the one on screen."""
-    def __init__(self): self.todo = []; self.some = threading.Condition(); self.on = False
-    def ask(self, read, done):
+    def __init__(self, hands=2): self.todo = []; self.some = threading.Condition(); self.on = False; self.hands = hands
+    def ask(self, read, done, ahead=False):
+        """ahead: only when nothing on screen is waiting."""
         with self.some:
-            self.todo.append((read, done)); self.some.notify()
-            if not self.on: self.on = True; [threading.Thread(target=self.work, daemon=True).start() for _ in range(2)]
+            self.todo.insert(0 if ahead else len(self.todo), (read, done)); self.some.notify()
+            if not self.on: self.on = True; [threading.Thread(target=self.work, daemon=True).start() for _ in range(self.hands)]
     def work(self):
         while True:
             with self.some:
@@ -2972,16 +2973,41 @@ def ra_match(g, games, hashes):
     if re.search(r"[(\[](?:[^)\]]*\b)?(hack|beta|proto|prototype|demo|sample|unl|pirate|aftermarket|homebrew|translat\w*|t[-+]\w+|h\d*|p\d*)\b", os.path.basename(f), re.I): return None      # another game than its title says
     name = bare(nice(str(g.get("rom") or g["name"]))); l = [x for x in games if name and not x[1].startswith("~") and "[" not in x[1] and name in {bare(t) for t in x[1].split(" | ")}]; return (l[0], False) if len(l) == 1 else None
 # --- the pictures: fetched when their line is seen, and kept
+def picture_at(url, most):
+    """Like fetched(), over a connection that stays open: with a new one for each picture, connecting takes far longer than the picture itself."""
+    import http.client, ssl, urllib.request
+    if urllib.request.getproxies(): return fetched(url, most)
+    u = urllib.parse.urlsplit(url); open_ = picture_at.mine.__dict__.setdefault("open", {}); key = u.scheme, u.netloc
+    for again in (True, False):
+        c = open_.pop(key, None); old = c is not None
+        try:
+            if not c:
+                if u.scheme == "https":
+                    with picture_at.turn: picture_at.safe = picture_at.safe or ssl.create_default_context()
+                    c = http.client.HTTPSConnection(u.netloc, timeout=15, context=picture_at.safe)
+                else: c = http.client.HTTPConnection(u.netloc, timeout=15)
+            c.request("GET", u.path, headers={"User-Agent": "game-launcher"}); a = c.getresponse(); b = a.read(most + 1)
+        except (OSError, ValueError, http.client.HTTPException):
+            c and c.close()
+            if old and again: continue                                       # the other side had closed it meanwhile
+            raise Trouble("offline") from None
+        if len(b) <= most and not a.will_close: open_[key] = c
+        else: c.close()
+        if a.status in (401, 403, 404) or len(b) > most: raise Refused("not there")
+        if a.status != 200: raise Trouble("not now")
+        return b
+picture_at.mine = threading.local(); picture_at.turn = threading.Lock(); picture_at.safe = None
 def badge(url, size):
-    """An achievement's picture, from the disk or from its public address."""
+    """An achievement's picture, from the disk or from its public address. size: 0 only fetches it, for later."""
     f = f"{BADGES}/{hashlib.sha1(url.encode()).hexdigest()}"
     if not os.path.exists(f):
         if time.monotonic() < badge.wait: return None
-        try: b = fetched(url, 1 << 20)
+        try: b = picture_at(url, 1 << 20)
         except Refused: return None                                          # that one isn't there
         except Trouble: badge.wait = time.monotonic() + 120; return None     # offline: don't try for each of them
         if not b.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")): return None
-        os.makedirs(BADGES, exist_ok=True); n = f"{f}.{threading.get_ident()}"; open(n, "wb").write(b); os.replace(n, f); time.sleep(.03)
+        os.makedirs(BADGES, exist_ok=True); n = f"{f}.{threading.get_ident()}"; open(n, "wb").write(b); os.replace(n, f)
+    if not size: return None
     try:
         if max(GdkPixbuf.Pixbuf.get_file_info(f)[1:]) > 2048: return None
         return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True)
@@ -2994,7 +3020,7 @@ def few_badges(most=64 << 20):
     if n <= most: return
     for _, s, p in l:
         if n > most * .8: os.remove(p); n -= s
-BADGE = Reader()
+BADGE = Reader(8)
 class Feat(Gtk.DrawingArea):
     """One achievement in the list. Drawn, not built from parts: some games have a thousand."""
     def __init__(self, a, on): super().__init__(); self.a = a; self.on = on; self.pic = None; self.asked = False; self.set_size_request(-1, 62); self.get_style_context().add_class("feat"); self.get_accessible().set_name(a["name"]); self.connect("draw", self.paint)
@@ -3127,6 +3153,8 @@ class Achievements:
         rows = [*got, *open_, *([dict(name=f"{dark} hidden achievement{'s' * (dark != 1)}", what="What it takes shows here once you have earned " + ("it." if dark == 1 else "them."), got=False, at=0, hidden=True, icon="", gray="")] if dark else []), *([dict(name=f"{left} more", what="Steam keeps the whole list on this PC once the game has run here.", got=False, at=0, hidden=False, icon="", gray="")] if left > 0 else [])]
         bar = Gtk.ProgressBar(fraction=len(got) / max(1, total), margin_top=2, margin_bottom=8); top = self.feat_buttons(*([] if g["id"].startswith("steam:") else [("RetroAchievements\u2026", self.ra_panel)])); rows = [[Feat(a, on)] for a in rows]
         self.panel.open(g["name"], [top, *rows], f"{len(got)} of {total} achievements, {len(got) * 100 // max(1, total)}%" + (f"\n{note}" if note else ""), wide=min(680, self.win.get_allocated_width() - 120), fixed=1, first=rows[0][0] if rows else None, down=down, after=lambda: on() and setattr(self, "feat_on", None)); self.feat_on = token
+        for w, in rows[:400]:                                                # those further down too, before they are scrolled to
+            u = w.a["icon"] if w.a["got"] else w.a["gray"] or w.a["icon"]; u and BADGE.ask(lambda u=u: badge(u, 0) if on() else None, lambda _: None, True)
         self.panel.keys.set_text("Page Up and Down for bigger steps, Esc to go back"); self.panel.pads.set([(("l2", "r2"), "Bigger steps"), (("back",), "Back")], self.kind); box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
     # --- the account
     def ra_panel(self):
