@@ -2040,7 +2040,7 @@ class Pad:
 SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up", "Up", ["k"]), ("right", "Right", ["l"]), ("on-left", "Left, as the arrow key", ["a"]), ("on-down", "Down, as the arrow key", ["s"]), ("on-up", "Up, as the arrow key", ["w"]), ("on-right", "Right, as the arrow key", ["d"]),
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
         ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
-    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
+    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]), ("saves", "Save syncing", []))),
     ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
@@ -2434,7 +2434,7 @@ class Keys:
         elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
         elif a in dict(VIEWS): self.look(a)
         elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "saves": self.saves_panel, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
         return True
     # --- the panel
     def assign(self, new):
@@ -2694,7 +2694,147 @@ class Updates:
     def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
     def menu_rows(self): r = super().menu_rows(); r.insert(-1, list(self.news.values())); return r
 
-class Launcher(Gtk.Application, Updates, Extras, Keys):
+class Saving:
+    """Part of the launcher: the Save syncing panel, and what happens to saves around a game."""
+    def recall(self): super().recall(); self.sync.choose(saves_choice(read_json(STATE))); self.saves_seen = None; self.saves_open = False
+    def extras(self, menu): super().extras(menu); b = self.news["saves"] = Gtk.Button(label="Save syncing\u2026", tooltip_text="Emulator saves on your other computers: with Syncthing, a cloud drive, or not at all"); b.get_style_context().add_class("mini"); b.connect("clicked", lambda *_: (self.menu.popdown(), self.saves_panel())); self.news["now"].get_parent().pack_start(b, True, True, 0)
+    # --- around a game, in the thread that starts it
+    def saves_before(self, g):
+        """Get newer saves first, for a few seconds at most. Whatever happens, the game starts."""
+        who = emulator_of(g) if self.sync.c["way"] == "cloud" else None
+        if not who or all(s["key"] in self.sync.c["skip"] for s in self.sync.sets.values() if s["who"] == who): return ""
+        GLib.idle_add(self.say, f"Starting {g['name']}\u2026 Looking for newer saves in the cloud")
+        try: t = Cloud(self.sync.c).before(who)
+        except Exception as e: print("saves:", repr(e), file=sys.stderr); t = "Saves couldn't be synced. Playing with the ones on this computer."
+        GLib.idle_add(self.say, f"Starting {g['name']}\u2026" + (f" {t}" if t else "")); return t
+    def saves_after(self, g, kind, ident):
+        who = emulator_of(g) if self.sync.c["way"] == "cloud" else None
+        try: who and spawn([os.path.abspath(sys.argv[0]), "--saves-after", kind, ident, who])
+        except OSError as e: print("saves won't be sent:", e, file=sys.stderr)
+    def saves_run(self, *a):
+        try: spawn([os.path.abspath(sys.argv[0]), "--saves", *a])
+        except OSError as e: self.say(f"Saves can't be synced: {e.strerror}.", 6)
+    def saves_told(self):
+        """After every look at the saves: say once what happened to them, and keep the panel fresh."""
+        if self.sync.c["way"] != "cloud": return
+        n = self.sync.now["count"]; f = SAVED + "/told"
+        if self.saves_seen is None:
+            self.saves_seen = int(t) if (t := read(f).strip()).isdigit() else 0; any(d.get("why") for d in self.sync.now["sets"].values()) and not self.sync.busy and self.saves_run("again")
+        if n > self.saves_seen and self.sync.now["news"] and not self.starting:
+            self.say("\n".join(self.sync.now["news"][self.saves_seen - n:][-2:]), 12); self.saves_seen = n
+            try: open(f, "w").write(str(n))
+            except OSError: pass
+        elif n < self.saves_seen: self.saves_seen = n
+    # --- the panel
+    def saves_set(self, **new):
+        """The settings changed: keep them. The copies themselves are never touched by that."""
+        self.sync.choose({**self.sync.c, **new}); self.save(); self.view in MOVING and self.shelf.caption() or self.view not in MOVING and self.tell_game()
+    def saves_button(self, text, do, on=False, tip=None): b = Gtk.Button(label=text, tooltip_text=tip); q = b.get_style_context(); q.add_class("do"); on and q.add_class("on"); b.connect("clicked", lambda *_: do()); return b
+    def saves_line(self, name, state, do, mark=True):
+        """One folder: its name on the left, and how it is on the right."""
+        b = Gtk.Button(); r = Gtk.Box(spacing=12); a = Gtk.Label(label=("\u2713  " if mark else "\u2013  ") + name, xalign=0, ellipsize=Pango.EllipsizeMode.END); c = Gtk.Label(label=state, xalign=1, ellipsize=Pango.EllipsizeMode.END); c.get_style_context().add_class("note"); r.pack_start(a, True, True, 0); r.pack_end(c, False, False, 0); c.set_max_width_chars(44); b.add(r); b.get_style_context().add_class("item"); b.get_accessible().set_name(f"{name}: {state}"); b.connect("clicked", lambda *_: do()); return [b]
+    def saves_sheet(self, *a, **k):
+        """A panel with a list, which gets as much room as the lines above it leave."""
+        self.panel.open(*a, wide=620, **k); q = self.panel.list; q and q.set_max_content_height(max(120, q.get_max_content_height() - max(0, self.panel.card.get_preferred_height()[1] - self.win.get_allocated_height() + 48)))
+    def saves_leave(self): self.saves_open = False
+    def saves_thread(self, work, done):
+        """Ask something that may take a moment, then go on in the window if the panel is still the same one."""
+        me = self.saves_open = object()
+        def go():
+            try: r = work()
+            except NoSync as e: r = e
+            except (OSError, ValueError, KeyError, TypeError) as e: r = NoSync("Syncthing doesn't answer" if isinstance(e, OSError) else "Syncthing's answer can't be used"); print("saves:", repr(e), file=sys.stderr)
+            self.soon(lambda: self.win and self.saves_open is me and done(r) and False)
+        threading.Thread(target=go, daemon=True).start()
+    def saves_panel(self, at=None, down=0, fresh=True):
+        """at: the place that was chosen, as (row, column)."""
+        self.settle(); y = self.sync; c = y.c; way = y.way(); found = y.found(); there = y.syncthing(); rc = tool("rclone"); undecided = sum(d.get("undecided") or 0 for k, d in y.now["sets"].items() if k not in c["skip"]) if way == "cloud" else 0; b = self.saves_button
+        def here(do):                                                        # do it, and draw the panel again with the same thing chosen
+            def go(): p = self.panel; at = next(((i, r.index(p.on)) for i, r in enumerate(p.rows) if p.on in r), None); d = p.list.get_vadjustment().get_value() if p.list else 0; do(); self.saves_panel(at, d)
+            return go
+        shared = [s for s in found if y.sharing(s)]; names = sorted({n for s in shared for v in y.sharing(s) for n, _, _ in v["there"]}); loose = [s for s in found if not y.sharing(s) and s["key"] not in c["skip"]]
+        t = {"syncthing": "Syncthing, straight between your own devices: " + ("isn't on this computer." + " Install the package syncthing, start it, and add your other device in its own page." * (way != "cloud") if not there else "is here, but isn't running." if there == "off" else f"running. It shares {len(shared)} of the {len(found)} save folders found here" + (f" with {' and '.join(names)}." if names else ".")),
+             "cloud": "Cloud drive, through rclone: " + ("rclone isn't on this computer." + " Install the package rclone, then sign in with its own setup." * (way != "syncthing") if not rc else f"copies go to {c['remote']}, folder {c['folder']}." if c["remote"] else "rclone is here. Choose a drive that you have signed in to with it.")}
+        note = [t["syncthing"], t["cloud"]]
+        if way == "off": note.append("Off: All Games does nothing with saves." + (" Syncthing goes on by itself; stop a folder there." if shared else ""))
+        if way == "cloud" and any(y.tell_set(s) == "Syncthing has this one" for s in found): note.append("What Syncthing shares already is left to it, so that the two don't get in each other's way.")
+        if undecided: note.append(f"{undecided} save{'s are' if undecided != 1 else ' is'} different here and in the cloud. Press Sync now to choose.")
+        def pick(k):
+            if k == "cloud" and not c["remote"]: self.saves_drive()
+            else: here(lambda: self.saves_set(way=k))()
+        more = [b("Save states: " + ("On" if c["states"] else "Off"), here(lambda: self.saves_set(states=not c["states"])), c["states"], "Save states are large and often work only in the version of the emulator that made them, so all devices need the same one")]
+        if way == "cloud": more = [b("Syncing\u2026" if y.busy else "Sync now", lambda: self.saves_now(undecided)), b("Drive\u2026", self.saves_drive, tip="Another cloud drive or folder")] + more
+        elif way == "syncthing" and there == "on" and loose: more = [b("Share folders\u2026", lambda: self.saves_share(), tip="Choose folders that Syncthing doesn't share yet")] + more
+        rows = [[b(n, lambda k=k: pick(k), k == way) for k, n in WAYS], [*more, b("Earlier saves\u2026", self.saves_earlier, tip="See the copies that were made before a save was replaced, and put one back"), b("Close", self.panel.close)]]
+        def turn(k): self.saves_set(skip=sorted(set(c["skip"]) ^ {k}))
+        for s in found: rows.append(self.saves_line(f"{s['who']}: {s['name']}", y.tell_set(s), here(lambda k=s["key"]: turn(k)), s["key"] not in c["skip"]))
+        note.append("Save states are large and often work only in the version of the emulator that made them." if any(s["state"] for s in found) else ""); no = [t for a, t in NOT_SYNCED.items() if installed(a)]; no and note.append("Never synced: " + "; ".join(no) + "."); note.append("Choose a folder below to leave it out." if found else "No emulator has a save folder here yet.")
+        first = rows[min(at[0], len(rows) - 1)] if at else rows[0]; first = first[min(at[1], len(first) - 1)] if at else next(w for w, (k, _) in zip(first, WAYS) if k == way)
+        self.saves_sheet("Save syncing", rows, "\n".join(filter(None, note)), fixed=2 if found else None, first=first, down=down, after=self.saves_leave)
+        me = self.saves_open = object()
+        def again():
+            """While something is copied, and once after opening, look again and draw the panel anew if anything is different."""
+            if not self.win or self.saves_open is not me: return False
+            def work(): new = y.look(); self.soon(lambda: done(new) and False)
+            def done(new):
+                if not self.win or self.saves_open is not me: return
+                self.saves_told()
+                if new: here(lambda: None)()
+                elif y.busy: GLib.timeout_add(700, again)
+            threading.Thread(target=work, daemon=True).start(); return False
+        again() if fresh else None
+    def saves_now(self, undecided=0):
+        if not tool("rclone"): self.saves_drive(); return
+        def go(*a): self.saves_run("now", *a); self.sync.busy = True; self.saves_panel((1, 0), fresh=False); GLib.timeout_add(900, lambda: self.saves_open and self.sync.busy and self.saves_panel((1, 0)) and False)
+        if self.sync.busy: return
+        if not undecided: go(); return
+        self.panel.open("Which saves should count?", [self.choice("The newer one of each", lambda: go("newer")), self.choice("The cloud's", lambda: go("cloud")), self.choice("The ones on this computer", lambda: go("here")), self.choice("Not now", self.saves_panel)],
+            f"This computer and the cloud both had saves before they were synced for the first time, and {undecided} differ. The ones that aren't used go to Earlier saves. If an emulator is new here, its empty memory card can be the newer one; the cloud's is right then.", up=self.saves_panel, wide=440)
+    def saves_drive(self):
+        """Which of rclone's drives. Signing in is rclone's own business; only the names are asked for."""
+        back = self.saves_panel; term = shutil.which("x-terminal-emulator"); setup = [self.choice("Open rclone's setup in a terminal", lambda: (spawn([term, "-e", tool("rclone"), "config"]), self.panel.tell("Sign in there, then press Look again.")))] if term and tool("rclone") else []
+        if not tool("rclone"): self.panel.open("Cloud drive", [self.choice("Look again", self.saves_drive), self.choice("Back", back)], "This needs rclone, a program that knows Google Drive, Dropbox, OneDrive, Nextcloud and many more. It isn't on this computer, and All Games doesn't install it.\n\n1. Install the package rclone with your software manager, or get it from rclone.org.\n2. Run  rclone config  in a terminal, choose New remote, and sign in. All Games never sees your password.\n3. Come back here and choose that drive.", up=back, wide=440); return
+        def done(l):
+            if isinstance(l, NoSync): self.panel.open("Cloud drive", [self.choice("Look again", self.saves_drive), self.choice("Back", back)], f"The drives can't be listed: {l}.", up=back, wide=440); return
+            self.panel.open("Cloud drive", [*(self.choice(n + ("  \u2713" if n == self.sync.c["remote"] else ""), lambda n=n: self.saves_folder(n)) for n in l), *setup, self.choice("Look again", self.saves_drive), self.choice("Back", back)], ("These are the drives that rclone is signed in to. Choose one for your saves." if l else "rclone isn't signed in to a drive yet. Run  rclone config  in a terminal, choose New remote, and follow it.") + " All Games never sees your password.", up=back, wide=440)
+        self.panel.open("Cloud drive", [self.choice("Back", back)], "Asking rclone\u2026", up=back, wide=440, after=self.saves_leave); self.saves_thread(lambda: Cloud(self.sync.c).remotes(), done)
+    def saves_folder(self, remote):
+        e = Gtk.Entry(text=self.sync.c["folder"] or "All Games saves", hexpand=True); e.get_accessible().set_name("Folder")
+        def keep():
+            t = e.get_text().strip().strip("/")
+            if not good_folder(t): self.panel.tell("That name can't be used for a folder. Use letters, numbers, spaces, and / for a folder in a folder."); return
+            if (remote, t) != (self.sync.c["remote"], self.sync.c["folder"]): self.sync.cloud.forget()
+            self.saves_set(way="cloud", remote=remote, folder=t); self.saves_panel((1, 0))
+        self.panel.open(f"Folder in {remote}", [[e], [self.saves_button("Use this folder", keep), self.saves_button("Back", self.saves_drive)]], "Saves go to this folder in the drive. It is made if it isn't there; use the same one on your other computers. Nothing is copied before you press Sync now or start an emulator game.", entry=e, ok=keep, up=self.saves_drive, wide=560)
+    def saves_share(self, chosen=None, at=None, down=0, devices=None, told=""):
+        """Give Syncthing folders that it doesn't have yet. Nothing happens until the button that names the device is pressed."""
+        y = self.sync; back = self.saves_panel; loose = [s for s in y.found() if not y.sharing(s) and s["key"] not in y.c["skip"]]; chosen = {s["key"] for s in loose if y.c["states"] or not s["state"]} if chosen is None else chosen
+        def again(l): self.saves_share(chosen, at, down, l, told) if not isinstance(l, NoSync) else self.panel.tell(f"{l}. Look in Syncthing itself.")
+        if devices is None: self.panel.open("Share folders", [self.choice("Back", back)], "Asking Syncthing\u2026", up=back, wide=620, after=self.saves_leave); self.saves_thread(y.devices, again); return
+        use = [s for s in loose if s["key"] in chosen]; n = len(y.places(use)); many = f"{n} folder{'s' * (n != 1)}"
+        def turn(k): p = self.panel; i = next((i for i, r in enumerate(p.rows) if p.on in r), 0); self.saves_share(chosen ^ {k}, (i, 0), p.list.get_vadjustment().get_value(), devices)
+        def go(d, name):
+            self.panel.open("Share folders", [self.choice("Back", back)], f"Sharing {many} with {name}\u2026", up=back, wide=620, after=self.saves_leave)
+            def done(bad): self.panel.open("Share folders", [self.choice("Done", back)], f"It didn't work: {bad}." if isinstance(bad, NoSync) else "Not shared: " + ", ".join(bad) + "." if bad else f"Syncthing shares {many} with {name} now. That device has to accept them once: press Share folders in All Games there too, or accept them in Syncthing and choose the same emulator's folder.", up=back, wide=620)
+            self.saves_thread(lambda: (y.share(use, d), y.look())[0], done)
+        def about(s): n = z = 0; l = Cloud(y.c).here(s); return f"{len(l)} file{'s' * (len(l) != 1)}, {mb(sum(v[0] for v in l.values()))}"
+        def line(s):
+            try: t = about(s)
+            except (OSError, NoSync): t = "can't be read"
+            return self.saves_line(f"{s['who']}: {s['name']}", t + "  \u00b7  " + s["at"].replace(HOME, "~").replace("/.var/app/" + (s["app"] or ""), "/\u2026"), lambda: turn(s["key"]), s["key"] in chosen)
+        rows = [[*(self.saves_button(f"Share {many} with {name}", lambda d=d, name=name: go(d, name)) for d, name in devices if n), self.saves_button("Back", back)], *map(line, loose)]
+        self.saves_sheet("Share folders", rows, "Syncthing will copy the saves in the folders with a \u2713 to the device you choose, and that device's saves here. It keeps replaced files for 90 days. Only saves are shared, not an emulator's keys, logins or system files. " + ("Choose a folder to add it or leave it out." if devices else "Syncthing doesn't know another device yet. Add one in its own page first."), up=back, fixed=1 if loose else None, first=rows[min(at[0], len(rows) - 1)][0] if at else None, down=down)
+    def saves_earlier(self):
+        """The copies that were made before saves were replaced."""
+        back = self.saves_panel; y = self.sync; l = Cloud(y.c).backups()[:60]
+        def row(b): when, whose, k, u, files = b; s = y.sets[k]; t = datetime.datetime.strptime(when, "%Y-%m-%d %H.%M.%S"); day = t.strftime("%b %-d, ") + t.strftime("%H:%M" if self.hours == "24" else "%-I:%M %p"); return self.saves_line(f"{s['who']}: {os.path.basename(u) if s['deep'] < 2 else u}", ("from the cloud" if whose == "cloud" else "from this computer") + "  \u00b7  " + day, lambda: ask(b, day))
+        def ask(b, day):
+            when, whose, k, u, files = b; s = y.sets[k]
+            def go(): why = Cloud(y.c).put_back(*b[:4]); self.panel.open("Earlier saves", [self.choice("Done", self.saves_earlier)], why or "The earlier save is in place." + (" It goes to the cloud with the next sync." if y.way() == "cloud" else ""), up=self.saves_earlier, wide=440)
+            self.panel.open("Put this save back?", [self.choice("Leave it as it is", self.saves_earlier), self.choice("Put it back", go)], f"{s['who']}, {s['name']}: {u}, {len(files)} file{'s' * (len(files) != 1)} from {day}. The present one goes to Earlier saves, so this can be undone.", up=self.saves_earlier, wide=440)
+        self.saves_sheet("Earlier saves", [[self.saves_button("Back", back)], *map(row, l)], ("Before a save is replaced, it is copied here. The last ten of each stay, and three of a save state. Choose one to put it back." if l else "Nothing has been replaced yet. When syncing replaces a save, the old one is kept here."), up=back, fixed=1 if l else None)
+
+class Launcher(Gtk.Application, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -2721,7 +2861,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -2946,6 +3086,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         def done(new):
             if not self.win: return
             if new: self.shelf.caption() if self.view in MOVING else self.tell_game()
+            self.saves_told()
             GLib.timeout_add_seconds(4 if self.sync.moving else 20, lambda: self.win and self.watch_saves() and False)
         threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
@@ -3362,6 +3503,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
             early = f"{g['name']} stopped right away. Details are in {LOG.replace(HOME, '~')}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
+                self.saves_before(g)
                 try: p = spawn(cmd, g.get("at") or HOME)
                 except OSError as e: why = f"{g['name']} couldn't start: {e.strerror}."
             try:
@@ -3384,6 +3526,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
                 kind, ident = ("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))
                 try: job["back"] = spawn([os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"]])
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
+                self.saves_after(g, kind, ident)
                 m = Gdk.Display.get_default().get_monitor_at_window(self.win.get_window()).get_geometry()
                 try: job["card"] = spawn([os.path.abspath(sys.argv[0]), "--starting", json.dumps({"name": g["name"], "cover": g["cover"] or g["icon"], "steam": [str(n), str(n >> 32)] if n else [], "open": before, "logs": logs, "kind": kind, "ident": ident, "place": self.place(g), "since": since, "app": self.win.get_window().get_xid(), "colors": self.colors(), "pad": self.kind if self.hand == "pad" else "", "at": [m.x, m.y, m.width, m.height]})])
                 except OSError as e: print("no card:", e, file=sys.stderr)
