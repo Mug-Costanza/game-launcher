@@ -177,7 +177,7 @@ def scene(e):
         w, h = p.get_width(), p.get_height()
         if p.get_has_alpha(): q = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h); q.fill(255); p.composite(q, 0, 0, w, h, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255); p = q      # JPEG has nothing see-through
         high = min(h, w * 9 // 16); p = p.new_subpixbuf(0, (h - high) // 2, w, high)
-        while p.get_width() < 1920: w = min(1920, p.get_width() * 2); p = p.scale_simple(w, max(1, round(p.get_height() * w / p.get_width())), GdkPixbuf.InterpType.BILINEAR)
+        while p.get_width() < 1280: w = min(1280, p.get_width() * 2); p = p.scale_simple(w, max(1, round(p.get_height() * w / p.get_width())), GdkPixbuf.InterpType.BILINEAR)
         return p
 def widen(say, force, state, key_time):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
@@ -195,7 +195,7 @@ def widen(say, force, state, key_time):
                     os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); break
             else:
                 tried[e["id"]] = time.time(); pic = None if small else scene(e)
-                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["88"])[1]); scenes[e["id"]] = os.path.getmtime(to)
+                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["84"])[1]); scenes[e["id"]] = os.path.getmtime(to)
         except Offline: return True
         except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
     return False

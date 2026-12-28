@@ -2,7 +2,7 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
@@ -247,6 +247,10 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 - **Fedora, Arch, openSUSE and others**: download [AllGames-Setup](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/AllGames-Setup) and run `bash ~/Downloads/AllGames-Setup` in a terminal. It asks once if something is missing, installs All Games in your home folder and opens it.
 - **From the source**: see [Developing](DEVELOPING.md#from-the-source).
 - **You had All Games in your home folder before the .deb**: your settings stay. If the menu still opens the old version, press its Update button and then Restart; from then on there is only the package. The old program files are kept in `~/.local/share/game-launcher/before-update`.
+
+## Storage
+
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures** shows how much they take, and **Clear** frees it. Your own covers and pictures are never touched, and trailers are played from the internet without being saved.
 
 ## Updates
 

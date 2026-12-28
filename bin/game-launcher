@@ -1366,16 +1366,26 @@ def small(f, most):
     except (GLib.Error, OSError): pass                                      # a full disk: it only stays slower
     return p, size
 def prepare(games):
-    """Make the small covers that are missing, one at a time in the background, so that no view has to wait for them. Then forget old ones when there are far more than games."""
+    """Make the small covers that are missing, one at a time in the background, so that no view has to wait for them. Then forget those that belong to no present cover any more, after two weeks."""
+    used = set()
     for most in (512, 90, 900):
         for g in games:
             try:
-                if g["cover"]: st = os.stat(g["cover"]); at = f"{SMALL}/{hashlib.sha1('|'.join(map(str, (g['cover'], st.st_mtime_ns, st.st_size, most))).encode()).hexdigest()}.size"; os.path.exists(at) or (small(g["cover"], most), time.sleep(.01))
+                if g["cover"]: st = os.stat(g["cover"]); name = hashlib.sha1('|'.join(map(str, (g['cover'], st.st_mtime_ns, st.st_size, most))).encode()).hexdigest(); used.add(name); at = f"{SMALL}/{name}.size"; os.path.exists(at) or (small(g["cover"], most), time.sleep(.01))
             except (GLib.Error, OSError, TypeError): pass
     try:
-        old = sorted(os.scandir(SMALL), key=lambda e: e.stat().st_mtime)
-        if len(old) > 6000: [os.remove(e.path) for e in old[:3000]]
+        [os.remove(e.path) for e in list(os.scandir(SMALL)) if e.name.split(".")[0] not in used and time.time() - e.stat().st_mtime > 14 * 86400]
     except OSError: pass
+KEPT = HOME + "/.cache/game-launcher"
+def kept_files():
+    """What is only there to be faster, or can be fetched again: small covers, achievement pictures, the program's own preparation. Nothing that anyone chose."""
+    for d in ("covers", "badges", "code"):
+        for at, _, names in os.walk(f"{KEPT}/{d}"):
+            for n in names:
+                f = f"{at}/{n}"
+                try: yield f, os.lstat(f).st_size
+                except OSError: pass
+def room(n): return f"{n / 1e9:.1f} GB" if n >= 999.5e6 else f"{round(n / 1e6)} MB" if n >= 1e6 else "Less than 1 MB" if n else "Nothing"
 class Reader:
     """Reads pictures in the background, so that scrolling never waits for one. The last one asked for goes first: that is the one on screen."""
     def __init__(self, hands=2): self.todo = []; self.some = threading.Condition(); self.on = False; self.hands = hands
@@ -3176,10 +3186,19 @@ class Extras:
             ("Look up details online", "Descriptions, genres, years and trailers, once per game", flip("Look up details online", lambda: self.online, self.switch_details))]
         return [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             ("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
-            ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
+            ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates)),
+            ("Saved pictures", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
         k = self.chosen_part; self.panel.home = lambda: self.settings(k); do()
+    def stored(self): n = sum(s for _, s in kept_files()); return room(n) + (" on the disk. Made again when needed" if n else " on the disk right now")
+    def clear_stored(self):
+        """Covers that are on screen stay there; the small ones are made again when they are next needed."""
+        n = 0
+        for f, s in list(kept_files()):
+            try: os.remove(f); n += s
+            except OSError: pass
+        self.settings("more"); self.say(f"{room(n)} freed" if n else "There was nothing to clear", 3)
     chosen_part = "looks"
     def settings(self, k=None):
         """The settings, at section k or where they were left. LB and RB, or Tab, go to the next section."""
