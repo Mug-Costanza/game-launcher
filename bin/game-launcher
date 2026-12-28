@@ -102,7 +102,7 @@ gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_v
 import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, GObject, Gtk, Pango, PangoCairo
 
-HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
+HOME = os.path.expanduser("~"); STEAMFLAT = "com.valvesoftware.Steam"; STEAM = next((d for d in (HOME + "/.steam/steam", f"{HOME}/.var/app/{STEAMFLAT}/.local/share/Steam") if os.path.isdir(d)), HOME + "/.steam/steam"); DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); MARK = "/share/game-launcher/package"      # only the .deb has that file, with its version in it
 SYSTEM = ROOT if os.path.isfile(ROOT + MARK) else ""; PACKAGE = SYSTEM or ("/usr" if os.path.isfile("/usr" + MARK) else "")      # this copy is the package's; the package is there, beside this copy or as this one
@@ -332,6 +332,7 @@ def old_roms():
 def unasked():
     """Whether the ROMs folder is still open: none was chosen, the question wasn't answered, and the usual ones have no games."""
     return not own_roms() and not os.path.exists(DATA + "/roms-asked") and not any(rom_count(r) for r in roms())
+def keep_roms(d): os.makedirs(DATA, exist_ok=True); open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder"); open(DATA + "/roms-asked", "a").close()
 def rom_folders():
     """Make a folder for each console, and a list of which is which. A console that already has a folder under any of its names keeps that one. Returns the new ones."""
     top = rom_folder(); new = []; lines = []
@@ -1012,14 +1013,61 @@ def scan():
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
     return sorted(out, key=lambda g: re.sub(r"^(the|a|an) ", "", g["name"].casefold()))
 
+# --- an emulator that is missing. Only those in the tables above, from Flathub, and RetroArch's cores from its own site, as its Core Downloader gets them.
+SITES = {None: "https://xenia.jp/", "org.DolphinEmu.dolphin-emu": "https://dolphin-emu.org/download/", "info.cemu.Cemu": "https://cemu.info/", "com.github.Rosalie241.RMG": "https://github.com/Rosalie241/RMG", "org.azahar_emu.Azahar": "https://azahar-emu.org/", "net.pcsx2.PCSX2": "https://pcsx2.net/downloads/", RETRO: "https://www.retroarch.com/?page=platforms", "org.ppsspp.PPSSPP": "https://www.ppsspp.org/download/",
+         "net.kuribo64.melonDS": "https://melonds.kuribo64.net/", "org.flycast.Flycast": "https://github.com/flyinghead/flycast", "net.rpcs3.RPCS3": "https://rpcs3.net/download", "app.xemu.xemu": "https://xemu.app/", "io.github.ryubing.Ryujinx": "https://ryujinx.app/"}
+CORE_SITE = "https://buildbot.libretro.com/nightly/linux/x86_64/latest/"; FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+THEIRS = {**dict.fromkeys("ps2 xbox ps1 saturn segacd pcecd 3do neogeocd fds cdi intv coleco channelf odyssey2 atari5200".split(), "the console's own start-up file, called a BIOS"), "ps3": "the PlayStation 3's own system software, which Sony has on its website", "switch": "the keys and the system software of your own Switch", "neogeo": "the file neogeo.zip with the console's own start-up program"}      # what only the user can have
+def lacking(g):
+    """What has to be installed before this game can start: (the emulator or "", RetroArch's cores that would do), or None if it is all there."""
+    s = g.get("system"); app = g.get("app")
+    if s not in SYSTEMS or app != SYSTEMS[s][2] or not os.path.exists(g.get("file") or ""): return None
+    if not app: return None if os.path.exists(XENIA) else ("Xenia", [])
+    cores = MORE[s][4] if app == RETRO and not core(s) and os.uname().machine == "x86_64" else []; name = "" if installed(app) else g["emulator"]
+    return (name, cores) if name or cores else None
+def flatpak(stop, tell, *a):
+    """Run it, and tell each line. It ends when stop is set."""
+    p = subprocess.Popen(["flatpak", *a], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env={**os.environ, "LC_ALL": "C.UTF-8"}, start_new_session=True); said = []
+    def end(): stop.wait(); p.poll() is None and p.terminate()
+    threading.Thread(target=end, daemon=True).start()
+    for l in p.stdout: said.append(l.strip()); tell(l.strip())
+    if p.wait() and not stop.is_set():
+        t = "\n".join(said); print("flatpak:", t, file=sys.stderr)
+        if re.search(r"no space|not enough|free space", t, re.I): raise OSError(28, "")
+        if re.search(r"resolve|connect|network|timed? ?out|unreachable|while fetching", t, re.I): raise Trouble(OFFLINE)
+        raise Trouble("Flatpak, which installs it, says: " + short_line((list(filter(None, said)) or ["nothing"])[-1]))
+OFFLINE = "There seems to be no internet connection, or it broke off. Check it, then try again."
+def get_core(names, stop):
+    """RetroArch's own ready-made core: the first of these that its site has."""
+    import io, urllib.error, urllib.request, zipfile
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a): raise Trouble("RetroArch's site sent the download somewhere else, so it was stopped.")
+    for n in names:
+        b = bytearray()
+        try:
+            with urllib.request.build_opener(Stay).open(urllib.request.Request(f"{CORE_SITE}{n}_libretro.so.zip", headers={"User-Agent": "game-launcher"}), timeout=20) as r:
+                while not stop.is_set() and (x := r.read(1 << 16)):
+                    b += x
+                    if len(b) > 300 << 20: raise Trouble("The download is larger than it can be.")
+        except urllib.error.HTTPError as e:
+            if e.code == 404: continue
+            raise Trouble(f"RetroArch's site answered with error {e.code}. Try again later.") from e
+        if stop.is_set(): return
+        f = f"{n}_libretro.so"
+        try:
+            with zipfile.ZipFile(io.BytesIO(b)) as z: d = z.read(f) if z.namelist() == [f] and z.getinfo(f).file_size < 800 << 20 else b""
+        except (zipfile.BadZipFile, EOFError, ValueError): d = b""
+        if d[:5] != b"\x7fELF\2" or d[18:20] != b"\x3e\0": raise Trouble("The download was damaged. Try again.")
+        os.makedirs(CORES, exist_ok=True); open(f"{CORES}{f}.new", "wb").write(d); os.replace(f"{CORES}{f}.new", CORES + f); return
+    raise Trouble("RetroArch's site doesn't have the part for these games now. Try again later.")
 def trouble(g):
     """Why this can't start, in plain words, or None."""
     s = g.get("system"); app = g.get("app")
-    if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name']} isn't installed any more."
+    if g["cmd"][0].startswith("/") and not os.path.exists(g["cmd"][0]): return f"{g['name'] if s != 'xbox360' else 'Xenia'} isn't installed any more."
     if g["id"].startswith("own:") and any("PREFIX=" in c or "DATA_PATH=" in c for c in g["cmd"][:3]): os.makedirs(f"{DATA}/windows/{g['id'][4:]}", exist_ok=True)
     if g["id"].startswith("own:") and g.get("file") and not os.path.exists(g["file"]): return f"{g['name']} isn't where it was. Press Add game and choose its file again."
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
-    if s in MORE and app == RETRO and not core(s): return f"RetroArch needs a core for {g['group']} first. Open RetroArch (under Emulators), then Online Updater > Core Downloader, and get \"{MORE[s][4][0]}\"."
+    if s in MORE and app == RETRO and not core(s): return f"RetroArch needs one more part for {g['group']} games. Open RetroArch (under Emulators), choose Online Updater, then Core Downloader, then the line with \"{MORE[s][4][0]}\"."
     if s:
         if not os.path.exists(g["file"]): return "The game's file is gone. Press Refresh, or copy it again with Steam Deck Games."
         if s == "xbox360" and not glob.glob(HOME + "/Games/Xenia/app/*.AppImage"): return "Xenia is missing, and Xbox 360 games need it."
@@ -1052,7 +1100,10 @@ def launch(g, text):
         if not shutil.which(before[0]): return bad(f"{before[0]} isn't installed on this computer.")
     at = cmd.index(g["app"]) + 1 if g.get("app") in cmd else 1 if g.get("system") else len(cmd)      # an emulator wants its options before the game's file
     return [*(["/usr/bin/env", *env] if env else []), *before, *cmd[:at], *more, *cmd[at:]], None
+def has_steam(): return bool(shutil.which("steam")) or os.path.isdir(STEAM) or installed(STEAMFLAT)
 def spawn(cmd, at=HOME):
+    if cmd[0] == "steam" and not shutil.which("steam") and installed(STEAMFLAT): cmd = flat(STEAMFLAT, *cmd[1:])      # Steam from Flathub
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)                         # on a new account it may not be there yet
     if os.path.exists(LOG) and os.path.getsize(LOG) > 1 << 20: os.remove(LOG)
     log = open(LOG, "ab"); log.write(f"\n{time.strftime('%F %T')} {cmd}\n".encode()); log.flush()
     return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=at)
@@ -1066,7 +1117,7 @@ flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: non
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
 list, list row { background: none; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: background-color 200ms ease-out; } list row:hover { background: none; } list row.under { background: #202226; transition: background-color 130ms ease-out; } list row:focus { background: none; } list row:selected { background: #343a44; }
-.title.big { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
+.title.big, .title.big-title { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
 popover, popover.background { background: #202226; border: 1px solid #3a3e46; border-radius: 12px; padding: 8px; } popover button { border-radius: 10px; padding: 10px 12px; } popover button:focus { background: #343a44; } popover button label { font-size: 9pt; }
 popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12px; background: #26292e; } popover .wide:focus, popover .wide.on { background: #343a44; } popover .wide .loud { font-size: 11pt; font-weight: bold; } popover scrolledwindow, popover viewport { background: none; } colorbutton button { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 4px; } checkbutton check { background: #232529; border: 1px solid #34373d; } combobox button { background: #232529; border: 1px solid #34373d; border-radius: 8px; }
 window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
@@ -1074,6 +1125,7 @@ window.editor { background: #1e1f22; } .editor label, .editor entry, .editor che
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 .guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide .loud { font-size: 11pt; } .guide .part { padding: 8px 10px; border-radius: 10px; } .guide .part label { font-size: 11pt; font-weight: bold; } .guide button.part.aim, .guide button.flip.aim { box-shadow: inset 0 0 0 2px #8fc7ff; } .guide .flip { background: none; box-shadow: none; padding: 5px 9px; } .guide .do { min-height: 22px; }  .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
+.big { background: #26292e; border-radius: 14px; padding: 12px 24px; } .big .loud { color: #fff; font-size: 13pt; font-weight: bold; } .big .note { font-size: 10.5pt; } .hello { color: #f2f3f5; font-size: 14pt; } .hello.small { color: #a7adb7; font-size: 11pt; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
@@ -4859,7 +4911,123 @@ class Night:
             row[0].text = text; pick(getattr(self, name))
         self.panel.open("Screensaver", [*rows, [self.update_choice("Start now", lambda: (setattr(self.panel, "home", None), self.panel.close(), self.act("saver"))), self.update_choice("Done", self.panel.close)]], "After this time without any input, your games drift by in this window. Any key, button or mouse movement brings everything back; Enter or A chooses the game in front.", wide=560, first=next(b for b in rows[0] if b.value == self.rest))
 
-class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
+class Welcome:
+    """Part of the launcher: the first start, what to do when there are no games, and getting an emulator that is missing."""
+    def recall(self): super().recall(); self.first = not os.path.exists(STATE) and not self.back; self.hello = self.first; self.getting = None; self.looked = False
+    def visit(self, url): spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
+    def big_sheet(self, title, text, small, *choices, **more):
+        """A sheet in large letters; the first of its choices is the large button."""
+        row = [self.update_choice(*c) for c in choices]; row[0].get_style_context().add_class("go"); p = self.panel; p.open(title, [row], text, wide=min(620, self.win.get_allocated_width() - 40), **more)
+        p.note.get_style_context().add_class("hello"); p.note.set_margin_bottom(10); box = p.card.get_child()
+        if small: l = Gtk.Label(label=small, xalign=0, wrap=True, max_width_chars=64, margin_bottom=14); [l.get_style_context().add_class(c) for c in ("hello", "small")]; box.add(l); box.reorder_child(l, 2); l.show()
+    # --- the first start
+    def greet(self):
+        """Nobody has to know where the games are: a ROMs folder that is there already is used, the one with the most games."""
+        def work():
+            try: found = old_roms() if unasked() else []
+            except Exception as e: found = []; print("looking for ROMs:", repr(e), file=sys.stderr)
+            self.soon(got, found)
+        def got(found):
+            if not self.win: return False
+            try: found and keep_roms(found[0][1])
+            except (OSError, UnicodeError) as e: found = []; print("ROMs folder:", e, file=sys.stderr)
+            if found: self.after_scan = lambda _n: self.welcome(found); self.refresh()
+            else: self.welcome(found)
+            return False
+        self.say("Looking for your games\u2026"); threading.Thread(target=work, daemon=True).start()
+    def welcome(self, found):
+        if not self.win: return False
+        if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.welcome, found); return False
+        self.hello = False; self.said == "Looking for your games\u2026" and self.note.hide(); n = collections.Counter(g["group"] for g in self.games if g["group"] != "Emulators")
+        if not n: self.show(); return False
+        shops = set(STORES.values()); many = lambda k, what: f"{k} {what}{'s' * (k != 1)}"; steam, pc, old = n["Steam"], n["PC"], sum(v for k, v in n.items() if k not in shops | {"Steam", "PC"})
+        parts = [many(steam, "Steam game")] * bool(steam) + [many(n[k], "game") + " from " + k for k in dict.fromkeys(STORES.values()) if n[k]] + [many(old, "console game")] * bool(old) + [many(pc, "other game")] * bool(pc)
+        at = lambda d: d.replace(HOME + "/", "", 1) if d.startswith(HOME + "/") else d; where = f"The console games stay where they are, in the folder {at(found[0][1])}. " if found else ""
+        if len(found) > 1: where += f"There are more in {at(found[1][1])}: Settings, Games, ROMs folder changes to those. "
+        self.big_sheet("Welcome to All Games", f"Found {', '.join(parts[:-1]) + ' and ' * (len(parts) > 1) + parts[-1]}.", where + "To play one, double-click its picture. The arrow keys and Enter do it too, and so does a controller.", ("Show my games", self.panel.close), after=self.greeted)
+        self.panel.keys.set_text("Or press Enter"); self.panel.pads.set([(("play",), "Show my games")], self.kind); return False
+    def greeted(self): self.first = False; self.save()
+    # --- no games at all
+    def void_page(self, over):
+        """In the middle of the empty window: what to do, in plain words. It goes away as soon as there are games."""
+        v = self.void = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); v.on = []; v.has = None; over.add_overlay(v)
+    def lost(self): return self.looked and not self.hello and self.group == "All" and all(g["group"] == "Emulators" for g in self.games)
+    def void_show(self, on):
+        """The page's buttons depend on what is here: so they are made again when that changes."""
+        v = self.void; gone = own_roms() if own_roms() and not os.path.isdir(own_roms()) else ""
+        if not on:
+            if v.get_visible(): v.hide(); self.bar in v.on and self.aim(None); self.first and self.greeted()
+            return
+        has = has_steam(), gone; new = has != v.has
+        if new:
+            v.has = has; at = v.on.index(self.bar) if self.bar in v.on else -1; at >= 0 and self.aim(None); [w.destroy() for w in v.get_children()]; v.on = []
+            for t, k in (("Welcome to All Games" if self.first else "No games here yet", "title"), (f"The folder with your games isn't there: {gone}. If it's on another drive, connect that drive." if gone else "All Games shows the games that are on this computer, and it didn't find any yet. What do you want to do?", "hello")):
+                l = Gtk.Label(label=t, wrap=True, max_width_chars=52, justify=Gtk.Justification.CENTER, margin_bottom=8); l.get_style_context().add_class(k); k == "title" and l.get_style_context().add_class("big-title"); v.add(l)
+            for t, about, do in (("Open Steam", "Install a game there, and it shows up here.", lambda: (spawn(["steam"]), self.say("Opening Steam\u2026", 5))) if has[0] else ("Get Steam", "The largest shop for computer games. Many are free.", self.get_steam),
+                                 ("I have games in a folder", "Game files for old consoles, also called ROMs. Show me the folder.", self.choose_roms), ("Add one game", "Choose a game's file or an installed program.", self.add_game), ("Look again", "After you installed or copied something.", self.look_again)):
+                b = Gtk.Button(can_focus=False); b.get_style_context().add_class("big"); q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2); b.add(q); b.get_accessible().set_name(t); b.connect("clicked", lambda _b, do=do: do()); v.add(b); v.on.append(b)
+                for x, k in ((t, "loud"), (about, "note")): l = Gtk.Label(label=x, xalign=0); l.get_style_context().add_class(k); q.add(l)
+            for w in v.get_children(): w.show_all()
+        was = v.get_visible(); v.show(); (not was or new) and not self.typing() and self.aim(v.on[0])
+        if not was: GLib.timeout_add_seconds(8, lambda: bool(self.win) and v.get_visible() and (self.busy or self.adding or self.refresh(), True)[1])
+    def wake(self, a):
+        """A key or a controller's button while nothing on that page is chosen."""
+        return self.void.get_visible() and not self.bar and a in ("up", "down", "left", "right", "play") and self.aim(self.void.on[0])
+    def look_again(self):
+        self.say("Looking for games\u2026", 30); self.after_scan = lambda _n: self.say("Still no games. If you just installed one, give it a moment and try again." if self.lost() else "", 6 if self.lost() else .1); self.refresh()
+    def get_steam(self):
+        """Mint's and Ubuntu's own package where links to those work; else Steam's website, which has the button for it."""
+        def work():
+            try: mine = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/apt"], capture_output=True, text=True, timeout=5).stdout.strip() and not subprocess.run(["apt-cache", "show", "steam-installer"], capture_output=True, timeout=20).returncode
+            except (OSError, subprocess.SubprocessError): mine = False
+            self.soon(lambda: self.win and (spawn(["xdg-open", "apt://steam-installer" if mine else "https://store.steampowered.com/about/"]), self.say("Press Install in the window that opens. Then come back here and press Open Steam." if mine else "Opening Steam's website. Press Install Steam there, then open the file you got.", 15)) and False)
+        threading.Thread(target=work, daemon=True).start()
+    # --- an emulator that is missing
+    def missing(self, g):
+        """If the game needs something that isn't here: offer it. False if all is there."""
+        need = lacking(g)
+        if not need: return False
+        name, cores = need; app = g["app"]; close = ("Not now", self.panel.close); s = g["system"]; site = lambda n: (f"Open {n}'s website", lambda: (self.panel.close(), self.visit(SITES[app]))); self.settle()
+        own = f"{g['group']} games also need {THEIRS[s]}. That has to come from you: All Games can't get it." if s in THEIRS else ""
+        if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
+        elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
+        elif not sys.platform.startswith("linux"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free. Install it from its website, then start the game again.", own, site(name), close)
+        elif not shutil.which("flatpak"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free, but All Games gets it with a program called Flatpak, and that isn't on this computer yet.", own, ("How to get Flatpak", lambda: (self.panel.close(), self.visit("https://flatpak.org/setup/"))), site(name), close)
+        else: self.big_sheet(f"This game needs {name}. Install it?", f"{name} plays {g['group']} games. It's free. Getting it can take several minutes, and then the game starts by itself.", own, ("Install", lambda: self.get_emulator(g, *need)), close)
+        return True
+    def get_emulator(self, g, name, cores):
+        """Flathub's version, for this user only, so without a password; and the core. Only the Cancel button stops it, not a click beside the sheet."""
+        if self.getting: return
+        stop = self.getting = threading.Event(); what = name or "The part for RetroArch"; since = time.monotonic(); text = [f"Getting {name or 'it'} from the internet\u2026"]; part = [0]
+        def sheet():
+            self.big_sheet(f"Installing {name}" if name else "Getting one more part", text[0], "This can take several minutes. You can do something else meanwhile. The game starts by itself.", ("Cancel", halt), up=lambda: self.getting is stop and sheet()); p = self.panel; p.rows[0][0].get_style_context().remove_class("go"); p.keys.set_text("Enter to cancel")
+            bar = self.gauge = Gtk.ProgressBar(margin_top=2, margin_bottom=12, pulse_step=.08); bar.sure = True; box = p.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show(); GLib.timeout_add(120, lambda: self.getting is stop and self.gauge is bar and bool(self.win) and (bar.pulse(), True)[1])
+        def halt():
+            if time.monotonic() < since + 1.5: return                        # a double-click on Install
+            stop.set(); self.getting = None; self.panel.up = None; self.panel.close(); self.say("Canceled. Nothing was changed.", 3)
+        def tell(line):
+            if not re.match(r"Installing \S+/\S+/", line): return
+            def on():
+                part[0] += 1; text[0] = f"Getting {name} from the internet\u2026 Part {part[0]}"; self.getting is stop and self.win and self.panel.tell(text[0]); return False
+            self.soon(on)
+        def work():
+            e = None
+            try:
+                if name: flatpak(stop, tell, "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB)
+                if name and not stop.is_set(): flatpak(stop, tell, "install", "--user", "--noninteractive", "flathub", g["app"])
+                if cores and not stop.is_set(): get_core(cores, stop)
+            except Exception as x: e = x
+            self.soon(done, e)
+        def done(e):
+            if self.getting is not stop or not self.win: return False
+            self.getting = None; self.panel.up = None; stop.set()
+            if e or lacking(g):
+                print("emulator:", repr(e), file=sys.stderr); why = str(e) if isinstance(e, Trouble) else "There isn't enough space on the disk." if isinstance(e, OSError) and e.errno in (28, 122) else OFFLINE if isinstance(e, OSError) else "Something went wrong. Try again later."
+                self.big_sheet(f"{what} couldn't be installed", why, "Your games and everything else stay as they were.", ("Try again", lambda: self.missing(g) and self.get_emulator(g, *(lacking(g) or (name, cores)))), ("Close", self.panel.close)); return False
+            self.panel.close(); self.say(f"{what} is here. Starting {g['name']}\u2026"); self.after_scan = lambda _n: self.start(next((x for x in self.games if x["id"] == g["id"]), g)); self.refresh(); return False
+        sheet(); self.win.connect("destroy", lambda *_: stop.set()); threading.Thread(target=work, daemon=True).start()
+
+class Launcher(Gtk.Application, Welcome, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -4900,7 +5068,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); GLib.timeout_add(1500, self.seek_roms)
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -4928,6 +5096,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); self.gunder, self.lunder = Under(self.body, self.cell_at), Under(self.rows, lambda x, y: self.rows.get_row_at_y(int(y))); [r.a.connect("value-changed", lambda *_, u=u: u.on()) for r, u in ((self.roll, self.gunder), (self.lroll, self.lunder))]; lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
+        self.void_page(over)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         self.guide_cells = []; lines = self.guide_lines()
@@ -4951,11 +5120,13 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             else: g = scan(); self.times()
             GLib.idle_add(done, g)
         def done(g):
-            self.busy = False
+            self.busy = False; self.looked = True
             if self.more: self.refresh(); return                             # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
-            if g != self.games: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal(); self.ready and self.learn()
+            if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal(); self.ready and self.learn()
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
+            if self.first and self.hello and not self.ready: self.greet()
+            if self.void.get_visible(): self.void_show(self.lost())          # Steam may be here now
             if not self.ready: self.ready = True; GLib.timeout_add(2500, lambda: threading.Thread(target=prepare, args=(g,), daemon=True).start())      # once the first view is there
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
             threading.Thread(target=keep_seen, args=(g,), daemon=True).start(); self.look_feats(0 if self.feats_seen else 2); self.feats_seen = True
@@ -5017,7 +5188,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         if d and not any(rom_places(d).values()) and console_of(n): d = up      # one console's folder: its games are found from the folder around it
         try:
             os.makedirs(DATA, exist_ok=True)
-            if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder")
+            if d: keep_roms(d)
             elif os.path.exists(DATA + "/roms-folder"): os.remove(DATA + "/roms-folder")
         except (OSError, UnicodeError) as e: self.say("The folder can't be saved: " + (getattr(e, "strerror", None) or "its name has letters that can't be read") + ".", 9); return
         self.say("Looking for games there\u2026", 60); at = rom_folder().replace(HOME, "~")
@@ -5377,7 +5548,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     # --- the header without a mouse: up from the topmost games goes to the systems, then to the row with the search box, and B straight to that row; the games keep their place
     def rows_above(self):
         top = [x for w in self.top.get_children() for x in (w.get_children() if w in (self.ends, self.sieve) else [w])]; tabs = [c.get_child() for c in self.tabs.get_children()]
-        return [[w for w in row if isinstance(w, (Gtk.Button, Gtk.Entry)) and w.get_mapped() and w.get_sensitive()] for row in (top, tabs, list(self.sorts.values()) if self.view == "list" else []) if row]
+        return [[w for w in row if isinstance(w, (Gtk.Button, Gtk.Entry)) and w.get_mapped() and w.get_sensitive()] for row in (top, tabs, list(self.sorts.values()) if self.view == "list" else [], self.void.on if self.void.get_visible() else []) if row]
     def aim(self, w):
         for x, on in ((self.bar, False), (w, True)):
             if x: c = x.get_style_context(); c.add_class("aim") if on else c.remove_class("aim")
@@ -5405,7 +5576,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             if row and rows[y] and len({at(w)[1] for w in row}) > 1:                       # the systems can take several lines
                 more = [w for w in row if (at(w)[1] - mine[1]) * (to - y) > 4]
                 if more: near = min(abs(at(w)[1] - mine[1]) for w in more); return self.aim(min((w for w in more if abs(at(w)[1] - mine[1]) < near + 4), key=lambda w: abs(at(w)[0] - mine[0])))
-            if to >= len(rows): self.aim(None); return True
+            if to >= len(rows): return self.void.get_visible() or self.aim(None)
             if to < 0: return True
             edge = (min if a == "down" else max)(at(w)[1] for w in rows[to]); return self.aim(self.lit_tab() if to == 1 and y != 1 else min((w for w in rows[to] if abs(at(w)[1] - edge) < 5), key=lambda w: abs(at(w)[0] - mine[0])))
         w = self.bar; self.aim(None)
@@ -5423,6 +5594,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         self.mouse.hide(); self.use("pad")
         if self.panel.get_visible(): self.panel.steer(a); return
         if self.bar and not self.guide.get_visible() and not self.menu.get_visible() and self.steer(a): return
+        if not self.guide.get_visible() and not self.menu.get_visible() and self.wake(a): return
         if a == "back":
             if self.guide.get_visible(): self.guide.hide()
             elif self.menu.get_visible(): self.menu.popdown(); self.normal()
@@ -5477,7 +5649,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             for n in groups:
                 b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); n in self.sets and b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and (self.edit_set(n) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
             self.tabs.show_all()
-        words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; self.sift_lit()
+        words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
         elif self.group != "All": parts = [("", hits)]
@@ -5519,6 +5691,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
         text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{len(hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
         self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
+        self.void_show(self.lost())
         if self.sift and not hits and self.games: self.say(f"No games here with this filter: {self.sifted()}", 4)
         if self.coat() != self.over: self.put_on()
         return False
@@ -5564,6 +5737,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             to = self.toward(c)
             if held and to in ("play", "back") or self.steer(to): return True
             self.aim(None)
+        if self.wake(self.toward(c)): return True
         g, self.g = self.g, False; n = self.count or 1; had = self.count
         if digit and not g and (digit != "0" or self.count): self.count = min(9999, self.count * 10 + int(digit)); self.typed.set_text(str(self.count)); return True
         self.count = 0; self.typed.set_text(self.at_rest())
@@ -5603,6 +5777,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
+        if self.missing(g): return
         self.starting = g["name"]; self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
             text = self.launch.get(g["id"], ""); cmd, why = launch(g, text); why = why or trouble(g); p = None
@@ -5774,7 +5949,7 @@ def move_in():
                 if os.path.lexists(x): shutil.move(x, f"{keep}/{os.path.basename(x)}")
             timer("daemon-reload")
         elif wanted:
-            try: unasked() and old_roms() or rom_folders()                        # with ROMs somewhere else the window asks first
+            try: unasked() and old_roms() or own_roms() or rom_folders()          # with ROMs somewhere else the window uses those
             except OSError as e: print("folders:", e, file=sys.stderr)
         if wanted: timer("enable", "--now", "game-artwork.timer")
         os.makedirs(DATA, exist_ok=True); open(done, "a").close()
@@ -5785,7 +5960,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
     if sys.argv[1:] == ["--folders"]:
         there = unasked() and old_roms()
-        if there: print(f"ROMs found in {there[0][1]}. All Games asks about them when it starts."); sys.exit()
+        if there: print(f"ROMs found in {there[0][1]}. All Games shows them when it starts."); sys.exit()
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
     elif sys.argv[1:] == ["--version"]: print(VERSION)
