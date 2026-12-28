@@ -1460,7 +1460,8 @@ class Cover(Gtk.DrawingArea):
                 p, (w, h) = small(f, 512 if H < 340 else 900); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # a normal cover fills the tile, any other keeps its shape
                 return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
-    def paint(self, _w, c):
+    def paint(self, w, c):
+        if w and self.grown: return                                      # raised() draws all of it, over this
         if self.asked is not True: (not self.asked or not self.pic) and GLib.idle_add(self.load); self.asked = True      # what waits to be read ahead goes first now
         W, H = self.box
         if self.pic and self.made != self.box: k = W / self.made[0]; self.made = self.box; self.pic = self.pic.scale_simple(max(1, round(self.pic.get_width() * k)), max(1, round(self.pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
@@ -1484,10 +1485,11 @@ class Cover(Gtk.DrawingArea):
     def raised(self, c, v, chosen=0.):
         """Once more, over its neighbors: a little larger, with a shadow and a soft light around it. chosen: how far it has come as the chosen one."""
         x, y, w, h = self.shape(); more = max(GROW * h * v, rise(h) * chosen); k = 1 + more / h; up = more - min(LOW, .3 * more); self.grown = k, up; v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y - up); c.scale(k, k); c.translate(-x - w / 2, -y)
-        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path()
-        for d in range(1, 11, 2): edge(d, 3 - 3 * chosen); c.set_source_rgba(0, 0, 0, (.13 - .07 * chosen) * v); c.fill()      # soft around the chosen one: its name is right below
+        def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path(); c.rectangle(x + 4, y + 4, w - 8, h - 8)      # only around it: the rest would be work for nothing
+        c.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        for d in range(1, 11, 3 if chosen else 2): edge(d, 3 - 3 * chosen); c.set_source_rgba(0, 0, 0, (.13 - .04 * chosen) * v); c.fill()      # soft around the chosen one: its name is right below
         for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
-        self.paint(self, c); self.near = False
+        c.set_fill_rule(cairo.FILL_RULE_WINDING); self.paint(None, c); self.near = False
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
@@ -1727,7 +1729,7 @@ class Gliding:
         return True
 class Hover:
     """What the mouse is on, and how far that has come up or gone back: at[k] from 0 to 1. Whoever draws it calls on() and step()."""
-    def __init__(self): self.k = None; self.at = {}
+    def __init__(self, leave=LEAVE, end=.004): self.k = None; self.at = {}; self.leave, self.end = leave, end      # end: so near to its goal it is there
     def on(self, k):
         """True if this is new."""
         if k == self.k: return False
@@ -1738,8 +1740,8 @@ class Hover:
         """False once all are at rest."""
         busy = False
         for k, (v, speed) in list(self.at.items()):
-            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else LEAVE) if gliding() else (to - v, 0.); v += m
-            if abs(to - v) < .004: v, speed = to, 0.
+            to = float(k == self.k); m, speed = glide(to - v, speed, dt, w=HOVER if to else self.leave) if gliding() else (to - v, 0.); v += m
+            if abs(to - v) < (self.end if not to else .004): v, speed = to, 0.
             else: busy = True
             self.at[k] = v, speed
             if not v and not to: del self.at[k]
@@ -1810,7 +1812,7 @@ class Spot:
 
 class Under:
     """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(32., .02); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint); w.connect("map", lambda *_: self.clock.go())
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
@@ -1836,7 +1838,7 @@ class Under:
     def paint(self, _w, c):
         for q in sorted({**self.hover.at, **self.pick.at}, key=lambda q: (self.pick.of(q), self.hover.of(q))):
             at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v, p = self.hover.of(q), self.pick.of(q)
-            if at and max(v, p) > .001: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
+            if at: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
         return False
 
 class Covers(Gtk.Box):
