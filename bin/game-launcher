@@ -3319,7 +3319,7 @@ def gear_names(top, end):
     except OSError: return {}
 def devices(l):
     """Dolphin's and PCSX2's names of devices, as people say them."""
-    l = ["Steam Deck" if d.startswith("Steam ") else "keyboard and mouse" if d in ("Virtual core pointer", "Keyboard", "Pointer") else "controller" if d == "SDL" else d for d in l]; l = [d for d in l if d != "keyboard and mouse"] + [d for d in l if d == "keyboard and mouse"]; return ", ".join(dict.fromkeys(l))
+    l = ["Steam Deck" if d.startswith("Steam ") else "keyboard and mouse" if d in ("Virtual core pointer", "Keyboard", "Pointer") else "controller" if d == "SDL" else d.removesuffix(" Controller") for d in l]; l = [d for d in l if d != "keyboard and mouse"] + [d for d in l if d == "keyboard and mouse"]; return ", ".join(dict.fromkeys(l))
 def gear_about(f):
     """What a profile is for, in a few words, from the profile itself."""
     b = read_bytes(f) or b""; t = b.decode("utf-8", "replace")
@@ -3429,10 +3429,10 @@ class Gear:
             except (OSError, ValueError, TypeError) as e: print("controls:", repr(e), file=sys.stderr); p.tell(f"That can't be saved: {getattr(e, 'strerror', None) or 'the file is damaged'}."); return
             again(n, f"{g['name']} uses {name} from its next start on." if name else f"{g['name']} uses the usual controls, like your other games.")
         for s in slots:
-            now = s["value"]; l = [("The usual ones", "Like your other games", None)] + [(n, gear_about(f) if s["key"] else f, n) for n, f in s["names"].items()]
+            now = s["value"]; l = [("The usual ones", "Like your other games", None)] + [(n, gear_about(f).removeprefix(n + "  \u00b7  ") if s["key"] else f, n) for n, f in s["names"].items()]
             if now is not None and now not in s["names"]: l.append((now or "Its own", f"Made in {who}" if s.get("own") else "Set in " + who if "," in now else "Isn't there any more", now))
             for k, (name, about, v) in enumerate(l):
-                n = len(rows); r = self.saves_line(name, about, (lambda s=s, v=v, n=n: pick(s, v, n)) if v is None or v in s["names"] else lambda: p.tell(f"That one can't be chosen here. Choose another one, or look in {who}."), v == now); r[0].on_ = v == now
+                n = len(rows); r = self.saves_line(name, about, (lambda s=s, v=v, n=n: pick(s, v, n)) if v is None or v in s["names"] else lambda: p.tell(f"That one can't be chosen here. Choose another one, or look in {who}."), v == now); r[0].on_ = v == now; r[0].get_child().get_children()[1].set_max_width_chars(62)
                 if k == 0 and s["head"]: r[0].head = s["head"]
                 rows.append(r)
         aim = rows[first][0] if first is not None and first < len(rows) else next(r[0] for r in rows if r[0].on_); many = len(rows) > 8
