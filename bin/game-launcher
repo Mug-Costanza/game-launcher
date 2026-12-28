@@ -1459,6 +1459,10 @@ def cover_color(f, changed, group): return mean_color(small(f, 512)[0], group)
 def deepened(c, dark, ink, hot):
     """How much of that color is left where Spotlight's words can be read on it: a deeper shade of the same. And whether the frame around the chosen cover needs a dark edge to be seen on that."""
     k = next((k / 50 for k in range(50, 0, -1) for b in [hexed([v * k / 50 for v in c])] if contrast(blend(hexed(ink), b, .06), b) >= 4.8), 0.); return k, contrast(hexed([v * k + (d - v * k) * .2 for v, d in zip(c, dark)]), hexed(hot)) < 3.1
+@functools.lru_cache(256)
+def under_words(c, ink, others):
+    """That color where the theme's own words are on it, as in List: darker below light words, paler below dark ones, as little as it takes."""
+    to = "#000000" if light(hexed(ink)) > .2 else "#ffffff"; return next((rgb(b) for k in range(50) for b in [blend(hexed(c), to, k / 50)] if contrast(blend(hexed(ink), b, .2), b) >= 4.8 and all(contrast(hexed(o), b) >= 3.2 for o in others)), rgb(to))
 def main_color(p):
     """The strongest color of a picture: the best filled of 125 color boxes, lively colors counting more."""
     p = p.scale_simple(20, 30, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); boxes = {}
@@ -2413,11 +2417,11 @@ class Page(Gtk.Box):
             if c:
                 try: big = GdkPixbuf.Pixbuf.new_from_file_at_scale(c, 600, 900, True)
                 except GLib.Error: pass
-            try: return (GdkPixbuf.Pixbuf.new_from_file_at_scale(wide, 1920, -1, True) if wide else None) or big and soft(big), big
-            except GLib.Error: return big and soft(big), big
+            try: return (GdkPixbuf.Pixbuf.new_from_file_at_scale(wide, 1920, -1, True) if wide else None) or big and mean_color(big, g["group"]), big
+            except GLib.Error: return big and mean_color(big, g["group"]), big
         def got(p):
             if mine != self.want: return
-            wide, big = p or (None, None); big = big or text_tile(g); wide = wide or soft(big)
+            wide, big = p or (None, None); big = big or text_tile(g); wide = wide or mean_color(big, g["group"])      # one color of the cover for a game without a wide picture
             self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
         now = time.monotonic(); fast = now - self.before < .3; self.before = now
         GLib.timeout_add(90 if fast else 1, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by; a single step needn't wait
@@ -2428,9 +2432,11 @@ class Page(Gtk.Box):
         if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
         c.set_source_surface(self.sheet[1]); c.paint()
     def compose(self, c, W_, H_, scale=1):
-        p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
+        p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); flat = isinstance(p, tuple)
+        if flat: c.set_source_rgb(*under_words(p, LOOK.get("ink", (.95, .95, .96)), (LOOK.get("logo", (.87, .88, .9)),))); c.paint()
+        else: k = max(W_ / p.get_width(), H_ / p.get_height()); c.save(); c.translate((W_ - p.get_width() * k) / 2, (H_ - p.get_height() * k) * .3); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore()
         back = GL.BACK; dim = cairo.LinearGradient(0, 0, 0, H_)
-        for at, a in ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
+        for at, a in ((0, 0), (.6, 0), (.8, .4), (1, 1)) if flat else ((0, .3), (.4, .5), (.75, .72), (1, 1)): dim.add_color_stop_rgba(at, *back, a)
         c.set_source(dim); c.paint(); q = self.cover
         if not q: return
         self.story(c, W_, H_); x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
@@ -2446,7 +2452,7 @@ class Page(Gtk.Box):
             nonlocal y
             if not t or lines < 1: return
             l = PangoCairo.create_layout(c); l.set_font_description(Pango.FontDescription(f"Sans {'Bold ' * bold}{size}")); l.set_width(int(room * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_ellipsize(Pango.EllipsizeMode.END); l.set_height(-lines); l.set_text(t, -1); c.set_source_rgba(*ink, alpha); c.move_to(left, y); PangoCairo.show_layout(c, l); y += l.get_pixel_size()[1] + gap
-        put(line, 13 if big else 11, 1, True, 2 if big else 1); put(who, 11 if big else 10, .8, gap=12 if big else 8); high = 21 if big else 17; put(text, 12 if big else 10, .95, lines=min(12, int((end - y - (18 if credit else 0)) // high))); put(credit, 9, .65)
+        put(line, 13 if big else 11, 1, True, 2 if big else 1); put(who, 11 if big else 10, .8, gap=12 if big else 8); high = 21 if big else 17; put(text, 12 if big else 10, .95, lines=min(12, int((end - y - (18 if credit else 0)) // high))); put(credit, 9, .8 if isinstance(self.wide, tuple) else .65)
 
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
