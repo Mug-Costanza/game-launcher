@@ -3274,8 +3274,8 @@ class Achievements:
 
 # --- which controls an emulator game uses: the emulators' own way to say that for one game, with the profiles that they have already
 APPS = HOME + "/.var/app/"; DOLPHIN = "org.DolphinEmu.dolphin-emu"; GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
-GEAR = {**dict.fromkeys((DOLPHIN, PRIMEHACK), "In {0}, open Controllers, press Configure, and save what is there under a name, at Profile."), "net.pcsx2.PCSX2": "In {0}, open Settings, then Controllers, and press New Profile.",
-        "info.cemu.Cemu": "In {0}, open Options, then Input settings, type a name at Profile and press Save.", "com.github.Rosalie241.RMG": "In {0}, open the settings of its input plugin and add a profile there."}
+GEAR = {**dict.fromkeys((DOLPHIN, PRIMEHACK), "In {0}, open Controllers, press Configure, type a name at Profile and press Save."), "net.pcsx2.PCSX2": "In {0}, open Settings, then Controllers, and press New Profile.",
+        "info.cemu.Cemu": "In {0}, open Options, then Input settings, type a name at Profile and press Save.", "com.github.Rosalie241.RMG": "In {0}, open Settings, then Input, and press Add at Profile."}
 RMG_PAD = "Rosalie's Mupen GUI - Input Plugin "
 def ini_lines(b, section):
     """[(where, key, value)] in this section, as the emulators read it, where its title is, and all the lines."""
@@ -3386,6 +3386,10 @@ def gear_about(f):
     if not used: return "No buttons: nothing is connected"
     named = [d for v in used for d in re.findall(r"`[^`:/]+/\d+/([^`:]+):", v)]; own = [main] if main and any("`" not in v or re.search(r"`[^`:]+`", v) for v in used) else []
     kind = "Held sideways" if l.get("Options/Sideways Wiimote") == "True" else {"Classic": "Classic Controller", "None": ""}.get(l.get("Extension", ""), "With " + l.get("Extension", "") if l.get("Extension") else ""); return "  \u00b7  ".join(filter(None, (kind, devices(own + named))))
+def gear_only(f):
+    """The controller without which a GameCube profile gives Dolphin nothing at all, also from the others that it names; or nothing."""
+    l = {k: v for _, k, v in ini_lines(read_bytes(f) or b"", "Profile")[0]}; d = l.get("Device", ""); every = {x for k, v in l.items() if k != "Device" for x in re.findall(r"`([^`:/]+/\d+/[^`:]+):", v)}
+    return d.split("/", 2)[-1] if d and not d.startswith("XInput2/") and every - {d} and l.get("Options/Always Connected") != "True" else ""
 def gear_slots(g, i):
     """Where this game's choice is kept: [{what it is, file, section, key, what is in there now, the profiles and what they are for}]."""
     app = g["app"]; top = APPS + app
@@ -3482,7 +3486,8 @@ class Gear:
             if s.get("own"): p.tell(f"This game has controls of its own, made in {who}. Remove or change them there, so that nothing of yours is lost."); return
             try: gear_set(g, s, name)
             except (OSError, ValueError, TypeError) as e: print("controls:", repr(e), file=sys.stderr); p.tell(f"That can't be saved: {getattr(e, 'strerror', None) or 'the file is damaged'}."); return
-            again(n, f"{g['name']} uses {name} from its next start on." if name else f"{g['name']} uses the usual controls, like your other games.")
+            only = gear_only(s["names"][name]) if name and s["key"] == "PadProfile1" else ""
+            again(n, f"{g['name']} uses {name} from its next start on." + (f" It only works while {only} is connected, even with another controller. To change that, choose another Device for it in {who} and save it again." if only else "") if name else f"{g['name']} uses the usual controls, like your other games.")
         for s in slots:
             now = s["value"]; l = [("The usual ones", "Like your other games", None)] + [(n, gear_about(f).removeprefix(n + "  \u00b7  ") if s["key"] else f, n) for n, f in s["names"].items()]
             if now is not None and now not in s["names"]: l.append((now or "Its own", f"Made in {who}" if s.get("own") else "Set in " + who if "," in now else "Isn't there any more", now))
