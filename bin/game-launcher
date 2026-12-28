@@ -2286,7 +2286,7 @@ class Covers(Gtk.Box):
         S = 2.6 / (tall * self.EYE); big = max(1.12, min(1.9, .33 * tall))
         if self.mode == "infinite": f = lean * self.turned; x *= self.pace; X, Z, turn = self.aside * lean + x * math.cos(f), .35 * p - x * math.sin(f), f * (1 - .85 * p); sc = 1.; y = ((rows - 1) / 2 - r) * self.LINES
         else: b = rows - 1 - r; f = x * self.STEP / self.BEND; R = self.BEND + b * self.BACK; X, Z, turn = R * math.sin(f), self.BEND - R * math.cos(f) + .3 * p, -f * (1 - p); sc = self.LESS ** b; y = b * self.UP + s[1] * sc / 2; big = max(1.12, min(1.42, .5 * tall)) * (1 - Z * S / 2.6)
-        sc += (big - sc) * p; return X * S, Z * S, (y - s[1] * sc / 2) * S, turn, sc * S
+        sc += (big - sc) * p; return X * S, Z * S, (y - s[1] * sc / 2) * S if self.mode == "infinite" or b else 0., turn, sc * S      # in Stadium's front row it stands on the floor as it grows, and so on its reflection
     def level(self, rows, tall):
         """How high the eye is, and where that is in the window, so that the rows are in its middle."""
         if self.mode == "infinite": return 0., 0.
@@ -2363,7 +2363,7 @@ class Covers(Gtk.Box):
                     far = 1 - Z / 2.6; light = (.74 if wall else .84 - .07 * (R - 1 - r)) * min(1.1, 1 / far) if far > 1 or wall else .84; fade = max(0., min(1., (30 - n) / 6)); e = self.lit(cell, p); o = max(p, e)
                     if p > .02:                                              # the raised one is bigger: keep all of it in the window
                         X += p * far * (max(0., -.97 - b[0]) - max(0., b[1] - .97)) / view[0]; Y += p * far * (max(0., -.96 - b[2]) - max(0., b[3] - .96)) / view[1]
-                    q = self.item(i, k, X, Z, Y, turn=turn, scale=sc, light=light + (1 - light) * o, alpha=fade, glow=e, mirror=not wall and r == R - 1 and p < .02, order=o * 10 + r * 2 - n * .01 if not wall else o * 10 - n * .01, rad=.025, s=s); q["cell"] = cell
+                    q = self.item(i, k, X, Z, Y, turn=turn, scale=sc, light=light + (1 - light) * o, alpha=fade, glow=e, mirror=not wall and r == R - 1, order=o * 10 + r * 2 - n * .01 if not wall else o * 10 - n * .01, rad=.025, s=s); q["cell"] = cell
                     if p > .02: out.append(self.shadow(q, q["order"] - .001, .8 * p))
                     out.append(q)
                 if not some: break
