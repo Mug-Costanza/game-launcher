@@ -2170,8 +2170,8 @@ def text_tile(g, w=300, h=450):
     th = t.get_pixel_size()[1]; c.move_to(10, H - th - 24 if pic else (H - th) / 2); c.set_source_rgba(1, 1, 1, .88); PangoCairo.show_layout(c, t); s.flush(); return Gdk.pixbuf_get_from_surface(s, 0, 0, w, h)
 
 def with_gl():
-    """Mac and Windows: GTK 3 mixes OpenGL with the rest of the window badly there (black or old parts under wine), so it is only used if ALL_GAMES_GL is set."""
-    return bool(SYS == "linux" or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
+    """Mac: GTK 3 mixes OpenGL with the rest of the window badly there, so it is only used if ALL_GAMES_GL is set. Windows: under wine there were black or old parts, on real Windows there are none (see test-3d.py), and without it Infinite Wall drew 15 pictures a second in full screen instead of 56. ALL_GAMES_NO_GL turns it off."""
+    return bool(SYS in ("linux", "win") or os.environ.get("ALL_GAMES_GL")) and not os.environ.get("ALL_GAMES_NO_GL")
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
     HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n#define odd it[4].y\n"      # what differs from cover to cover, set with one call for each
