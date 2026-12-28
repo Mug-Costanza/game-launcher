@@ -1423,6 +1423,7 @@ class Page(Gtk.Box):
         self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Gtk.Box(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = {}; self.sheet = None
         for k, name, do in (("play", "\u25b6  Play", lambda: app.play()), ("star", "", lambda: app.favorite()), ("cover", "Cover", lambda: app.artwork(self.g)), ("more", "More", lambda: app.game_menu(self.g))):
             b = self.buttons[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER); b.get_style_context().add_class("go" if k == "play" else "do"); b.show(); b.connect("clicked", lambda _b, do=do: self.g and do()); low.pack_start(b, False, False, 0)
+        b = self.buttons["trailer"] = Gtk.Button(label="Trailer", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: app.trailer(self.g)); low.pack_start(b, False, False, 0); low.reorder_child(b, 3); self.buttons["more"] = self.buttons.pop("more")
         self.facts = Gtk.Box(spacing=36); self.low.add(self.facts)
         for w in (over, self.low): w.show_all()
         self.show()
@@ -1436,7 +1437,8 @@ class Page(Gtk.Box):
         if g is None: return
         self.low.set_visible(bool(g)); self.row.set_visible(bool(g))
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
-        app = self.app; self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
+        app = self.app; self.buttons["trailer"].set_visible(app.has_trailer(g) and self.get_allocated_width() > 960)      # else it is in About this game
+        self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
         if facts != getattr(self, "told", None):
             self.told = facts; [w.destroy() for w in self.facts.get_children()]
             for k, t in facts:
@@ -2435,6 +2437,13 @@ def look_up(games):
         t = text.get(x["article"])
         if t: out[i].update(text=t, source="Wikipedia", page=x["article"]); kind = re.search(r"\bis an? ([^.]{0,90}?)\bgame", t); out[i]["genres"] = genres([kind[1] if kind else ""] + out[i].get("genres", []))      # its first sentence says it best
     return out
+TRAILERS = "https://video.akamai.steamstatic.com/store_trailers/"
+def player():
+    """GStreamer, if it is here with everything that a trailer needs, or None."""
+    try:
+        gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None); has = Gst.ElementFactory.find
+        return Gst if all(any(map(has, l.split())) for l in ("playbin", "gtksink", "souphttpsrc", "hlsdemux hlsdemux2", "avdec_h264 openh264dec vah264dec vaapih264dec nvh264dec v4l2h264dec", "avdec_aac faad fdkaacdec")) else None
+    except (ImportError, ValueError, GLib.Error): return None
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
@@ -2458,7 +2467,7 @@ class Details:
     """Part of the launcher: what is known about each game, filters by it, and the user's own collections."""
     web, disk, facts = {}, {}, {}                                              # not in recall: a thread may have read them by then
     def recall(self):
-        super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None
+        super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
         self.online = s.get("online") is not False; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
@@ -2495,6 +2504,7 @@ class Details:
                         some = look(l[k:k + n]); web = {**web, **{g["id"]: fine({**some.get(g["id"], {}), "at": int(time.time())}) for g in l[k:k + n]}}; keep(web, disk)
             except Exception as e: self.quiet = time.monotonic() + (3600 if isinstance(e, Later) else 600); print("details:", repr(e)[:300], file=sys.stderr)      # offline, or they want to be left alone: later again, without a word
             finally:
+                if self.films is None and any("trailer" in x for x in web.values()): self.films = player() or False; self.soon(lambda: self.win and self.view == "list" and self.tell_game() and False)
                 self.soon(over)
         def over(): self.learning = False; self.win and self.unlearned and self.learn()
         ask.go = here; threading.Thread(target=work, daemon=True).start()
@@ -2517,7 +2527,26 @@ class Details:
             try: spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
             except OSError as e: self.say(f"The web browser couldn't open: {e.strerror}.", 5)
         nothing = "Nothing is known about this game." if self.online or line else "Nothing is known about this game. Looking details up online is switched off in the view menu."
-        self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
+        self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
+    # --- a trailer: only when its button is pressed, and gone with its panel
+    def has_trailer(self, g): return bool(self.films and self.online and g and self.facts.get(g["id"], {}).get("trailer"))
+    def trailer(self, g=None):
+        g = g or self.here()
+        if not self.has_trailer(g): return
+        self.settle(); G = self.films; p = self.film = G.ElementFactory.make("playbin"); see = G.ElementFactory.make("gtksink"); w = see.get_property("widget"); W_, H_ = self.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 230) * 16 / 9, 1280))); w.set_size_request(wide, wide * 9 // 16); on = [True, False, False]      # playing, begun, waiting for more
+        p.set_property("uri", TRAILERS + self.facts[g["id"]]["trailer"]); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); self.speaker and p.set_property("audio-sink", G.ElementFactory.make(self.speaker)); bus = p.get_bus(); bus.add_signal_watch()
+        def stop(): bus.remove_signal_watch(); p.set_state(G.State.NULL); self.film = None
+        def hold(): on[0] = not on[0]; p.set_state(G.State.PLAYING if on[0] else G.State.PAUSED); a.set_label("Pause" if on[0] else "Play")
+        def hush(): p.set_property("mute", not p.get_property("mute")); b.set_label("Sound on" if p.get_property("mute") else "Sound off")
+        def told(_b, m):
+            if self.film is not p: return
+            if m.type == G.MessageType.EOS: self.panel.close()
+            elif m.type == G.MessageType.ERROR: print("trailer:", m.parse_error()[0].message, file=sys.stderr); p.set_state(G.State.NULL); w.hide(); a.set_sensitive(False); b.set_sensitive(False); self.panel.aim(c); self.panel.tell("The trailer can't be played now. Try again later.")
+            elif m.type == G.MessageType.BUFFERING: 
+                low = m.parse_buffering() < 100                              # hundreds of these come at once: only a change counts
+                if low != on[2]: on[2] = low; on[0] and p.set_state(G.State.PAUSED if low else G.State.PLAYING)
+            elif m.type == G.MessageType.ASYNC_DONE and not on[1]: on[1] = True; self.panel.tell("")
+        a, b, c = self.update_choice("Pause", hold), self.update_choice("Sound off", hush), self.update_choice("Close", self.panel.close); self.panel.open(g["name"], [[a, b, c]], "Loading the trailer\u2026", wide=wide, after=stop, first=c); box = self.panel.card.get_child(); box.add(w); box.reorder_child(w, 2); w.show(); bus.connect("message", told); p.set_state(G.State.PLAYING)
     # --- filters
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
