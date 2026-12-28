@@ -557,6 +557,11 @@ def readable(colors):
 def legible(color, p):
     """An accent color, made lighter or darker as far as this theme's backgrounds need it."""
     b = p[:3] if all(x[0] == "#" for x in p[:3]) else ("#33313f", "#1c1b22", "#565460"); return readable([*b, *PLAIN.split()[3:7], color, color])[7]
+def accented(a, p):
+    """What a chosen accent colors besides the theme's own small parts: the open tab, Play and what is switched on get as much of it as their letters allow, and the chosen game an edge."""
+    p = [x if x[0] == "#" else y for x, y in zip(p or PLAIN.split(), ("#1c1b22", "#33313f", "#565460", *PLAIN.split()[3:]))]; fill = next((h for h in (blend(p[0], a, 1 - k / 40) for k in range(41)) if contrast(h, p[6]) >= 4.5), p[2])
+    return f"button.on, .go, .editor button.on {{ background: {fill}; box-shadow: inset 0 0 0 1px {a}; }} button.on label, .go label {{ color: {p[6]}; }} .star.on {{ background: none; box-shadow: none; }} .star.on label {{ color: {p[8]}; }} .go:hover, .go.aim, button.on.aim {{ background: {fill}; box-shadow: inset 0 0 0 3px {p[6]}; }} flowboxchild:selected, flowboxchild:focus, list row:selected, list row:focus {{ box-shadow: inset 0 0 0 2px {a}; }} entry:focus {{ border-color: {a}; }}"
+def blend(a, b, k): return "#" + "".join(f"{round(int(a[i:i + 2], 16) * (1 - k) + int(b[i:i + 2], 16) * k):02x}" for i in (1, 3, 5))
 ACCENTS = (("Blue", "#4da3ff"), ("Teal", "#2ec4b6"), ("Green", "#5fd068"), ("Yellow", "#ffd23f"), ("Orange", "#ff9440"), ("Red", "#ff5f5f"), ("Pink", "#ff6ab8"), ("Purple", "#b07cff"))
 LOOK = {"logo": (.87, .88, .9)}                                              # the present theme's drawn colors; "logo" is always there, the rest only where it differs from Default
 def rgb(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
@@ -2577,6 +2582,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
         if p:
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
+        if a: css += accented(a, p)
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
             if k in self.picks: q = self.picks[k].get_style_context(); q.add_class("on") if k == name else q.remove_class("on")
