@@ -1,4 +1,5 @@
-#!/usr/bin/python3 -I
+#!/usr/bin/python3 -Icimport sys,os,importlib.machinery as m;del sys.argv[0];__file__=f=sys.argv[0];sys.pycache_prefix=os.path.expanduser("~/.cache/game-launcher/code");c=m.SourceFileLoader("x",f).get_code("x");sys.pycache_prefix=None;exec(c)
+# The first line: Python turns this long file into its own code each time, a quarter of a second; so it is kept in ~/.cache/game-launcher/code after the first start (Python sees by itself when the file has changed). That line must stay below 256 letters, or the program doesn't start. "python3 -I bin/game-launcher" works as ever.
 """All Games: one window with every game on this PC - Steam, Epic, GOG and other stores (through Heroic and Lutris), Minecraft, Roblox, Project 06 and the emulator games.
 The list is read fresh each time it opens, so new Steam games and newly copied ROMs appear by themselves.
 Twelve views, remembered: Grid, Cover Flow, Carousel, List, Wall, Wheel, Shelf, Channels, Stack, Infinite Wall, Stadium, Spotlight (the button at the top right, v, Ctrl+1 to 9, g i, g s, g p, or Ctrl+Tab for the next).
@@ -1131,7 +1132,7 @@ scale trough { background: #34373d; border: none; min-height: 5px; border-radius
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
-LOGOS = {}
+LOGOS = {}; LOGOED = set()
 ALSO = {a: n for n, names in {                                               # other names for the same system, so that it gets its logo whatever it is called
     "nes": "nintendo-entertainment-system nintendo", "famicom": "family-computer", "super-nintendo": "snes super-nes super-nintendo-entertainment-system", "super-famicom": "sfc", "nintendo-64": "n64", "gamecube": "nintendo-gamecube gc ngc",
     "wii": "nintendo-wii", "wii-u": "wiiu nintendo-wii-u", "nintendo-switch": "switch", "nintendo-switch-2": "switch-2", "game-boy": "gb gameboy", "game-boy-color": "gbc gameboy-color", "game-boy-advance": "gba gameboy-advance", "nintendo-ds": "nds ds",
@@ -1141,6 +1142,7 @@ ALSO = {a: n for n, names in {                                               # o
 def logo(group, h):
     """A system's logo from the logos folder (white, "Wii U" is wii-u.png), h high or at most five times as wide, read once; None where there is no picture."""
     if (group, h) not in LOGOS:
+        if h not in LOGOED: LOGOED.add(h); threading.Thread(target=lambda: [logo(n, h) for n in {n for n, _ in list(LOGOS)}], daemon=True).start()      # a new size: the other systems' logos too, beside the window. Reading one takes 5 to 30 ms, and a held direction would stutter at each system's first game
         n = group.lower().replace(" ", "-"); n = n if os.path.exists(f"{LOGODIR}/{n}.png") else ALSO.get(n, n); f = f"{LOGODIR}/{n}.png"; p = None
         try: _, a, b = GdkPixbuf.Pixbuf.get_file_info(f); k = min(h / b, 5 * h / a); p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, max(1, round(a * k)), max(1, round(b * k)), False)
         except (GLib.Error, TypeError, ZeroDivisionError): pass
@@ -1517,12 +1519,12 @@ def text_tile(g, w=300, h=450):
 
 class GL:
     """The few OpenGL calls needed to draw covers as turned, reflected rectangles. Raises if the graphics driver can't."""
-    HEAD = "#version 330 core\n"
-    VERT = """uniform vec4 place; uniform vec4 size; uniform vec4 view; uniform vec4 look; uniform vec4 more; uniform float mirror; out vec2 uv; out vec2 spot;
+    HEAD = "#version 330 core\nuniform vec4 it[5];\n#define place it[0]\n#define size it[1]\n#define look it[2]\n#define more it[3]\n#define rad it[4].x\n"      # what differs from cover to cover, set with one call for each
+    VERT = """uniform vec4 view; uniform float mirror; out vec2 uv; out vec2 spot;
     void main() { uv = (vec2(gl_VertexID & 1, gl_VertexID >> 1) - .5) * 1.02 + .5; vec2 p = (uv - .5) * size.xy * place.w; float c = cos(more.x), s = sin(more.x); p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
       float y = look.z + size.y * place.w * .5 + p.y, X = place.x + p.x * cos(place.z), Z = place.y - p.x * sin(place.z), w = 1. - Z / 2.6; if (mirror > .5) y = -y - .012;
       gl_Position = vec4(X * view.x, (y - view.z) * view.y + (view.z * view.y + view.w) * w, w - .3, w); spot = gl_Position.xy / w; }"""
-    FRAG = """uniform sampler2D pic; uniform vec4 size; uniform vec4 look; uniform vec4 more; uniform float rad; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
+    FRAG = """uniform sampler2D pic; uniform vec3 back; uniform vec3 hot; uniform vec3 dusk; uniform float wait; uniform float mirror; in vec2 uv; in vec2 spot; out vec4 o;
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
       if (more.y > 3.5 && more.y < 4.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
@@ -1539,11 +1541,11 @@ class GL:
     def __init__(self):
         lib = ctypes.CDLL("libGL.so.1"); f, i, u, p = ctypes.c_float, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p
         for name, res, *args in (("CreateShader", u, u), ("ShaderSource", None, u, i, p, p), ("CompileShader", None, u), ("GetShaderiv", None, u, u, p), ("CreateProgram", u), ("AttachShader", None, u, u), ("LinkProgram", None, u), ("GetProgramiv", None, u, u, p),
-                ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
+                ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("Uniform4fv", None, i, i, p), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
                 ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u), ("TexSubImage2D", None, u, i, i, i, i, i, u, u, p),
                 ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u)):
             g = getattr(lib, "gl" + name); g.restype = res; g.argtypes = args; setattr(self, name, g)
-        self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("place", "size", "view", "mirror", "look", "back", "more", "rad", "hot", "wait", "dusk")}; self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
+        self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("it", "view", "mirror", "back", "hot", "wait", "dusk")}; self.its = (ctypes.c_float * 20)(); self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
         v = u(); self.GenVertexArrays(1, ctypes.byref(v)); self.vao = v.value
         if self.GetError(): raise RuntimeError("OpenGL error while preparing")
     def build(self, *parts):
@@ -1578,10 +1580,10 @@ class GL:
     def draw(self, items, view, line, tex, deep=False, hot=None):
         """deep: what is behind something else is hidden by it, whatever the order; otherwise the later one covers the earlier."""
         self.BindVertexArray(self.vao); self.Disable(0x0B71); self.Disable(0x0B44); self.Disable(0x0BE2); self.UseProgram(self.sky); self.Uniform1f(self.line[0], line); self.Uniform3f(self.line[1], *self.BACK); self.Uniform3f(self.line[2], *LOOK.get("shine", (1, 1, 1))); self.Uniform1f(self.line[3], LOOK.get("scan", 0)); self.DrawArrays(4, 0, 3)
-        self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *(hot or LOOK.get("hot", (.36, .72, 1)))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.Uniform3f(at["dusk"], *dusk()[0]); self.ActiveTexture(0x84C0)
+        self.Enable(0x0BE2); self.BlendFunc(1, 0x0303); self.UseProgram(self.prog); at = self.at; put = at["it"]; its = self.its; self.Uniform4f(at["view"], *view); self.Uniform3f(at["back"], *self.BACK); self.Uniform3f(at["hot"], *(hot or LOOK.get("hot", (.36, .72, 1)))); self.Uniform1f(at["wait"], LOOK.get("wait", 1.7)); self.Uniform3f(at["dusk"], *dusk()[0]); self.ActiveTexture(0x84C0)
         if deep: self.DepthMask(1); self.ClearDepth(1.); self.Clear(0x100); self.Enable(0x0B71); self.DepthFunc(0x0203)
         for q in items:
-            k = q["k"]; t = tex.get(k); w, h, cu, cv = q["s"]; self.BindTexture(0x0DE1, tex[""] if t is None else t); self.Uniform4f(at["place"], q["x"], q["z"], q["turn"], q["scale"]); self.Uniform4f(at["size"], w, h, cu, cv); self.Uniform4f(at["look"], q["light"], q["seen"], q["y"], q["alpha"]); self.Uniform4f(at["more"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.)); self.Uniform1f(at["rad"], q["rad"])
+            t = tex.get(q["k"]); self.BindTexture(0x0DE1, tex[""] if t is None else t); struct.pack_into("20f", its, 0, q["x"], q["z"], q["turn"], q["scale"], *q["s"], q["light"], q["seen"], q["y"], q["alpha"], q["roll"], q["kind"], q["glow"], q.get("edge", 0.), q["rad"], 0, 0, 0); self.Uniform4fv(put, 5, its)
             for m in ((1, 0) if q["mirror"] else (0,)): self.Uniform1f(at["mirror"], m); self.DrawArrays(5, 0, 4)
         self.BindVertexArray(0); self.UseProgram(0); self.BindTexture(0x0DE1, 0); self.Disable(0x0BE2); self.Disable(0x0B71)
 
@@ -1807,7 +1809,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0;
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0;
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1999,7 +2001,7 @@ class Covers(Gtk.Box):
         if not self.tick and self.area: self.last = 0; self.tick = self.area.add_tick_callback(self.move)
     def again(self): self.area and (self.area.queue_render() if self.gl else self.area.queue_draw())
     def move(self, _w, clock):
-        now = clock.get_frame_time() / 1e6; real = min(now - self.last, .3) if self.last else 1 / 120; dt = min(real, .05); self.last = now; self.quick = self.quick and now - self.stepped < min(.17, self.lasts)
+        now = clock.get_frame_time() / 1e6; real = min(now - self.last, .3) if self.last else 1 / 120; dt = min(real, .05); self.last = now; self.beat = clock.get_refresh_info(clock.get_frame_time())[0] / 1e6; self.quick = self.quick and now - self.stepped < min(.17, self.lasts)
         if self.mouse and not self.spin: self.find(*self.mouse); self.mouse = None      # once for each picture, however often the mouse reports
         if self.spin:
             t, a, b = self.spin; t = min(1, t + real / 1.7); at = b + (a - b) * (1 - t) ** 4; self.spin = (t, a, b) if t < 1 else None
@@ -2067,13 +2069,14 @@ class Covers(Gtk.Box):
         """How bright the edge of a cover is: as far as it has risen. While a direction is held only the chosen one's is lit, and fully, or no edge would ever get bright."""
         if not self.quick: return p
         if self.mode in ("wall", *self.ENDLESS):                               # it goes along with what is moved sideways, or it would tremble
-            t = self.cell if self.mode in self.ENDLESS else divmod(self.target(), 3); c = i if self.mode in self.ENDLESS else divmod(i, 3); lap = self.ring(); x = c[0] - t[0]; x = short(x, lap) if lap else x; a = x + self.cam_aim() - self.cam; b = c[1] - t[1] + self.sink_aim() - self.sink; return max(0., min(1., 1.8 * (1 - max(abs(a), abs(b)))))
+            if not self.aims: self.aims = self.cell if self.mode in self.ENDLESS else divmod(self.target(), 3), self.ring(), self.cam_aim(), self.sink_aim()      # the same for all covers of one picture, and the Infinite Wall has 250 of them
+            t, lap, cam, sink = self.aims; c = i if self.mode in self.ENDLESS else divmod(i, 3); x = c[0] - t[0]; x = short(x, lap) if lap else x; a = x + cam - self.cam; b = c[1] - t[1] + sink - self.sink; return max(0., min(1., 1.8 * (1 - max(abs(a), abs(b)))))
         return float(i == self.target())
     def reach(self, n):
         if n != self.span: self.span = n; GLib.idle_add(lambda: self.get_mapped() and (self.wish(), self.go()) and False, priority=GLib.PRIORITY_DEFAULT)
     def frame(self):
         """Everything to draw, farthest first, and how it maps to the window: scale, eye height and where the floor is."""
-        w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); vy = 2 * px / h; floor = cy - eye * vy
+        w, h = max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height()); self.aims = None; out, px, eye, cy, line = getattr(self, "at_" + self.mode)(w, h); vy = 2 * px / h; floor = cy - eye * vy
         for q in [q for q in out if q["i"] is not None and self.key(q) in self.hover.at] if self.hover.at else ():
             v = self.hover.of(self.key(q))
             if self.come(q, v, (2 * px / w, vy, eye, floor), (w, h)): out.append(self.shadow(q, q["order"] - .001, .6 * v))
@@ -2482,7 +2485,7 @@ class Covers(Gtk.Box):
             if self.quick and self.little(k) != k and self.little(k) in self.born:      # a large one that is probably passed before it is seen: ten a second are enough
                 if start - self.large < .1: continue
                 self.large = start
-            if time.perf_counter() - start > (.06 if k in self.first and not self.spin and self.little(k) not in self.born else .005): GLib.idle_add(lambda: self.go() and False); break
+            if time.perf_counter() - start > (.06 if k in self.first and not self.spin and self.little(k) not in self.born else min(.005, self.beat / 2)): GLib.idle_add(lambda: self.go() and False); break      # at most half of the screen's own time for a picture: 5 ms at 60 Hz, 2.8 ms at 180 Hz
             self.tex[k] = self.gl.upload(self.pics.pop(k))
             if k[:6] != "words:": self.born[k] = self.last or time.monotonic(); GLib.idle_add(lambda: self.go() and False)      # to fade it in
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(LOOK.get("tile", 0x2a2d33) << 8 | 255); self.tex[""] = self.gl.upload(b)
@@ -5244,6 +5247,21 @@ def air(style, layer):
     top = 10 ** ((level + gain) / 20) * 32767 / math.sqrt(sum(v * v for s in sides for v in s) / (2 * size))
     for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
     return out.tobytes()
+def reckon(kind, style, items, apart=False, stop=lambda: False):
+    """Yields each of these sounds: ring(style, *item) or air(style, *item). Processes of their own work them out, without the naps and beside each other where apart: several times sooner, and the window feels nothing of it. Without them, or for what one of them didn't bring, it happens here as before."""
+    ps = []; n = 0; me = __name__ == "__main__" and os.path.abspath(sys.argv[0]); parts = [[x] for x in items] if apart else [items]
+    try:
+        for part in parts if me else (): ps.append(subprocess.Popen([me, "--sound", kind, style, json.dumps(part)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE))
+        for p in [p for p, part in zip(ps, parts) for _ in part]:
+            if stop(): return
+            size = int.from_bytes(p.stdout.read(4), "little"); b = p.stdout.read(size)
+            if not size or len(b) != size: break
+            yield b; n += 1
+    except OSError as e: print("sounds are made here:", e, file=sys.stderr)
+    finally: [(p.kill(), p.wait()) for p in ps]
+    for x in items[n:]:
+        if stop(): return
+        yield (ring if kind == "ring" else air)(style, *x)
 OWNNAMES = (*RINGS["deep"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
 def own_sounds():
     """{name: file} of the user's own sounds."""
@@ -5380,10 +5398,8 @@ class Chimes(threading.Thread):
                 if d: d = own_ring(d, rate); self.todo.put((there, [((n, t), d) for t in range(5)]))
             l = kept("menu-" + base, of, len(all_)) or []
             if l: self.todo.put((there, [(k, (b, 1.)) for k, b in zip(all_, l)])); return
-            for k in all_:
-                if made is not self.made or self.over: return                  # another style meanwhile, or the end
-                l.append(ring(base, *k, rate)); self.todo.put((there, [(k, (l[-1], 1.))]))
-            stow("menu-" + base, of, l)
+            for k, b in zip(all_, reckon("ring", base, [(*k, rate) for k in all_], stop=lambda: made is not self.made or self.over)): l.append(b); self.todo.put((there, [(k, (b, 1.))]))      # stops for another style meanwhile, or the end
+            len(l) == len(all_) and stow("menu-" + base, of, l)
         def there(got):
             if made is not self.made: return
             for k, (d, soft) in got: k in made or made.__setitem__(k, (self.pack(d), soft))      # the user's own come first, and stay
@@ -5437,7 +5453,7 @@ class Chimes(threading.Thread):
         if style == "own": f = own_sounds().get("background"); d = f and decoded(self.G, f, rate, 120); d = d and own_air(d, rate); l, trim = ([d[0]], d[1]) if d else (None, 1.)
         if not l:
             real = style if style in AIRS else "deep"; _, rate, layers = AIRS[real]; l = kept(real, AIRS[real], len(layers))
-            if not l: l = [air(real, k) for k in range(len(layers))]; stow(real, AIRS[real], l)
+            if not l: l = list(reckon("air", real, [(k,) for k in range(len(layers))], True)); stow(real, AIRS[real], l)
         def there():
             self.making = False
             if style == self.bedstyle: self.layers = [self.pack(x) for x in l]; self.pitch = rate; self.trim = trim
@@ -5795,6 +5811,8 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         """Looking for the games begins before the window is built, so that its first picture can have them."""
         try: self.remember_facts(); g = scan(); self.times(); [logo(n, 20) for n in {"All", "Recent", "Favorites", *(x["group"] for x in g)}]
         except Exception as e: print("looking for games:", repr(e), file=sys.stderr); g = []
+        try: [tall(x) for x in g]                                             # how large each cover is: for a hundred new ones that takes more than half a second, which the first start would otherwise spend with no window at all
+        except Exception as e: print("sizes:", repr(e), file=sys.stderr)
         self.ahead.append(g)
     def refresh(self):
         if self.busy: self.more = True; return
@@ -6660,6 +6678,12 @@ def move_in():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
     if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
+    if sys.argv[1:2] == ["--sound"]:                                           # for reckon(): each sound as its length and itself
+        getattr(os, "nice", int)(10); nap = lambda: None
+        try:
+            for x in json.loads(sys.argv[4]): b = (ring if sys.argv[2] == "ring" else air)(sys.argv[3], *x); sys.stdout.buffer.write(len(b).to_bytes(4, "little") + b); sys.stdout.buffer.flush()
+        except BrokenPipeError: pass                                           # nobody waits for it anymore
+        os._exit(0)
     if sys.argv[1:] == ["--folders"]:
         there = unasked() and old_roms()
         if there: print(f"ROMs found in {there[0][1]}. All Games shows them when it starts."); sys.exit()
