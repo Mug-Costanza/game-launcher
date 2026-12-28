@@ -1429,14 +1429,22 @@ def on_picture(dark, ink, hot):
 ONE_HUE = True                                                                  # a cover's color: True is the average of only its main hue, False of all of it, which comes out brown for most covers of many colors
 def mean_color(p, one=None):
     """One color for all of a cover: the average, where lively pixels count more, and nearly black, white and clear ones hardly. A gray cover stays gray."""
-    p = p.scale_simple(24, 36, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); all_ = []; some = []; hues = [0.] * 24
+    lying = p.get_width() > 1.2 * p.get_height(); p = p.scale_simple(24, 36, GdkPixbuf.InterpType.BILINEAR); d, row, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); all_ = []; some = []; hues = [[0.] * 5 for _ in range(24)]; end = 19 if lying else 22
     for y in range(36):
         for x in range(24):
             at = y * row + x * n; r, g, b = c = [v / 255 for v in d[at:at + 3]]; hi, lo = max(c), min(c); seen = d[at + 3] / 255 if n == 4 else 1; all_.append((r, g, b, (.05 + hi - lo) * (.05 + .95 * min(1, hi / .3)) * (.05 + .95 * min(1, (1 - lo) / .2)) * seen, hi - lo))
             if (ONE_HUE if one is None else one) and hi - lo > .05 and seen > .5: _, A, B = eyed(r, g, b); q = math.hypot(A, B)
             else: q = 0
-            if q > .045: h = int(math.atan2(B, A) / math.tau % 1 * 24) % 24; some.append((r, g, b, q, hi - lo, h)); hues[h] += 1 if 6 <= y < 32 and 2 <= x < 22 else .3      # the edges have the console's banner and the age rating
-    if len(some) > 100: k = max(range(24), key=lambda i: sum(hues[(i + j) % 24] * (3 - abs(j)) for j in range(-2, 3))); all_ = [q for q in some if abs(short(q[5] - k, 24)) < 3]      # the hue that fills most of it, and its neighbors; else too little of it has a color
+            if q > .045:
+                h = int(math.atan2(B, A) / math.tau % 1 * 24) % 24; q = q ** 3; some.append((r, g, b, q, hi - lo, h)); H = hues[h]; H[0] += 1 if 6 <= y < 32 and 2 <= x < end else .3      # the edges have the console's banner and the age rating
+                for i, v in enumerate((r * q, g * q, b * q, q), 1): H[i] += v
+    if len(some) > 100:      # else too little of it has a color
+        def fills(k):
+            """How much of it has this hue or its neighbors. Orange and yellow count less, darkened for the words they are brown: skin, wood and ground are on most covers, and win only where nothing else comes near."""
+            near = [(hues[(k + j) % 24], 3 - abs(j)) for j in range(-2, 3)]; W = sum(H[4] for H, _ in near)
+            if not W: return 0
+            h = colorsys.rgb_to_hsv(*(sum(H[i] for H, _ in near) / W for i in (1, 2, 3)))[0] * 360; return sum(H[0] * m for H, m in near) * (1 - .6 * max(0, min(1, (h - 10) / 14, (78 - h) / 14)))
+        k = max(range(24), key=fills); all_ = [q for q in some if abs(short(q[5] - k, 24)) < 3]
     W = sum(q[3] for q in all_) or 1; *c, C = (sum(q[i] * q[3] for q in all_) / W for i in (0, 1, 2, 4)); m = sum(c) / 3; own = max(c) - min(c); k = min(2, 1 + .6 * (C / own - 1)) if own > .01 else 1; c = [max(0, min(1, m + (v - m) * k)) for v in c]      # mixing makes it duller than its parts: it gets some of that back
     while light(hexed(c)) < .025: c = [min(1, v * 1.04 + .002) for v in c]      # not blacker than the window
     return tuple(c)
