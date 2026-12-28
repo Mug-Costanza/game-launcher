@@ -1017,7 +1017,9 @@ def scan():
 SITES = {None: "https://xenia.jp/", "org.DolphinEmu.dolphin-emu": "https://dolphin-emu.org/download/", "info.cemu.Cemu": "https://cemu.info/", "com.github.Rosalie241.RMG": "https://github.com/Rosalie241/RMG", "org.azahar_emu.Azahar": "https://azahar-emu.org/", "net.pcsx2.PCSX2": "https://pcsx2.net/downloads/", RETRO: "https://www.retroarch.com/?page=platforms", "org.ppsspp.PPSSPP": "https://www.ppsspp.org/download/",
          "net.kuribo64.melonDS": "https://melonds.kuribo64.net/", "org.flycast.Flycast": "https://github.com/flyinghead/flycast", "net.rpcs3.RPCS3": "https://rpcs3.net/download", "app.xemu.xemu": "https://xemu.app/", "io.github.ryubing.Ryujinx": "https://ryujinx.app/"}
 CORE_SITE = "https://buildbot.libretro.com/nightly/linux/x86_64/latest/"; FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
-THEIRS = {**dict.fromkeys("ps2 xbox ps1 saturn segacd pcecd 3do neogeocd fds cdi intv coleco channelf odyssey2 atari5200".split(), "the console's own start-up file, called a BIOS"), "ps3": "the PlayStation 3's own system software, which Sony has on its website", "switch": "the keys and the system software of your own Switch", "neogeo": "the file neogeo.zip with the console's own start-up program"}      # what only the user can have
+BIOS = "the console's own start-up file, called a BIOS", "your own console"
+THEIRS = {**dict.fromkeys("ps2 xbox ps1 saturn segacd pcecd 3do neogeocd fds cdi intv coleco channelf odyssey2 atari5200".split(), BIOS), "ps3": ("the PlayStation 3's system software", "Sony's website"), "switch": ("the console's keys and system software", "your own Switch"), "neogeo": ("the console's own start-up file, neogeo.zip", "your own Neo Geo")}      # what only the user can have
+RETRO_SYSTEM = f"{HOME}/.var/app/{RETRO}/config/retroarch/system"            # where RetroArch looks for those
 def lacking(g):
     """What has to be installed before this game can start: (the emulator or "", RetroArch's cores that would do), or None if it is all there."""
     s = g.get("system"); app = g.get("app")
@@ -2677,10 +2679,11 @@ class Panel(Gtk.EventBox):
         c.set_margin_start(max(0, min(at[0], W_ - size.width - 6)) if at else 0); c.set_margin_top(max(0, min(at[1], H_ - size.height - 6)) if at else 0)
     def look(self):
         """The hint for what is in the hand, and the keyboard on the screen only for a controller."""
-        pad = self.app.hand == "pad"; self.pads.set(self.pads.items, self.app.kind); self.foot.show_all(); self.foot.set_visible_child(self.pads if pad else self.keys)
+        pad = self.app.hand == "pad"; self.pads.set(self.pads.items, self.app.kind); self.foot.show_all(); self.foot.set_visible_child(self.pads if pad else self.keys); self.how and self.how()
         if self.board: self.board.set_visible(pad); not pad and self.on in sum(self.board.rows, []) and self.aim(self.entry)
     def shut(self):
-        after, self.after = self.after, None; self.reel = self.on = self.entry = self.board = self.up = self.grab = self.list = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
+        after, self.after = self.after, None; self.how = self.reel = self.on = self.entry = self.board = self.up = self.grab = self.list = None; self.rows = []; self.hide(); [w.destroy() for w in self.card.get_children()]; after and after()
+    how = None                                                               # what else changes with what is in the hand
     home = turn = None                                                       # home: the sheet that this one was opened from. turn: what LB and RB do
     def close(self):
         up = self.up or self.home; self.home = None if up is self.home else self.home; self.turn = None; self.shut(); up() if up else (self.app.normal(), self.app.hint())
@@ -4915,37 +4918,37 @@ class Night:
 class Welcome:
     """Part of the launcher: the first start, what to do when there are no games, and getting an emulator that is missing."""
     def recall(self): super().recall(); self.first = not os.path.exists(STATE) and not self.back; self.hello = self.first; self.getting = None; self.looked = False
+    def system_folder(self): os.makedirs(RETRO_SYSTEM, exist_ok=True); spawn(["xdg-open", RETRO_SYSTEM]); self.say("Opening the folder\u2026", 3)
     def visit(self, url): spawn(["xdg-open", url]); self.say("Opening the web browser\u2026", 3)
     def big_sheet(self, title, text, small, *choices, **more):
         """A sheet in large letters; the first of its choices is the large button."""
         row = [self.update_choice(*c) for c in choices]; row[0].get_style_context().add_class("go"); p = self.panel; p.open(title, [row], text, wide=min(620, self.win.get_allocated_width() - 40), **more)
         p.note.get_style_context().remove_class("note"); p.note.get_style_context().add_class("hello"); p.note.set_margin_bottom(10); box = p.card.get_child()
-        if small: l = Gtk.Label(label=small, xalign=0, wrap=True, max_width_chars=64, margin_bottom=14); [l.get_style_context().add_class(c) for c in ("hello", "small")]; box.add(l); box.reorder_child(l, 2); l.show()
+        if small: l = Gtk.Label(label=small, xalign=0, wrap=True, max_width_chars=64, margin_bottom=14); [l.get_style_context().add_class(c) for c in ("hello", "small")]; box.add(l); box.reorder_child(l, 2); l.show(); return l
     # --- the first start
     def greet(self):
-        """Nobody has to know where the games are: a ROMs folder that is there already is used, the one with the most games."""
+        """Nobody has to know where the games are: the ROMs folder with the most games is used. Settings has the others."""
         def work():
-            try: found = old_roms() if unasked() else []
+            try: found = [] if own_roms() or os.path.exists(DATA + "/roms-asked") else [d for n, d in old_roms()[:1] if n > sum(map(rom_count, roms()))]
             except Exception as e: found = []; print("looking for ROMs:", repr(e), file=sys.stderr)
             self.soon(got, found)
         def got(found):
             if not self.win: return False
-            try: found and keep_roms(found[0][1])
+            try: found and keep_roms(found[0])
             except (OSError, UnicodeError) as e: found = []; print("ROMs folder:", e, file=sys.stderr)
-            if found: self.after_scan = lambda _n: self.welcome(found); self.refresh()
-            else: self.welcome(found)
+            if found: self.after_scan = lambda _n: self.welcome(); self.refresh()
+            else: self.welcome()
             return False
         self.say("Looking for your games\u2026"); threading.Thread(target=work, daemon=True).start()
-    def welcome(self, found):
+    def welcome(self):
         if not self.win: return False
-        if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.welcome, found); return False
+        if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.welcome); return False
         self.hello = False; self.said == "Looking for your games\u2026" and self.note.hide(); n = collections.Counter(g["group"] for g in self.games if g["group"] != "Emulators")
         if not n: self.show(); return False
         shops = set(STORES.values()); many = lambda k, what: f"{k} {what}{'s' * (k != 1)}"; steam, pc, old = n["Steam"], n["PC"], sum(v for k, v in n.items() if k not in shops | {"Steam", "PC"})
         parts = [many(steam, "Steam game")] * bool(steam) + [many(n[k], "game") + " from " + k for k in dict.fromkeys(STORES.values()) if n[k]] + [many(old, "console game")] * bool(old) + [many(pc, "other game")] * bool(pc)
-        at = lambda d: d.replace(HOME + "/", "", 1) if d.startswith(HOME + "/") else d; where = f"The console games stay where they are, in the folder \u201c{at(found[0][1])}\u201d. " if found else ""
-        if len(found) > 1: where += f"There are more in \u201c{at(found[1][1])}\u201d. To see those instead, choose Settings, Games, ROMs folder. "
-        self.big_sheet("Welcome to All Games", f"Found {', '.join(parts[:-1]) + ' and ' * (len(parts) > 1) + parts[-1]}.", "To play a game, double-click its picture." + ("\n\n" + where if where else ""), ("Show my games", self.panel.close), after=self.greeted)
+        p = self.panel; l = self.big_sheet("Welcome to All Games", f"Found {', '.join(parts[:-1]) + ' and ' * (len(parts) > 1) + parts[-1]}.", "To play a game, double-click its picture.", ("Show my games", p.close), after=self.greeted)
+        p.how = lambda: l.set_text(f"To play a game, go to its picture and press {PADS[self.kind]['play']}." if self.hand == "pad" else "To play a game, double-click its picture."); p.how()
         self.panel.keys.set_text("Or press Enter"); self.panel.pads.set([(("play",), "Show my games")], self.kind); return False
     def greeted(self): self.first = False; self.save()
     # --- no games at all
@@ -4970,7 +4973,7 @@ class Welcome:
                 for x, k in ((t, "loud"), (about, "note")): l = Gtk.Label(label=x, xalign=0); l.get_style_context().add_class(k); q.add(l)
             for w in v.get_children(): w.show_all()
         was = v.get_visible(); v.show(); (not was or new) and not self.typing() and self.aim(v.on[0])
-        if not was: GLib.timeout_add_seconds(8, lambda: bool(self.win) and v.get_visible() and (self.busy or self.adding or self.refresh(), True)[1])
+        if not was: GLib.timeout_add_seconds(4, lambda: bool(self.win) and v.get_visible() and (self.busy or self.adding or self.refresh(), True)[1])
     def wake(self, a):
         """A key or a controller's button while nothing on that page is chosen."""
         return self.void.get_visible() and not self.bar and a in ("up", "down", "left", "right", "play") and self.aim(self.void.on[0])
@@ -4981,7 +4984,7 @@ class Welcome:
         def work():
             try: mine = subprocess.run(["xdg-mime", "query", "default", "x-scheme-handler/apt"], capture_output=True, text=True, timeout=5).stdout.strip() and not subprocess.run(["apt-cache", "show", "steam-installer"], capture_output=True, timeout=20).returncode
             except (OSError, subprocess.SubprocessError): mine = False
-            self.soon(lambda: self.win and (spawn(["xdg-open", "apt://steam-installer" if mine else "https://store.steampowered.com/about/"]), self.say("Press Install in the window that opens. Then come back here and press Open Steam." if mine else "Opening Steam's website. Press Install Steam there, then open the file you got.", 15)) and False)
+            self.soon(lambda: self.win and (spawn(["xdg-open", "apt://steam-installer" if mine else "https://store.steampowered.com/about/"]), self.say("Press Install in the window that opens. When it is done, the button here turns into Open Steam." if mine else "Opening Steam's website. Press Install Steam there, then open the file you got. When it is done, the button here turns into Open Steam.", 15)) and False)
         threading.Thread(target=work, daemon=True).start()
     # --- an emulator that is missing
     def missing(self, g):
@@ -4989,19 +4992,19 @@ class Welcome:
         need = lacking(g)
         if not need: return False
         name, cores = need; app = g["app"]; close = ("Not now", self.panel.close); s = g["system"]; site = lambda n: (f"Open {n}'s website", lambda: (self.panel.close(), self.visit(SITES[app]))); self.settle()
-        own = f"{g['group']} games also need {THEIRS[s]}. That has to come from you: All Games can't get it." if s in THEIRS else ""
+        what, source = THEIRS.get(s, ("", "")); then = " Then " + (f"{name or 'RetroArch'} opens, and you can give it that file." if app != RETRO else "All Games shows you where that file goes.") if what else " Then the game starts by itself."; own = f"{g['group']} games also need {what}. It comes from {source}; All Games can't get it." if what else ""
         if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
-        elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
+        elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
         elif not sys.platform.startswith("linux"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free. Install it from its website, then start the game again.", own, site(name), close)
         elif not shutil.which("flatpak"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free, but All Games gets it with a program called Flatpak, and that isn't on this computer yet.", own, ("How to get Flatpak", lambda: (self.panel.close(), self.visit("https://flatpak.org/setup/"))), site(name), close)
-        else: self.big_sheet(f"This game needs {name}. Install it?", f"{name} plays {g['group']} games. It's free. Getting it can take several minutes, and then the game starts by itself.", own, ("Install", lambda: self.get_emulator(g, *need)), close)
+        else: self.big_sheet(f"This game needs {name}. Install it?", f"{name} plays {g['group']} games. It's free. Getting it can take several minutes.{then}", own, ("Install", lambda: self.get_emulator(g, *need)), close)
         return True
     def get_emulator(self, g, name, cores):
         """Flathub's version, for this user only, so without a password; and the core. Only the Cancel button stops it, not a click beside the sheet."""
         if self.getting: return
-        stop = self.getting = threading.Event(); what = name or "The part for RetroArch"; since = time.monotonic(); text = [f"Getting {name or 'it'} from the internet\u2026"]; part = [0]
+        stop = self.getting = threading.Event(); theirs = THEIRS.get(g["system"]); what = name or "The part for RetroArch"; since = time.monotonic(); text = [f"Getting {name or 'it'} from the internet\u2026"]; part = [0]
         def sheet():
-            self.big_sheet(f"Installing {name}" if name else "Getting one more part", text[0], "This can take several minutes. You can do something else meanwhile. The game starts by itself.", ("Cancel", halt), up=lambda: self.getting is stop and sheet()); p = self.panel; p.rows[0][0].get_style_context().remove_class("go"); p.keys.set_text("Enter to cancel")
+            self.big_sheet(f"Installing {name}" if name else "Getting one more part", text[0], "This can take several minutes. You can do something else meanwhile. " + ("You see here when it is done." if theirs and g["app"] == RETRO else f"{name} opens by itself." if theirs else "The game starts by itself."), ("Cancel", halt), up=lambda: self.getting is stop and sheet()); p = self.panel; p.rows[0][0].get_style_context().remove_class("go"); p.keys.set_text("Enter to cancel")
             bar = self.gauge = Gtk.ProgressBar(margin_top=2, margin_bottom=12, pulse_step=.08); bar.sure = True; box = p.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show(); GLib.timeout_add(120, lambda: self.getting is stop and self.gauge is bar and bool(self.win) and (bar.pulse(), True)[1])
         def halt():
             if time.monotonic() < since + 1.5: return                        # a double-click on Install
@@ -5025,7 +5028,11 @@ class Welcome:
             if e or lacking(g):
                 print("emulator:", repr(e), file=sys.stderr); why = str(e) if isinstance(e, Trouble) else "There isn't enough space on the disk." if isinstance(e, OSError) and e.errno in (28, 122) else OFFLINE if isinstance(e, OSError) else "Something went wrong. Try again later."
                 self.big_sheet(f"{what} couldn't be installed", why, "Your games and everything else stay as they were.", ("Try again", lambda: self.missing(g) and self.get_emulator(g, *(lacking(g) or (name, cores)))), ("Close", self.panel.close)); return False
-            self.panel.close(); self.say(f"{what} is here. Starting {g['name']}\u2026"); self.after_scan = lambda _n: self.start(next((x for x in self.games if x["id"] == g["id"]), g)); self.refresh(); return False
+            self.panel.close()
+            if theirs and g["app"] == RETRO and not (os.path.isdir(RETRO_SYSTEM) and os.listdir(RETRO_SYSTEM)):
+                self.refresh(); now = lambda: next((x for x in self.games if x["id"] == g["id"]), g)
+                self.big_sheet(f"{'RetroArch' if name else 'The part'} is here. One file is still missing", f"{g['group']} games also need {theirs[0]}. It comes from {theirs[1]}. Copy it into the folder that this button opens, then start the game.", "", ("Open the folder", self.system_folder), ("Start the game", lambda: (self.panel.close(), self.start(now())))); return False
+            i = "emulator:" + name if theirs and g["app"] != RETRO else g["id"]; self.after_scan = lambda _n: self.start(next((x for x in self.games if x["id"] == i), g)); self.say(f"{what} is here. Opening it\u2026" if i != g["id"] else f"{what} is here. Starting {g['name']}\u2026"); self.refresh(); return False
         sheet(); self.win.connect("destroy", lambda *_: (stop.set(), setattr(self, "getting", None))); threading.Thread(target=work, daemon=True).start()
 
 class Launcher(Gtk.Application, Welcome, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
