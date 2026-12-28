@@ -113,12 +113,12 @@ NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|steamvr|blend
 flat = lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
 #         name, emulator, flatpak (None = Xenia's own script), file endings, extra folders
 SYSTEMS = {
-    "gc": ("GameCube", "Dolphin", "org.DolphinEmu.dolphin-emu", (".ciso", ".iso", ".gcm", ".gcz", ".rvz", ".wia"), [HOME + "/Games/GC"]),
-    "wii": ("Wii", "Dolphin", "org.DolphinEmu.dolphin-emu", (".wbfs", ".iso", ".ciso", ".gcz", ".rvz", ".wia", ".wad"), []),
-    "wiiu": ("Wii U", "Cemu", "info.cemu.Cemu", (".wux", ".wud", ".wua"), [HOME + "/Games/WiiU", HOME + "/Games/WiiU/From Steam Deck"]),
+    "gc": ("GameCube", "Dolphin", "org.DolphinEmu.dolphin-emu", (".ciso", ".iso", ".gcm", ".gcz", ".rvz", ".wia", ".dol", ".elf"), [HOME + "/Games/GC"]),
+    "wii": ("Wii", "Dolphin", "org.DolphinEmu.dolphin-emu", (".wbfs", ".iso", ".ciso", ".gcz", ".rvz", ".wia", ".wad", ".dol", ".elf"), []),
+    "wiiu": ("Wii U", "Cemu", "info.cemu.Cemu", (".wux", ".wud", ".wua", ".rpx"), [HOME + "/Games/WiiU", HOME + "/Games/WiiU/From Steam Deck"]),
     "n64": ("Nintendo 64", "Rosalie's Mupen GUI", "com.github.Rosalie241.RMG", (".z64", ".n64", ".v64"), []),
-    "n3ds": ("Nintendo 3DS", "Azahar", "org.azahar_emu.Azahar", (".3ds", ".cci", ".cxi", ".zcci", ".zcxi", ".app"), []),
-    "ps2": ("PlayStation 2", "PCSX2", "net.pcsx2.PCSX2", (".iso", ".chd", ".cso", ".zso", ".gz"), []),
+    "n3ds": ("Nintendo 3DS", "Azahar", "org.azahar_emu.Azahar", (".3ds", ".cci", ".cxi", ".zcci", ".zcxi", ".app", ".3dsx"), []),
+    "ps2": ("PlayStation 2", "PCSX2", "net.pcsx2.PCSX2", (".iso", ".chd", ".cso", ".zso", ".gz", ".elf"), []),
     "xbox360": ("Xbox 360", "Xenia", None, (".iso", ".xex", ".zar"), [])}
 XENIA = HOME + "/.local/bin/xenia"; PRIMEHACK = "io.github.shiiion.primehack"
 STEAM_ART = {"minecraft": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671, "Cemu": 2564013442, "Dolphin": 3603136422, "PCSX2": 3034511556, "Azahar": 3902208815}
@@ -139,8 +139,15 @@ def capsule(appid):
     return art(appid)
 def nice(name):
     """A readable title: no file ending, no (USA) or [ARKE0101], "Legend of Zelda, The - X" the right way round."""
-    n = re.sub(r"(\.(xiso|nkit))?\.(\w{2,4})$", "", name, flags=re.I); n = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", n).strip() or name
+    n = re.sub(r"(\.(xiso|nkit|p8))?\.(\w{2,4})$", "", name, flags=re.I); n = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", n).strip() or name
     n = re.sub(r"^(.*?), (The|A|An)\b(?= - |$)", r"\2 \1", n); return n.replace("THE LEGEND OF ZELDA", "The Legend of Zelda").replace(" - ", ": ", 1)
+USUAL_TAG = re.compile(r"""(usa|us|u|europe|eur|eu|e|japan|jpn|j|world|w|asia|korea|kor|k|china|taiwan|hong|kong|germany|ger|g|france|fra|f|spain|spa|s|italy|ita|i|australia|aus|brazil|bra|canada|netherlands|sweden|scandinavia|russia|uk|pal|latin|america
+    |ntsc|[a-z]{2}-[a-z]{2,4}|en|fr|de|es|it|ja|jp|nl|pt|sv|no|da|fi|ko|zh|pl|ru|cs|hu|el|tr|ar|ca|rev|v?\d[\d.,]*[a-z]?|[a-h]|disc|disk|cd|side|of|kb|mb|gb|unl|unlicensed|aftermarket|virtual|console|reprint|sgb|enhanced|compatible|rumble|version|unpacked|update|data|dlc|nkit|xiso|redump|decrypted|trimmed
+    |!|[abfhopt]\d*c?|s[cl][a-z]{2}|[0-9a-f]{8}|[0-9a-f]{16})""", re.I | re.X)
+def own_tags(name):
+    """What a fan-made version has in brackets, such as " (Star Road hack)": everything that isn't a country, a language, a number, a version or a code. Without it the version and the original would be one game."""
+    def plain(t): return t[0] == "[" and re.fullmatch(r"(?=.*\d)[A-Z0-9]{4,10}|[A-Z0-9]{3}[EPJ]", t[1:-1]) or all(USUAL_TAG.fullmatch(w) for w in re.split(r"[\s,+&/_-]+", t[1:-1]) if w)
+    return "".join(" " + t for t in re.findall(r"\([^()]*\)|\[[^\[\]]*\]", name) if not plain(t))
 def own_file(id): return f"{DATA}/covers/{re.sub(r'[^A-Za-z0-9.-]+', '_', id)}.png"      # pictures chosen in Game Artwork
 def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
     mine = own_file(id); cover = mine if os.path.exists(mine) else cover
@@ -226,7 +233,7 @@ def wiiu_file(d, depth=3):
         dirs[:] = [x for x in dirs if x not in ("content", "meta") and not x.startswith(".")]
         for f in files:
             p = os.path.join(at, f)
-            if f.lower().endswith(SYSTEMS["wiiu"][3]): best.append((0, p))
+            if f.lower().endswith((".wux", ".wud", ".wua")): best.append((0, p))
             elif f.lower().endswith(".rpx") and os.path.basename(at) == "code":
                 kind = (re.search(r"<title_id[^>]*>\s*([0-9A-Fa-f]{8})", read(at + "/app.xml", 20000)) or ["", ""])[1].upper()
                 if kind == "00050000" or not kind and not re.search(r"\((update data|dlc)\)", at, re.I): best.append((1, p))
@@ -260,7 +267,8 @@ MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d,
     ("neogeo", "neogeo", "Neo Geo", "SNK - Neo Geo", ".zip .7z", "fbneo", ""), ("neogeocd", "neogeocd", "Neo Geo CD", "SNK - Neo Geo CD", DISC, "neocd fbneo", ""), ("ngp", "ngp", "Neo Geo Pocket", "SNK - Neo Geo Pocket", ".ngp" + ZIP, "mednafen_ngp race", ""), ("ngpc", "ngpc", "Neo Geo Pocket Color", "SNK - Neo Geo Pocket Color", ".ngc .ngpc .ngp" + ZIP, "mednafen_ngp race", ""),
     ("wonderswan", "wonderswan", "WonderSwan", "Bandai - WonderSwan", ".ws" + ZIP, "mednafen_wswan", ""), ("3do", "3do", "3DO", "The 3DO Company - 3DO", DISC + " .iso", "opera", ""), ("cdi", "cdimono1 cdi", "CD-i", "Philips - CD-i", DISC, "same_cdi", ""), ("intv", "intellivision", "Intellivision", "Mattel - Intellivision", ".int .rom .bin" + ZIP, "freeintv", ""),
     ("coleco", "colecovision coleco", "ColecoVision", "Coleco - ColecoVision", ".col .rom" + ZIP, "gearcoleco bluemsx", ""), ("vectrex", "vectrex", "Vectrex", "GCE - Vectrex", ".vec .bin" + ZIP, "vecx", ""), ("odyssey2", "odyssey2", "Magnavox Odyssey 2", "Magnavox - Odyssey2", ".bin" + ZIP, "o2em", ""), ("channelf", "channelf", "Channel F", "Fairchild - Channel F", ".chf .bin" + ZIP, "freechaf", ""),
-    ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""))}
+    ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""),
+    ("pico8", "pico8 pico-8", "PICO-8", "", ".p8 .p8.png", "retro8 fake08", ""))}
 for k, (d, n, _box, e, _cores, own) in MORE.items():
     app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [])
 def own_roms():
@@ -271,11 +279,28 @@ def rom_folder():
     """Where ROMs belong: the chosen folder, or the usual one that is there, or else the one to make, on the games drive if there is one."""
     return own_roms() or next((r for r in USUAL_ROMS if os.path.isdir(r)), USUAL_ROMS[not (os.path.isdir(DRIVE) and os.access(DRIVE, os.W_OK))])
 def called(s): return [s, *(MORE[s][0] if s in MORE else ()), SYSTEMS[s][0].casefold()]      # the names a console's folder can have, in any case
+def squash(t): return re.sub(r"[^a-z0-9]", "", t.casefold())
+OTHER_NAMES = {"gc": "ngc gcn", "wii": "wiiware", "n3ds": "3ds new3ds", "n64": "64", "ps2": "playstation2", "ps1": "ps psone", "xbox360": "x360 360", "snes": "supernes", "nds": "dsi", "genesis": "megadrivegenesis", "pce": "turbografx", "arcade": "mame2003 cps1 cps2 cps3", "atari2600": "2600 vcs"}
+@functools.lru_cache(None)
+def folder_names():
+    """{a folder's name, only its letters and numbers: the console}: as they are called here, by others, with their maker, and as collections of box art call them."""
+    out = {}; everyone = [(s, [squash(n) for n in called(s)] + OTHER_NAMES.get(s, "").split()) for s in SYSTEMS]
+    for s, names in everyone:
+        for n in names: out.setdefault(n, s)
+    for s, names in everyone:
+        for n in names + ([squash(m) for m in MORE[s][1:3] if m] if s in MORE else []):
+            for maker in ("", "nintendo", "sony", "sega", "microsoft", "atari", "nec", "snk"): out.setdefault(maker + n, s)
+    return out
+def console_of(folder): return folder_names().get(squash(folder))
 def rom_places(top):
     """{console: its folders in a ROMs folder}."""
     try: there = sorted(n for n in os.listdir(top) if not n.startswith("."))
     except OSError: there = []
-    return {s: [f"{top}/{n}" for x in dict.fromkeys(called(s)) for n in there if n.casefold() == x and os.path.isdir(f"{top}/{n}")] for s in SYSTEMS}
+    out = {s: [] for s in SYSTEMS}
+    for n in there:
+        s = console_of(n)
+        if s and os.path.isdir(f"{top}/{n}"): out[s].append((called(s).index(n.casefold()) if n.casefold() in called(s) else 99, f"{top}/{n}"))
+    return {s: [d for _, d in sorted(x)] for s, x in out.items()}
 def in_roms(games): return sum(str(g.get("file") or "").startswith(tuple(r + "/" for r in roms())) for g in games)
 OFTEN = "roms", "Games/roms", "Emulation/roms", "RetroPie/roms", "ES-DE/roms", "retrodeck/roms", "RetroBat/roms"      # where people and other programs (EmuDeck, RetroPie, ES-DE, RetroDECK, RetroBat) keep them, in any case
 def drives():
@@ -286,15 +311,7 @@ def drives():
         try: out += [f"{up}/{n}" for n in sorted(os.listdir(up)) if not n.startswith(".")]
         except OSError: pass
     return out
-def rom_count(top):
-    """How many games are in the console folders of a ROMs folder, roughly: folders count when they hold a game."""
-    n = 0
-    for s, places in rom_places(top).items():
-        for d in places:
-            try: names = [x for x in os.listdir(d) if not x.startswith(".")]
-            except OSError: continue
-            for x in names[:3000]: n += x.lower().endswith(SYSTEMS[s][3]) if not os.path.isdir(f"{d}/{x}") else bool(disc_file(f"{d}/{x}", s))
-    return n
+def rom_count(top): return sum(1 for s, places in rom_places(top).items() for d in places for _ in games_in(d, s)) + sum(1 for _ in loose_games(top))      # roughly: a second disc counts too
 def old_roms():
     """[(how many games, folder)] for the ROMs folders on this computer that aren't used yet, the fullest first. May take a while: a drive can be asleep."""
     seen = {os.path.realpath(r) for r in roms()}; out = []
@@ -331,32 +348,90 @@ def rom_folders():
 def core(s):
     """The first of RetroArch's cores for a system that is there, or None."""
     return next((f for f in (f"{CORES}{c}_libretro.so" for c in MORE[s][4]) if os.path.exists(f)), None)
-def disc_file(d, s):
-    """The game in a folder of its own: the ending named first counts first, so a disc's .cue goes before its parts."""
-    if s == "ps3" and os.path.exists(d + "/PS3_GAME/USRDIR/EBOOT.BIN"): return d
-    try: names = sorted(os.listdir(d))
+NOT_THERE = set("images image media downloadedmedia videos video manuals manual saves save savestates states bios firmware system cheats textures mods screenshots covers boxart artwork updates update dlc".split())      # folders beside games that hold none
+def beside(n): return n.startswith(".") or squash(n) in NOT_THERE
+def bare_title(n): return squash(re.sub(r"[\s_-]*\b(disc|disk|cd|side|part|tape|track)[\s_-]*[0-9a-d]\b", "", nice(n), flags=re.I))
+def look_in(d):
+    """(folders, files) in a folder, by name."""
+    try:
+        with os.scandir(d) as l: l = sorted((e.name, e.is_dir()) for e in l if not e.name.startswith("."))
+    except OSError: return [], []
+    return [n for n, is_dir in l if is_dir], [n for n, is_dir in l if not is_dir]
+def games_in(d, s, deep=0):
+    """(name, file, which disc) for the games in a console's folder, also those in folders of their own or sorted into more folders."""
+    dirs, files = look_in(d); ends = SYSTEMS[s][3]; files = [n for n in files if n.lower().endswith(ends)]
+    if s in MORE: files.sort(key=lambda n: next(i for i, e in enumerate(ends) if n.lower().endswith(e)))      # a list of discs before the discs, a .cue before its parts
+    if deep and s == "n3ds": files = [n for n in files if not n.lower().endswith(".app")]                    # the parts of one game
+    if deep: lists = [n for n in files if n.lower().endswith((".m3u", ".cue", ".gdi"))]; files = lists or files
+    for n in files: yield n, f"{d}/{n}", disc(n)
+    for n in dirs:
+        if not beside(n) and not (s == "wiiu" and n == "From Steam Deck"): yield from folder_games(f"{d}/{n}", s, n, deep + 1)
+def folder_games(p, s, n, deep):
+    """The same for a folder in there: one game, called like the folder, or several."""
+    if s == "ps3" and os.path.exists(p + "/PS3_GAME/USRDIR/EBOOT.BIN"): yield n, p, disc(n); return
+    dirs, files = look_in(p)
+    if s == "wiiu" and ("code" in dirs or not any("code" in look_in(f"{p}/{x}")[0] for x in dirs)):
+        f = wiiu_file(p)
+        if f: yield n, f, disc(n); return
+    elif s == "wiiu" and len({bare_title(x) for x in dirs if "code" in look_in(f"{p}/{x}")[0] and not re.search(r"\b(base|game|update|dlc|aoc)\b", x, re.I)}) < 2: yield n, wiiu_file(p), disc(n); return      # a game with its update and extras
+    here = [x for x in games_in(p, s, deep) if os.path.dirname(x[1]) == p] if any(f.lower().endswith(SYSTEMS[s][3]) for f in files) else []
+    main = next((x for x in here if x[0].lower() in ("default.xex", "eboot.pbp", "boot.dol", "boot.elf")), None)
+    if main: yield n, main[1], disc(n); return
+    here = [x for x in here if not re.search(r"\b(update|upd|dlc|patch)\b", x[0], re.I)] or here; same = [x for x in here if bare_title(x[0]) == bare_title(n)]
+    if same or here and len({bare_title(x[0]) for x in here}) == 1:
+        got = set()
+        for name, f, number in same or here:
+            number = int((re.search(r"(?:disc|disk|cd)[\s_-]*(\d)\b", name, re.I) or [0, number])[1])
+            if len(same or here) == 1 and number == 1: number = disc(n)
+            if number not in got: got.add(number); yield n, f, number
+        return
+    yield from here
+    for x in dirs if deep < 4 else ():
+        if beside(x): continue
+        part = re.fullmatch(r"(?:disc|disk|cd)[\s_-]*(\d)", x, re.I)
+        for name, f, number in folder_games(f"{p}/{x}", s, x, deep + 1): yield (n, f, int(part[1])) if part else (name, f, number)
+LOOSE = {e: s for s, l in dict(nes=".nes .unf .unif", fds=".fds", snes=".sfc .smc", gb=".gb", gbc=".gbc", gba=".gba", n64=".z64 .n64 .v64", nds=".nds", n3ds=".3ds .cci .cxi .3dsx", gc=".gcm", wii=".wbfs .wad", wiiu=".wux .wud .wua", switch=".nsp .xci .nro", genesis=".smd .gen .68k", sms=".sms", gg=".gg",
+    sega32x=".32x", dreamcast=".gdi .cdi", pce=".pce", atari2600=".a26", atari5200=".a52", atari7800=".a78", lynx=".lnx", jaguar=".j64", ngpc=".ngc", ngp=".ngp", wonderswan=".ws", vb=".vb", c64=".d64", amiga=".adf", pico8=".p8 .p8.png").items() for e in l.split()}      # endings that only one console has
+@functools.lru_cache(4096)
+def disc_kind(f, _changed):
+    """The console of a disc image, from what is written at its start, or None."""
+    try:
+        with open(f, "rb") as o:
+            h = o.read(0x60)
+            if h[:3] in (b"RVZ", b"WIA"): return {1: "gc", 2: "wii"}.get(int.from_bytes(h[0x48:0x4c], "big"))
+            if h[0x1c:0x20] == b"\xc2\x33\x9f\x3d": return "gc"
+            if h[0x18:0x1c] == b"\x5d\x1c\x9e\xa3": return "wii"
+            o.seek(0x8000); h = o.read(0x30)
+            if h[1:6] == b"CD001" and h[8:16] == b"PSP GAME": return "psp"
+            if h[1:6] == b"CD001" and h[8:19] == b"PLAYSTATION": return "ps2" if os.path.getsize(f) > 9e8 else None      # a CD can be for either
+            o.seek(0x10000); return "xbox" if o.read(20) == b"MICROSOFT*XBOX*MEDIA" else None
     except OSError: return None
-    return next((os.path.join(d, n) for e in SYSTEMS[s][3] for n in names if n.lower().endswith(e) and not n.startswith(".")), None)
+def loose_games(top):
+    """(console, name, file, which disc) for games that aren't in a console's folder: beside those folders, or in one with another name. The ending says the console, or the disc itself."""
+    left = [4000]
+    def look(d, deep):
+        dirs, files = look_in(d)
+        for n in files:
+            left[0] -= 1; low = n.lower(); s = next((LOOSE[e] for e in (".p8.png", os.path.splitext(low)[1]) if e in LOOSE and low.endswith(e)), None)
+            if not s and low.endswith((".iso", ".rvz", ".wia")):
+                try: s = disc_kind(f"{d}/{n}", os.stat(f"{d}/{n}").st_mtime_ns)
+                except OSError: pass
+            if s: yield s, n, f"{d}/{n}", disc(n)
+        for n in dirs:
+            if left[0] > 0 and deep < 3 and not beside(n) and (deep or not console_of(n)): yield from look(f"{d}/{n}", deep + 1)
+    yield from look(top, 0)
 def rom_games():
-    places = [rom_places(r) for r in roms()]
+    places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
-        for d in [d for p in places for d in p[s]] + extra:
-            try: names = sorted(os.listdir(d))
-            except OSError: continue
-            if s in MORE: names.sort(key=lambda n: next((i for i, e in enumerate(ends) if n.lower().endswith(e)), -1))      # a list of discs before the discs, a .cue before its parts
-            for n in names:
-                p = os.path.join(d, n)
-                if n.startswith("."): continue
-                if os.path.isdir(p): f = wiiu_file(p) if s == "wiiu" and n != "From Steam Deck" else disc_file(p, s) if s in MORE else None
-                else: f = p if n.lower().endswith(ends) else None
-                if f: found.setdefault((nice(n).casefold(), disc(n)), (n, f))             # the first place wins: the 2 TB drive
+        for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)] + [x[1:] for x in loose if x[0] == s]:
+            found.setdefault(((nice(n) + own_tags(n)).casefold(), number), (n, f))                  # the first place wins: the 2 TB drive
         for (key, number), (n, f) in found.items():
             if number > 1 and (key, 1) in found: continue                                   # later discs belong to disc 1
-            discs = [found[k][1] for k in sorted(found) if k[0] == key]; c = f"{COVERS}/{s}/{n}.png"
-            yield game(f"rom:{s}:{key}", nice(n), title, rom_command(s, discs), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
+            discs = [found[k][1] for k in sorted(found) if k[0] == key]; name = nice(n) + own_tags(n); c = f"{COVERS}/{s}/{n}.png"
+            yield game(f"rom:{s}:{key}", name, title, rom_command(s, discs), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
             if s in ("gc", "wii") and key.startswith("metroid prime") and installed(PRIMEHACK):          # once more with mouse and keyboard, in PrimeHack
-                yield game(f"rom:{s}:{key}:mouse", nice(n) + " (Mouse)", title, flat(PRIMEHACK, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
+                yield game(f"rom:{s}:{key}:mouse", name + " (Mouse)", title, flat(PRIMEHACK, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
 def rom_command(s, discs):
     app = SYSTEMS[s][2]; f = discs[0]
     if s in MORE: return flat(app, "-f", "-L", core(s) or f"{CORES}{(MORE[s][4] or ['none'])[0]}_libretro.so", f) if app == RETRO else flat(app, *OTHERS[app][1](f))
@@ -1123,7 +1198,7 @@ def swatch(k):
 
 # --- console colors, and Steam's, after the real hardware, its menu or its logo: background, chosen, accent, and where it says more, stars, letters and cards ("-" is the usual one). The rest follows from those, and what is hard to read is made lighter or darker.
 CONSOLES = {k: v.split() for k, v in dict(
-    gc="#2f2a5e #6358ad #c3bbff #ffb84d", wii="#f1f5f7 #a9e0f5 #00779f", wiiu="#e8eef0 #9ad6ea #006a88", n64="#26272b #1f4aa8 #4fd06a #ffd02e #f3e9e9", n3ds="#0a2227 #145a69 #3fd6e6 #ff8f86", ps2="#04060e #142f7d #5f95ff", xbox360="#e9eae8 #a4d65e #3a7600",
+    gc="#0d0726 #35148c #b18cff #ffa14d #efe8ff #190e42", wii="#ececee #d3f0fb #0084ae - #3f4347 #ffffff", wiiu="#f7fafb #a5dcec #00789c - #22313a #ffffff", n64="#26272b #1f4aa8 #4fd06a #ffd02e #f3e9e9", n3ds="#0a2227 #145a69 #3fd6e6 #ff8f86", ps2="#04060e #142f7d #5f95ff", xbox360="#e9eae8 #a4d65e #3a7600",
     nes="#d6d3cc #bdb8ae #ab0f1a", famicom="#360c13 #7a2230 #ecc57c - #fff0dc", fds="#1d0f10 #6e1a1c #ffd23c", snes="#d8d6df #b9b0dc #4b3c9e", sfc="#dedee2 #c0d2ea #a81c28", gb="#b9c765 #96a946 #1c4a16 #5a4300 #14300f", gbc="#25123c #5b2f90 #6fe3c4", gba="#23235a #4744a8 #a9b8ff",
     vb="#0b0203 #5c0a12 #ff4a48 #ff8a5c #ff9a94", nds="#dfe3e8 #bccbdd #1c579f", switch="#2d2d2d #b8000f #35c8ee", ps1="#cbcbcf #aeb1bc #26417f", ps3="#0f1013 #3b4049 #b9cbe2", psp="#0b1218 #24505f #7fdcf0", xbox="#0a1106 #2f5c12 #9be32b",
     sg1000="#e6ebf0 #bcd2ea #1b57a8", sms="#ededef #d3d5da #b5121f", genesis="#0b0b0d #6a1019 #ff5f58", gg="#15171c #1d4a86 #58d47c #ffd23c", segacd="#0c1018 #1e4080 #7fb4ff", sega32x="#121110 #5c4708 #ffcf2e", saturn="#191b27 #3f4580 #f6b765", dreamcast="#f4f2ee #f9a45a #a84300",
@@ -1133,13 +1208,18 @@ CONSOLES = {k: v.split() for k, v in dict(
     c64="#30257a #4b3fae #b7f08a #ffe27a #c3bcff", amiga="#0a4488 #06285a #ffae5c", msx="#1a1e70 #3a3fb4 #86e2ff", arcade="#0d0719 #4c1674 #ffe23c #ff8fd8", steam="#232830 #3e4f69 #1a9fff - #dfe2e8 #2d333c").items()}
 CONSOLES["3do"] = CONSOLES.pop("threedo"); TITLES = {"Steam": "steam", **{v[0]: k for k, v in SYSTEMS.items() if k in CONSOLES}}      # the tabs with colors of their own
 STEAM_LOOK = " .mast, .mast flowbox { background: #171d24; } .mast button.on { background: none; border-radius: 0; box-shadow: inset 0 -3px 0 #1a9fff; } .mast button.on label { color: #1a9fff; } .go { background: linear-gradient(to right, #4dc732, #1bb24d); border-radius: 3px; } .go label { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.45); }"      # measured in Steam's own window: darker top and bottom, the open page in blue, the green button
+def hot_look(back, ink): w = "window:not(.still) "; return f" {w}button.go:hover, {w}.mast flowboxchild button.on:hover {{ background: {back}; }} {w}button.go:hover label, {w}.mast flowboxchild button.on:hover label {{ color: {ink}; }}"      # under the mouse
+LOOKS = {"Steam": STEAM_LOOK,                                                   # what else makes a console look like itself
+    "GameCube": " .mast button.on, .go { background: linear-gradient(to bottom, #6a35f2, #4a1cc4); box-shadow: 0 0 9px 1px rgba(140,92,255,.75), inset 0 0 0 1px #b18cff; } .mast button.on label, .go label { color: #fff; text-shadow: 0 0 7px rgba(214,196,255,.8); }" + hot_look("linear-gradient(to bottom, #7a49ff, #5a2be0)", "#fff"),      # the console's violet as a neon tube
+    "Wii": " .mast button.on, .go { background: linear-gradient(to bottom, #ffffff 55%, #e9eef1); box-shadow: inset 0 0 0 2px #34beed; } .mast button.on label, .go label { color: #3f4347; }" + hot_look("linear-gradient(to bottom, #e3f7fe 55%, #c4ecfa)", "#2f3337"),      # its menu's white buttons with a light blue ring
+    "Wii U": " .mast button.on, .go { background: linear-gradient(to bottom, #007fa6, #007396); } .mast button.on label, .go label { color: #fff; }" + hot_look("linear-gradient(to bottom, #006a8a, #005d7a)", "#fff")}      # the solid blue of its logo and menu
 @functools.lru_cache(None)
 def console_look(title):
     """A console's colors as a theme."""
     back, chosen, accent, star, ink, card = (CONSOLES[TITLES[title]] + ["-"] * 3)[:6]; day = light(back) > .35; far = "#000000" if day else "#ffffff"; ink = far if ink == "-" else ink
     mix = lambda a, b, t: "#" + "".join(f"{round((x + (y - x) * t) * 255):02x}" for x, y in zip(rgb(a), rgb(b)))
     name, colors, more = own_theme(title, readable([back, card if card != "-" else mix(back, "#ffffff", .55) if day else mix(back, chosen, .22), chosen, mix(chosen, ink, .16), mix(ink, back, .34), mix(ink, back, .12) if ink == far else ink, mix(ink, far, .7), accent, star if star != "-" else "#6b4a00" if day else "#ffd25e"]))
-    return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + (STEAM_LOOK if title == "Steam" else "")}
+    return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + LOOKS.get(title, "")}
 THEMES["steam"] = console_look("Steam")
 
 SMALL = HOME + "/.cache/game-launcher/covers"
@@ -2664,11 +2744,16 @@ class Extras:
         def tile(n):
             def draw(w, c): h = 6 + 3 * n; c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.rectangle(11 - h / 3, 9 - h / 2, h * 2 / 3, h); c.fill()
             a = Gtk.DrawingArea(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER); a.set_size_request(22, 18); a.connect("draw", draw); return a
+        def letters(px):                                                     # these keep their sizes whatever the text size is, and the line its height
+            def draw(w, c):
+                l = w.create_pango_layout("aA"); f = Pango.FontDescription(); f.set_family("sans-serif"); f.set_weight(Pango.Weight.MEDIUM); f.set_absolute_size(px * Pango.SCALE); l.set_font_description(f); r = l.get_pixel_extents()[0]; x = w.get_style_context(); k = x.get_color(x.get_state())
+                c.set_source_rgba(k.red, k.green, k.blue, k.alpha); c.move_to((w.get_allocated_width() - r.width) / 2 - r.x, (w.get_allocated_height() - r.height) / 2 - r.y); PangoCairo.show_layout(c, l)
+            a = Gtk.DrawingArea(valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER); a.set_size_request(34, 18); a.connect("draw", draw); return a
         def line(y, text, store, items):
             row = Gtk.Box(spacing=1, margin_top=2); l = Gtk.Label(label=text, xalign=0, margin_start=10); l.set_size_request(78, -1); l.get_style_context().add_class("note"); row.add(l); menu.attach(row, 0, y, 3, 1)
             for k, face, tip, do in items: b = store[k] = Gtk.Button(tooltip_text=tip); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("mini"); b.connect("clicked", lambda _b, do=do: do()); row.pack_start(b, True, True, 0)
         line(6, "Accent", self.hues, [("", "Theme's own", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Custom\u2026", "Any other color", self.own_tone)])
-        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Text size", self.letters, [(k, n, f"All text in All Games: {k}%", lambda k=k: self.text_size(k)) for k, n in TEXTS]); line(9, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(10, "Settings", self.binder, [("clock", "", "The clock: 12-hour or 24-hour like the system, or always one of them", self.set_clock), ("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
+        line(7, "Grid covers", self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)]); line(8, "Text size", self.letters, [(k, letters(px), f"{n}: all text in All Games at {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))]); line(9, "Sort by", self.orders, [(k, n, "In every view", lambda k=k: self.arrange(k)) for k, n in ORDERS]); line(10, "Settings", self.binder, [("clock", "", "The clock: 12-hour or 24-hour like the system, or always one of them", self.set_clock), ("roms", "ROMs folder\u2026", "Where your ROMs are", lambda: (self.menu.popdown(), self.roms_panel())), ("", "Shortcuts\u2026", "Which key does what", lambda: (self.menu.popdown(), self.shortcuts()))])
         def knob(w, c):                                                      # a switch, in the theme's colors
             on = self.by_console; h = 20; c.translate(1, (w.get_allocated_height() - h) / 2); c.arc(h / 2, h / 2, h / 2, 1.5708, 4.7124); c.arc(38 - h / 2, h / 2, h / 2, -1.5708, 1.5708); c.close_path(); ink = LOOK.get("ink", (.87, .88, .9))
             c.set_source_rgba(*ink, .95 if on else .28); c.fill(); c.arc(38 - h / 2 if on else h / 2, h / 2, 7, 0, 6.2832); c.set_source_rgb(*(LOOK.get("hole", (.09, .094, .106)) if on else ink)); c.fill()
@@ -5304,7 +5389,7 @@ class Launcher(Gtk.Application, Sounds, Night, Details, Achievements, Gear, Savi
         self.panel.close(); d = d.rstrip("/") or d
         if d and "\n" in d or d == "/": self.say("That folder can't be used. Choose another one.", 9); return
         up, n = os.path.split(d)
-        if d and not any(rom_places(d).values()) and any(n.casefold() in called(s) for s in SYSTEMS): d = up      # one console's folder: its games are found from the folder around it
+        if d and not any(rom_places(d).values()) and console_of(n): d = up      # one console's folder: its games are found from the folder around it
         try:
             os.makedirs(DATA, exist_ok=True)
             if d: open(DATA + "/roms-folder.new", "w").write(d + "\n"); os.replace(DATA + "/roms-folder.new", DATA + "/roms-folder")
@@ -5529,6 +5614,7 @@ class Launcher(Gtk.Application, Sounds, Night, Details, Achievements, Gear, Savi
             if hasattr(w, "shown"): show_logo(w, *w.shown)
             elif isinstance(w, Gtk.Container): [again(x) for x in w.get_children()]
         [again(w) for w in (self.tabs, self.rows, c.facts, *(q[0] for q in self.parts.values()))]; c.again(); self.win.queue_draw(); self.tint(); self.lit()
+        was == "GameCube" and self.over != was and GLib.timeout_add(400, lambda: self.win and self.win.queue_draw() and False)      # its glow fades out slowly, and GTK leaves the last of it around the tab
     def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.named()
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
