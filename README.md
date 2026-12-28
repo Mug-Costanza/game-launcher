@@ -72,7 +72,7 @@ Can't decide? Watch the trailer without leaving the window.
 <td valign="top">
 <img src="docs/console-gamecube.webp" alt="GameCube games on an indigo background">
 <h3>Make it yours</h3>
-Pick from 26 themes, or let each console wear its own colors.
+Pick from 32 themes, or let each console wear its own colors.
 </td>
 <td valign="top">
 <img src="docs/channels.webp" alt="Large covers in two rows">

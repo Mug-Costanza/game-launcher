@@ -35,7 +35,7 @@ While this repository is private and has no downloads, `./make-setup.sh` makes t
 | `package/` | The `.deb`'s description, menu entries and copyright note |
 | `make-setup.sh` | Makes `All-Games.deb` and the one-file setup |
 
-A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them.
+A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them. What else makes it recognizable, such as its Play button, is in `LOOKS`, and the consoles in `WORN` are themes too.
 
 ## Making a release
 
