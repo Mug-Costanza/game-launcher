@@ -1062,6 +1062,7 @@ def under_mouse(p, fill=None, steam=False):
     q = lambda *l, c, more="": ", ".join(w + x for x in l) + f" {{ background: {c}; {more}}} "
     return (q("list row.under", "flowboxchild.under", c=row) + q("button:hover", "button.aim.under", ".mast button:hover", ".guide button:hover", ".guide button.do.aim.under", "button.osk.aim.under", ".star.on:hover", ".arrow:hover", "popover .wide:hover", "popover button:hover", *([".mast button.on:hover"] if steam else []), c=h) + q("button.on:hover", ".go:hover", "popover .wide.on:hover", "button.on.aim.under", *([] if steam else [".mast button.on:hover"]), c=on)
         + f"{w}button:hover label {{ color: {ink}; }} {w}.star.on:hover label, {w}button:hover .key {{ color: {solid(p)[8]}; }} " + ("" if not steam else f"{w}.mast button.on:hover label {{ color: #1a9fff; }} {w}.go:hover {{ background: linear-gradient(to right, #6fe653, #35d46b); }} ")
+        + f"button.open, .mast button.open, {w}button.open:hover, {w}.mast button.open:hover {{ background: {h}; box-shadow: inset 0 0 0 2px {solid(p)[4]}; }} button.open label {{ color: {ink}; }} button.open .key {{ color: {solid(p)[8]}; }} "
         + "window.editor button:hover { background: #4a4e56; } window.editor button.on:hover { background: #28517a; } window.editor button:hover label { color: #ffffff; }")
 def accented(a, p):
     """What a chosen accent colors besides the theme's own small parts: the open tab, Play and what is switched on get as much of it as their letters allow, and the chosen game an edge."""
@@ -2568,7 +2569,7 @@ class Extras:
         p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.trying = False; self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
-        self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
+        self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); self.panel.connect("hide", lambda *_: hasattr(self, "sifter") and self.opened(self.sifter, False)); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
     def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(236, self.win.get_allocated_height() - 668))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
@@ -4378,6 +4379,7 @@ class Details:
             if line: line[0].head = head
         n = sum(self.passes(g) for g in here); none = sum(not self.facts.get(g["id"], {}).get("genres") for g in here); rows.append([self.update_choice("Clear filter", lambda: (self.unsift(), self.sift_panel())), self.update_choice("Done", self.panel.close)]); [b.set_margin_top(12) for b in rows[-1]]; rows[-1][0].set_sensitive(bool(self.sift)); done = rows[-1][1]
         self.panel.open("Filter", rows, f"{n} game{'s' * (n != 1)} in {self.group}" + (f" with {self.shown.strip()} in the name" if self.shown.strip() else "") + (f". Nothing is known about {none} of them, so only what you played counts for those." if none else ""), wide=600, first=aim if aim and aim.get_sensitive() else chosen or next((b for r in rows for b in r if b.get_sensitive()), done), down=at)
+        self.opened(self.sifter, True)
     # --- the user's own collections
     def fit_name(self, t): t = " ".join("".join(c for c in t if c.isprintable()).split())[:40].strip() if isinstance(t, str) else ""; return t if t and same(t) not in TAKEN else ""
     def collect(self, g=None, first=0, down=0):
@@ -4728,11 +4730,11 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
         b = Gtk.Button(label="Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
-        b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
+        self.adder = b = Gtk.Button(label="Add game", can_focus=False); self.tip(b, lambda: f"Add any program or game file{self.paren('add')}, or drop it on this window"); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = Gtk.Button(label="ROMs", can_focus=False); self.tip(b, lambda: "Open the ROMs folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = Gtk.Button(label="Find artwork", can_focus=False, tooltip_text="Look for missing covers now"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = Gtk.Button(label="Covers", can_focus=False); self.tip(b, lambda: "Choose covers yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
-        self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
+        self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
         for n, (k, name) in enumerate(VIEWS):
             self.faces.add_named(view_icon(k), k); b = self.picks[k] = Gtk.Button(); self.tip(b, lambda k=k: self.of(k) or None); v2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); v2.add(view_icon(k, 2.4)); v2.add(Gtk.Label(label=f"{n + 1}  {name}" if n < 9 else name)); b.add(v2); b.connect("clicked", lambda _b, k=k: (self.menu.popdown(), self.look(k), self.normal())); faces.attach(b, n % 4, n // 4, 1, 1)
@@ -4820,7 +4822,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def add_game(self, file=None, edit=None):
         """The window for games that nothing else finds: choose a file or an installed program, check the name, done."""
         if self.adding: file and self.adding.take(file); self.adding.present(); return
-        d = self.adding = Gtk.Window(title="Add game", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.get_style_context().add_class("editor"); g = Gtk.Grid(row_spacing=10, column_spacing=12, margin=18); d.add(g); mine = own_list(); d.o = {}; d.busy = False
+        self.opened(self.adder, True); d = self.adding = Gtk.Window(title="Add game", transient_for=self.win, modal=True, resizable=False, destroy_with_parent=True, window_position=Gtk.WindowPosition.CENTER_ON_PARENT); d.connect("destroy", lambda *_: self.opened(self.adder, False)); d.get_style_context().add_class("editor"); g = Gtk.Grid(row_spacing=10, column_spacing=12, margin=18); d.add(g); mine = own_list(); d.o = {}; d.busy = False
         folders = [int(x) for x in (os.listdir(DATA + "/windows") if os.path.isdir(DATA + "/windows") else []) if x.isdigit()]; d.id = fresh = str(max([int(k) for k in mine if k.isdigit()] + folders + [0]) + 1); y = 0
         def row(text, w): nonlocal y; l = Gtk.Label(label=text, xalign=0); g.attach(l, 0, y, 1, 1); g.attach(w, 1, y, 1, 1); y += 1; w.l = l; return w
         d.which = Gtk.ComboBoxText(); d.which.append("", "A new game"); [d.which.append(k, "Change: " + v["name"]) for k, v in sorted(mine.items(), key=lambda x: x[1]["name"].casefold())]
@@ -4900,12 +4902,15 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         def got(_w, _c, _x, _y, data, _i, _t):
             f = [GLib.filename_from_uri(u)[0] for u in data.get_uris() if u.startswith("file:")]; f and use(f[0])
         w.connect("drag-data-received", got)
+    arts = 0                                                                    # how many Game Artwork windows are open
+    def opened(self, b, on): q = b.get_style_context(); (q.add_class if on else q.remove_class)("open")      # a button of the top bar stays marked as long as what it opened is there, however it was opened and closes
     def artwork(self, g=None):
         """Open the Game Artwork window, at once for the game given. What is chosen there shows here when this window is in front again."""
         try: p = subprocess.Popen([ARTWORK, *(["--game", g["id"]] if g and g["group"] != "Emulators" else [])], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         except OSError as e: self.say(f"Game Artwork couldn't open: {e.strerror}.", 5); return
-        self.arting = True; self.say(f"Opening the covers for {g['name']}…" if g and g["group"] != "Emulators" else "Opening Game Artwork…", 3)
-        def work(): p.wait(); GLib.idle_add(lambda: self.win and self.refresh() and False)
+        self.arts += 1; self.opened(self.covers, True); self.arting = True; self.say(f"Opening the covers for {g['name']}…" if g and g["group"] != "Emulators" else "Opening Game Artwork…", 3)
+        def closed(): self.arts -= 1; self.arts or self.opened(self.covers, False); self.win and self.refresh(); return False
+        def work(): p.wait(); GLib.idle_add(closed)
         threading.Thread(target=work, daemon=True).start()
     def find_art(self):
         """The button: look for every missing or blurry cover now, also those that were looked for lately, and say what came of it."""
