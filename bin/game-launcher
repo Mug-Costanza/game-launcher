@@ -930,10 +930,10 @@ CSS = b"""
 window, .grid, flowbox, scrolledwindow, viewport, list { background: #17181b; } * { color: #ddd; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; } entry:focus { border-color: #6b7280; }
 button { background: none; border: none; box-shadow: none; border-radius: 99px; padding: 4px 12px; text-shadow: none; } button:hover { background: #26292e; } button.on { background: #33373e; } button.on label { color: #fff; } button.aim, entry.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; }
 list { padding: 8px; } .go { background: #33373e; padding: 10px 30px; } .go label { color: #fff; font-weight: bold; font-size: 13pt; } .go:hover { box-shadow: inset 0 0 0 2px #8fc7ff; } .do { background: #26292e; padding: 8px 18px; } .fact { font-size: 11pt; color: #ddd; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } .count { color: #8fc7ff; font-size: 9pt; } .name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; }
-flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; } flowboxchild:hover { background: #202226; } flowboxchild:focus { background: #343a44; } flowboxchild:selected { background: #343a44; }
+flowboxchild { padding: 6px; border-radius: 12px; outline: none; background: none; transition: none; } flowboxchild:hover { background: #202226; } flowboxchild:focus { background: #343a44; } flowboxchild:selected { background: #343a44; }
 scrolledwindow undershoot, scrolledwindow overshoot { background: none; border: none; box-shadow: none; } scrolledwindow, viewport { background: #17181b; border: none; }
 .title { color: #f2f3f5; font-weight: bold; font-size: 17pt; } .star { font-size: 15pt; padding: 0 8px; } .star.on { background: none; } .star.on label { color: #ffcc40; } .view { padding: 4px 8px; } .sort { color: #8b9099; font-size: 9pt; padding: 2px 8px; } .sort label { color: #8b9099; }
-list, list row { background: #17181b; } list row { padding: 3px 10px; border-radius: 8px; outline: none; } list row:hover { background: #202226; } list row:focus, list row:selected { background: #343a44; }
+list, list row { background: #17181b; } list row { padding: 3px 10px; border-radius: 8px; outline: none; transition: none; } list row:hover { background: #202226; } list row:focus, list row:selected { background: #343a44; }
 .title.big { font-size: 22pt; } .note.big { font-size: 12pt; color: #a7adb7; } .dice { background: #26292e; margin-right: 6px; } .dice:hover { background: #343a44; } .arrow { font-size: 30pt; padding: 0 14px 6px 14px; margin: 8px; background: rgba(35,37,41,.85); } .arrow:hover { background: #343a44; } .guide { background: #202226; border: 1px solid #3a3e46; border-radius: 14px; padding: 18px 26px; } .guide label { font-size: 10pt; } .key { color: #8fc7ff; font-weight: bold; }
 popover, popover.background { background: #202226; border: 1px solid #3a3e46; border-radius: 12px; padding: 8px; } popover button { border-radius: 10px; padding: 10px 12px; } popover button:focus { background: #343a44; } popover button label { font-size: 9pt; }
 popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12px; background: #26292e; } popover .wide:hover, popover .wide:focus, popover .wide.on { background: #343a44; } popover .wide .loud { font-size: 11pt; font-weight: bold; } popover scrolledwindow, popover viewport { background: none; } colorbutton button { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 4px; } checkbutton check { background: #232529; border: 1px solid #34373d; } combobox button { background: #232529; border: 1px solid #34373d; border-radius: 8px; }
@@ -1977,7 +1977,7 @@ class Page(Gtk.Box):
 class Pad:
     """A game controller, read straight from the kernel's joystick devices, and only while the window is in front. Needs no extra rights: it uses what this user may read."""
     BUTTONS = {0x130: "play", 0x131: "back", 0x133: "random", 0x134: "favorite", 0x136: "system-", 0x137: "system+", 0x13a: "view+", 0x13b: "options", 0x13d: "menu", 0x13e: "theme+"}      # and the right stick, pushed sideways: "tilt"
-    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.pulled = 0; self.pulling = None; self.watch = None; self.root = "/dev/input"; self.decks = {}; self.raw = "/dev/hidraw*"; self.last = ("", 0); self.again = False; self.kind = ""; self.steady = lambda: False
+    def __init__(self, act): self.act = act; self.open = {}; self.held = None; self.timer = self.run = self.pulled = 0; self.pulling = None; self.watch = None; self.root = "/dev/input"; self.decks = {}; self.raw = "/dev/hidraw*"; self.last = ("", 0); self.again = False; self.kind = ""; self.steady = lambda: False
     def on(self, front):
         if front and not self.watch: self.watch = Gio.File.new_for_path(self.root).monitor_directory(0, None); self.watch.connect("changed", lambda *_: GLib.timeout_add(400, self.look)); self.look()
         elif not front and self.watch: self.watch.cancel(); self.watch = None; [self.drop(p) for p in list(self.open)]; [self.leave(p) for p in list(self.decks)]
@@ -2075,11 +2075,11 @@ class Pad:
         def again(): self.pulled = GLib.timeout_add(170, again); self.act(what); return False
         if what: self.act(what); self.pulled = GLib.timeout_add(450, again)
     def hold(self, way):
-        """A held direction repeats, after a pause, like a key, and faster and faster among the games: from 10 to about 40 a second."""
+        """A held direction repeats, after a pause, like a key, and faster and faster among the games: from 14 to about 40 a second, and then two games at a time."""
         if way == self.held: return
-        self.held = way; self.timer and GLib.source_remove(self.timer); self.timer = 0; wait = [100.]
-        def again(): wait[0] = 75. if self.steady() else max(24., wait[0] * .93); self.timer = GLib.timeout_add(int(wait[0]), again); self.again = True; self.act(self.held); self.again = False; return False
-        if way: self.act(way); self.timer = GLib.timeout_add(380, again)
+        self.held = way; self.timer and GLib.source_remove(self.timer); self.timer = self.run = 0; wait = [72.]
+        def again(): wait[0] = 75. if self.steady() else max(24., wait[0] * .9); self.run += 1; self.timer = GLib.timeout_add(int(wait[0]), again); self.again = True; self.act(self.held); self.again = False; return False
+        if way: self.act(way); self.timer = GLib.timeout_add(300, again)
 
 # What a key can do: a name for it, what it says in the list, and its usual keys. The key handler, the help, the tooltips and the hints all read this.
 # A key is written as GTK names it, with Ctrl+ or Shift+ before it; "g t" is g and then t. Arrows, Enter, Esc, Home, End and Page Up and Down are fixed.
@@ -2199,7 +2199,7 @@ class Panel(Gtk.EventBox):
         if self.list:
             box = whole; q = self.list; ready = [False]
             def there(*_):
-                if not ready[0]: ready[0] = True; GLib.idle_add(back, 40)
+                if not ready[0]: ready[0] = True; GLib.timeout_add(1, back, 40)      # not when idle: a lot of drawing would hold that up
             def back(more):                                                  # on a busy computer the list may not have its height yet: then a little later
                 if self.list is not q: return False
                 v = q.get_vadjustment()
@@ -4042,7 +4042,7 @@ class Launcher(Gtk.Application, Details, Achievements, Saving, Updates, Extras, 
         items = self.flat(); self.put(self.mark if self.mark in items else items[0]) if items else self.win.set_focus(None)
     def put(self, c):
         """Choose a cell or row, and bring it into view once it has its place."""
-        self.mark = c; c.grab_focus(); GLib.timeout_add(30, self.reveal, c)
+        self.mark = c; c.grab_focus(); self.reveal(c); GLib.timeout_add(30, self.reveal, c)      # at once, or a held direction would run out of sight; and again, for what has no place yet
     def reveal(self, c):
         if self.mark is c and c.get_mapped():
             sc = self.lscroll if self.view == "list" else self.scroll; at = c.translate_coordinates(sc.get_child().get_child(), 0, 0)
@@ -4174,10 +4174,10 @@ class Launcher(Gtk.Application, Details, Achievements, Saving, Updates, Extras, 
         if a == "options" and not self.menu.get_visible(): self.typing() and self.normal(); self.game_menu(); return
         if a == "menu": self.settle(); (self.menu.popdown(), self.normal()) if self.menu.get_visible() else self.menu.popup(); return
         if self.menu.get_visible(): self.menu_key({"play": "Return"}.get(a, a.capitalize())); return
-        self.typing() and self.normal(); stopped = self.settle()
+        self.typing() and self.normal(); stopped = self.settle(); n = 2 if self.pad.again and self.pad.run > 24 and (self.view == "list" or self.view in Covers.LINE) else 1      # one row at a time in Grid and the walls
         if a == "play": stopped or self.play()
-        elif a == "up": self.rise(lambda: self.go(a, 1, True), self.pad.again)
-        elif a in ("left", "right", "down"): self.go(a, 1, True)
+        elif a == "up": self.rise(lambda: self.go(a, n, True), self.pad.again)
+        elif a in ("left", "right", "down"): self.go(a, n, True)
         elif a in ("random", "favorite"): getattr(self, a)()
         else: n = 1 if a[-1] == "+" else -1; {"system": lambda: (setattr(self, "cur", self.here_id()), self.section(n)), "letter": lambda: self.letter(n), "view": lambda: self.turn(n)}[a[:-1]]()
     def clear(self): self.cur = self.here_id(); self.search.set_text(""); self.shown and self.show(); self.normal()
