@@ -3407,7 +3407,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
@@ -4835,6 +4835,19 @@ def look_films(games, web):
         f = archived(g, [searched(g), *([pages[i].split(" (")[0]] if i in pages else []), *x.get("called", ())], {k for k, v in PLAYED_ON.items() if v & x.get("on", set())}, x.get("year") or web.get(i, {}).get("year", 0), " ".join(spelled(" ".join(web.get(i, {}).get(k, "") for k in ("made", "published")))).split())
         if f: out[i]["archive"] = f
     return out
+VIDEOS = ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mpg", ".mpeg", ".wmv", ".ogv", ".flv", ".ts", ".3gp"
+def is_video(f): return os.path.splitext(f)[1].lower() in VIDEOS and os.path.isfile(f)
+def shows(G, f):
+    """Whether a file has a picture that can be played. Called in a thread."""
+    p = None
+    try:
+        p = G.parse_launch("filesrc name=f ! decodebin ! videoconvert ! appsink name=o sync=false max-buffers=1 caps=video/x-raw"); p.get_by_name("f").set_property("location", f); p.set_state(G.State.PLAYING); o = p.get_by_name("o"); end = time.monotonic() + 10
+        while time.monotonic() < end:
+            if o.emit("try-pull-sample", 200 * G.MSECOND): return True
+            if o.get_property("eos") or p.get_bus().pop_filtered(G.MessageType.ERROR): return False
+    except Exception as e: print("video file:", repr(e), file=sys.stderr)
+    finally: p and p.set_state(G.State.NULL)
+    return False
 def local_films(games):
     """{id: file} for ROMs whose video another program put on this computer: ES-DE, EmuDeck, RetroPie or Skyscraper. They name it like the ROM."""
     out, there, tops = {}, {}, [os.path.realpath(r) for r in roms()]
@@ -5259,7 +5272,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.trails = s.get("trailers") is True; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.casting = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), LINGER[0][0]); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -5280,7 +5293,7 @@ class Details:
             web, disk = dict(self.web), dict(self.disk)
             def reel():
                 """The player is only loaded once there is something to play."""
-                if self.films is None and any(x.keys() & {"trailer", "archive", "film"} for x in (*web.values(), *disk.values())): self.films = player() or False; self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game()) and False)
+                if self.films is None and (self.cast or any(x.keys() & {"trailer", "archive", "film"} for x in (*web.values(), *disk.values()))): self.films = player() or False; self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game()) and False)
             try:
                 steam = {int(g["id"][6:]) for g in games if re.fullmatch(r"steam:\d{1,10}", g["id"])}; now = steam, [(f, os.stat(f).st_mtime_ns) for f in app_files()]
                 if now != self.files:
@@ -5334,8 +5347,9 @@ class Details:
         self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
     # --- a trailer: only when its button is pressed, and gone with its panel
     def film_of(self, g):
-        """The address of a game's trailer, or None: a video on this computer first, then Steam's store, then the Internet Archive."""
-        f = self.facts.get(g["id"], {}) if g else {}
+        """The address of a game's trailer, or None: the user's own first, then a video that another program put on this computer, then Steam's store, then the Internet Archive."""
+        f = self.facts.get(g["id"], {}) if g else {}; mine = self.cast.get(g["id"]) if g else None
+        if mine == "" or mine and os.path.isfile(mine): return GLib.filename_to_uri(mine, None) if mine else None      # the user's own choice: a video, or none at all
         if f.get("film"): return GLib.filename_to_uri(f["film"], None)
         return None if not self.online else TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
     def has_trailer(self, g): return bool(self.films and self.film_of(g))
@@ -5347,6 +5361,38 @@ class Details:
         g = g or self.here()
         if not self.has_trailer(g): return
         self.settle(); uri = self.film_of(g); self.film = Film(self, self.films, g, uri, "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Steam store")
+    def recast(self, g, f):
+        """f: the video file that is this game's trailer from now on, "" for none, None for the usual one. The file stays where it is."""
+        self.cast.pop(g["id"], None)
+        if f is not None: self.cast[g["id"]] = f
+        self.save(); b = self.behind; b.bad.pop(g["id"], None); b.stop(); b.key = None; self.page.g and self.page.which(self.page.g); self.shelf.tooled(); b.look()
+    def film_panel(self, g=None, note=""):
+        """A game's trailer: choose another one, none, or the usual one again."""
+        g = g or self.here()
+        if self.films is None: self.films = player() or False
+        if not g or not self.films: g and self.say("Trailers can't play: GStreamer, the part of the system that plays them, isn't complete on this computer", 6); return
+        i = g["id"]; mine = self.cast.get(i); uri = self.film_of(g); own = bool(mine) and os.path.isfile(mine)
+        now = f"Now: {os.path.basename(mine)}, your own." if own else "Now: none, as you chose." if mine == "" else f"Your video {os.path.basename(mine)} isn't there anymore, so the usual one plays." if mine and uri else f"Your video {os.path.basename(mine)} isn't there anymore." if mine else "Now: the one All Games found." if uri else "All Games found no trailer for this game."
+        rows = [self.choice("Choose a video file\u2026", lambda: self.film_choose(g)), *([self.choice("Watch it", lambda: self.trailer(g))] if uri else []), *([self.choice("The usual one again", lambda: (self.recast(g, None), self.film_panel(g)))] if mine is not None else []), *([self.choice("No trailer for this game", lambda: (self.recast(g, ""), self.film_panel(g)))] if uri else []), self.choice("Close", self.panel.close)]
+        self.settle(); self.panel.open("Trailer: " + g["name"], rows, note or now + " You can also drag a video file onto this window. It isn't copied, so leave it where it is.", wide=440, after=lambda: setattr(self, "casting", None)); self.casting = g
+    def film_choose(self, g):
+        c = Gtk.FileChooserNative(title="Choose a trailer: " + g["name"], transient_for=self.win, action=Gtk.FileChooserAction.OPEN); f = Gtk.FileFilter(); f.set_name("Videos"); [f.add_pattern("*" + x) for x in (*VIDEOS, *map(str.upper, VIDEOS))]; c.add_filter(f); d = os.path.expanduser("~/Videos"); os.path.isdir(d) and c.set_current_folder(d)
+        got = c.get_filename() if c.run() == Gtk.ResponseType.ACCEPT else ""; c.destroy(); got and self.film_take(g, got)
+    def film_take(self, g, f):
+        self.panel.get_visible() and self.panel.tell("Reading\u2026")
+        def work():
+            ok = shows(self.films, f)
+            def done():
+                if not self.win: return False
+                ok and self.recast(g, f); self.film_panel(g, "" if ok else f"{os.path.basename(f)} can't be played as a video."); return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+    def film_dropped(self, f):
+        if self.films is None: self.films = player() or False
+        g = self.casting or (self.here() if not self.panel.get_visible() else None)
+        if not self.films or not g: self.panel.get_visible() and self.panel.tell("Close this first, and choose the game that the video is for."); return
+        if self.casting: self.film_take(g, f); return
+        self.settle(); self.panel.open(f"Is this the trailer for {g['name']}?", [[self.update_choice("Yes", lambda: self.film_take(g, f)), self.update_choice("No", self.panel.close)]], os.path.basename(f), wide=440)
     def set_linger(self, v):
         """Whoever chooses how long to wait wants trailers."""
         self.linger = v; self.trails = self.trails or not self.trailless(); self.save(); self.lit(); self.behind.look()
@@ -5355,7 +5401,7 @@ class Details:
         self.say("Rest on a game in List or Spotlight for a moment, and its trailer plays" if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
     def trailless(self):
         """What is missing for them, or nothing."""
-        return "" if self.online else "Needs \u201cLook up details online\u201d: Settings, Games"
+        return "" if self.online or any(self.cast.values()) else "Needs \u201cLook up details online\u201d: Settings, Games"
     def trail_lit(self):
         """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
         b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or ("On. They play in List and Spotlight, without sound" if on else "Off. Play behind the picture in List and Spotlight")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
@@ -6248,6 +6294,8 @@ class Sounds:
             if at and 0 <= at[1] < row[0].get_parent().get_allocated_height(): return n
     def dropped(self, files, x, y):
         """Files that were dropped on the window. Sounds go to the line they were dropped on, or where their names say; else it asks. Anything else is a game."""
+        film = next((f for f in files if is_video(f)), None)
+        if film and not self.own_rows: self.film_dropped(film); return
         l = [f for f in files if is_sound(f)] if not (len(files) == 1 and os.path.isdir(files[0]) and self.own_rows) else [f for f in sorted(glob.glob(glob.escape(files[0]) + "/*")) if is_sound(f)]
         if not l:
             if self.own_rows and self.panel.get_visible(): self.panel.tell(f"{os.path.basename(files[0].rstrip('/'))} isn't a sound file.")
@@ -6463,7 +6511,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "linger": self.linger, "films": self.cast, "fetch": self.fetch, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind

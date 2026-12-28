@@ -120,6 +120,8 @@ The launcher looks for them by itself, together with the details. Not every game
 
 Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. When you rest on a game in List or Spotlight for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
+**Another trailer for a game**: open the game's menu and press **Choose the trailer**, or drag a video file onto the window while the game is chosen. The usual one, or none at all, is one press away there too. The video isn't copied, so leave it where it is.
+
 <p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
 | | Keys | Xbox controller |
