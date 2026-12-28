@@ -4746,17 +4746,17 @@ class Night:
 
 # --- sounds: all of them are worked out here, from the numbers in these tables
 # Menu sounds. A style: what sounds along with every tone (times its Hz, strength, how much sooner it fades), above which Hz it gets duller, and its sounds.
-# A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz.
+# A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz, or from one such number to another. After the sounds, for a style with a room: how loud that is, and its ms.
 RINGS = {
-    "soft": (((2, .42, 1.5), (3, .20, 2.2)), 1000, {
-        "move": (-19, 5, ((0, 216, 188, 1, 4, 15, 0), (0, 0, 420, .5, 3, 7, 0))),
-        "tab": (-18, 3, ((0, 175, 175, .8, 6, 26, 0), (30, 208, 206, 1, 7, 38, 0), (0, 0, 500, .5, 8, 18, 0))),
-        "open": (-17, 3, ((0, 196, 196, .8, 5, 34, 0), (48, 247, 246, 1, 7, 62, 0), (0, 0, 420, .4, 3, 9, 0))),
-        "back": (-17.5, 3, ((0, 233, 232, .8, 5, 30, 0), (46, 185, 183, 1, 7, 55, 0), (0, 0, 400, .4, 3, 9, 0))),
-        "favorite": (-17, 2, ((0, 262, 262, .9, 9, 90, -.25), (16, 330, 330, .6, 12, 105, .25), (0, 131, 131, .5, 8, 60, 0))),
-        "unfavorite": (-18, 2, ((0, 262, 233, 1, 7, 45, 0), (0, 131, 117, .5, 7, 40, 0), (0, 0, 350, .3, 3, 9, 0))),
-        "start": (-13, 1, ((0, 73.4, 73.4, .55, 150, 420, 0), (0, 147, 147, 1, 130, 400, -.3), (50, 220, 220, .8, 170, 380, .3), (110, 294, 294, .42, 210, 360, 0), (0, 0, 420, .5, 190, 230, 0))),
-        "cant": (-17, 2, ((0, 139, 124, 1, 5, 24, 0), (88, 131, 117, .8, 5, 30, 0), (0, 0, 300, .5, 3, 9, 0)))}),
+    "deep": (((2, .62, 1.05), (3, .40, 1.2), (4, .16, 1.4)), 420, {            # of the same stuff as the background with that name: pushes and thuds, as if through a wall
+        "move": (-22, 5, ((0, 88, 80, 1, 10, 24, 0), (0, 0, (300, 150), .9, 9, 20, 0))),
+        "tab": (-20, 3, ((0, 84, 78, .8, 12, 42, -.6), (38, 84, 78, .8, 14, 52, .6), (0, 0, (330, 170), .9, 14, 46, 0))),
+        "open": (-18.5, 3, ((0, 70, 90, 1, 17, 80, 0), (0, 0, (130, 420), 1., 17, 85, 0))),
+        "back": (-19, 3, ((0, 92, 66, 1, 13, 72, 0), (0, 0, (400, 120), 1., 13, 70, 0))),
+        "favorite": (-18, 2, ((0, 80, 84, .75, 16, 62, -.3), (150, 80, 86, 1, 24, 95, .3), (0, 0, (180, 330), .6, 16, 60, 0), (150, 0, (180, 400), .8, 24, 90, 0))),
+        "unfavorite": (-19, 2, ((0, 84, 56, 1, 18, 115, 0), (0, 0, (320, 100), .9, 18, 105, 0))),
+        "start": (-17, 1, ((0, 58.3, 58.3, .8, 22, 170, 0), (30, 58.3, 60.5, 1, 330, 400, 0), (60, 87.3, 87.3, .55, 400, 380, -.4), (60, 116.5, 118, .5, 430, 390, .4), (0, 0, (110, 560), 1.3, 380, 360, 0))),
+        "cant": (-18, 2, ((0, 66, 57, 1, 8, 27, 0), (0, 0, (220, 120), .9, 8, 22, 0)))}, (.55, 330)),
     "wood": (((3.9, .20, 3.4), (2, .16, 1.8)), 1500, {
         "move": (-19, 5, ((0, 330, 322, 1, 2.5, 13, 0), (0, 0, 800, .5, 2, 4, 0))),
         "tab": (-18, 3, ((0, 262, 260, .8, 3, 22, 0), (34, 311, 309, 1, 3, 30, 0), (0, 0, 700, .5, 2, 5, 0))),
@@ -4789,21 +4789,30 @@ AIRS = {
         (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
         (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
         (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
-RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("soft", "Soft"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("hum", "Hum"), ("air", "Air"), ("deep", "Deep"))}
+RINGS["short"] = RINGS["deep"][0], 480, {n: (peak, many, tuple((a * .75, f, to, much, max(7, rise * .6), fade * .6, pan) for a, f, to, much, rise, fade, pan in parts)) for n, (peak, many, parts) in RINGS["deep"][2].items()}, (.22, 170)      # the same, closer by
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("short", "Short"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("deep", "Deep"), ("hum", "Hum"), ("air", "Air"))}
 def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
 def ring(style, name, turn=0, R=RINGRATE):
     """One menu sound, as 16-bit stereo. turn: which of its slightly different ones."""
-    over, dull, all_ = RINGS[style]; peak, many, parts = all_[name]; bend = 2 ** ((0, 30, -26, 52, -48)[turn % many] / 1200); size = int(R * max(p[0] + p[4] + 6.5 * p[5] for p in parts) / 1000); sides = [0.] * size, [0.] * size; rnd = random.Random(name + str(turn)); w = 2 * math.pi / R; L, Q = sides
+    over, dull, all_, *room = RINGS[style]; wet, tail = room[0] if room else (0, 0); peak, many, parts = all_[name]; bend = 2 ** ((0, 30, -26, 52, -48)[turn % many] / 1200); size = int(R * max(p[0] + p[4] + 6.5 * p[5] for p in parts) / 1000) + int(R * tail * .8 / 1000); sides = [0.] * size, [0.] * size; rnd = random.Random(name + str(turn)); w = 2 * math.pi / R; L, Q = sides
     for start, f, to, much, rise, fade, pan in parts:
-        a = int(start * R / 1000); up = max(1, int(rise * R / 1000)); k = math.exp(-1000 / (fade * R)); slide = 0. if to == f or not f else (f - to) * bend; f0 = to * bend; l, r = (much * math.cos((side + 1) * math.pi / 4) * 1.4142 for side in (pan, -pan))
+        open_, to = to if type(to) is tuple else (to, to); a = int(start * R / 1000); up = max(1, int(rise * R / 1000)); k = math.exp(-1000 / (fade * R)); slide = 0. if to == f or not f else (f - to) * bend; f0 = to * bend; l, r = (much * math.cos((side + 1) * math.pi / 4) * 1.4142 for side in (pan, -pan))
         for times, loud, soon in (((1, 1, 1), *over) if f else ((0, 2.4, 1),)):
-            k2 = k ** soon; ph = low = low2 = 0.; env = 1.; env2 = loud / (1 + (f0 * times / dull) ** 2 / 4); c = 1 - math.exp(-w * to)
+            k2 = k ** soon; ph = low = low2 = 0.; env = 1.; env2 = loud / (1 + (f0 * times / dull) ** 2 / 4); c = 1 - math.exp(-w * to); c2 = 1 - math.exp(-w * open_) - c
             for i in range(a, size):
                 n = i - a; e = env2 if n >= up else env2 * (.5 - .5 * math.cos(math.pi * n / up))
                 if f: ph += w * times * (f0 + slide * env); v = math.sin(ph) * e
-                else: low += c * (rnd.random() * 2 - 1 - low); low2 += c * (low - low2); v = low2 * e
+                else: q = c + c2 * env; low += q * (rnd.random() * 2 - 1 - low); low2 += q * (low - low2); v = low2 * e
                 L[i] += v * l; Q[i] += v * r; env *= k; env2 *= k2
                 if not i & 1023: nap()
+    for s, lengths in zip(sides, ((29, 37, 43, 53), (31, 35, 47, 51))) if wet else ():      # the room: four echoes of echoes, each duller than the one before
+        c = 1 - math.exp(-w * 260); add = [0.] * size
+        for ms in lengths:
+            n = int(ms * R / 1000); g = 10 ** (-3 * ms / tail); line = [0.] * n; low = 0.
+            for i, v in enumerate(s):
+                k = i % n; x = line[k]; low += c * (x - low); line[k] = v + low * g; add[i] += x
+                if not i & 1023: nap()
+        s[:] = [v + wet * .5 * x for v, x in zip(s, add)]
     c = 1 - math.exp(-w * dull * 2.5); end = int(R * .01); out = array.array("h", bytes(size * 4))
     for s in sides:                                                            # all of it a little duller, without the push that a sound makes when it isn't even around zero
         x = y = z = 0.; h = 1 - math.exp(-w * 25)
@@ -4847,7 +4856,7 @@ def air(style, layer):
     top = 10 ** ((level + gain) / 20) * 32767 / math.sqrt(sum(v * v for s in sides for v in s) / (2 * size))
     for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
     return out.tobytes()
-OWNNAMES = (*RINGS["soft"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
+OWNNAMES = (*RINGS["deep"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
 def own_sounds():
     """{name: file} of the user's own sounds."""
     try: l = sorted(os.listdir(DATA + "/sounds"))
@@ -4960,7 +4969,7 @@ class Chimes(threading.Thread):
         if bedstyle != self.bedstyle or bedstyle == "own": self.bedstyle = bedstyle; self.layers = None; self.drop("bed"); self.gain = 0.; self.goal and self.fade(self.goal, 1.)
     def ready(self):
         """Forget the old sounds; the new ones are made when there is time, or when one is needed."""
-        made = self.made = {}; self.base = self.style if self.style in RINGS else "soft"; self.rate = 48000 if self.style == "own" else RINGRATE; self.left = [(n, t) for n, x in RINGS[self.base][2].items() for t in range(x[1])]; self.later = []; self.reading = self.style == "own"
+        made = self.made = {}; self.base = self.style if self.style in RINGS else "deep"; self.rate = 48000 if self.style == "own" else RINGRATE; self.left = [(n, t) for n, x in RINGS[self.base][2].items() for t in range(x[1])]; self.later = []; self.reading = self.style == "own"
         def read():
             got = []
             for n, f in own_sounds().items():
@@ -5020,7 +5029,7 @@ class Chimes(threading.Thread):
         l, rate, trim = None, 32000, 1.
         if style == "own": f = own_sounds().get("background"); d = f and decoded(self.G, f, rate, 120); d = d and own_air(d, rate); l, trim = ([d[0]], d[1]) if d else (None, 1.)
         if not l:
-            real = style if style in AIRS else "hum"; _, rate, layers = AIRS[real]; top = os.path.dirname(LOG) + "/game-launcher-air"; f = f"{top}/{real}-{hashlib.sha1(repr((AIRS[real], 1)).encode()).hexdigest()[:12]}.pcm"; sizes = [x[0] * rate * 4 for x in layers]
+            real = style if style in AIRS else "deep"; _, rate, layers = AIRS[real]; top = os.path.dirname(LOG) + "/game-launcher-air"; f = f"{top}/{real}-{hashlib.sha1(repr((AIRS[real], 1)).encode()).hexdigest()[:12]}.pcm"; sizes = [x[0] * rate * 4 for x in layers]
             try:
                 with open(f, "rb") as o: d = o.read()
                 if len(d) == sum(sizes): l = [d[sum(sizes[:k]):sum(sizes[:k + 1])] for k in range(len(sizes))]
@@ -5082,7 +5091,7 @@ class Sounds:
         if not d["on"] or not self.chimes: return
         now = time.monotonic(); self.run_ = self.run_ + 1 if held else 0; self.spoke = now
         if now - self.rung.get(name, 0) < (.09 if held and name == "move" else .15 if held else .035): return
-        self.rung[name] = now; many = RINGS.get(d["style"], RINGS["soft"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.35, .86 ** self.run_) * random.uniform(.88, 1.))
+        self.rung[name] = now; many = RINGS.get(d["style"], RINGS["deep"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.35, .86 ** self.run_) * random.uniform(.88, 1.))
     def moment(self):
         """What there is to compare: what is chosen, the open layers, the tab and view, favorites, looks, and whether a game starts."""
         p = self.panel; f = self.win.get_focus(); w = p.on if p.get_visible() else f if self.menu.get_visible() else self.bar; at = (w, w.get_value() if isinstance(w, Gtk.Scale) else 0) if w else self.shelf.target() if self.view in MOVING else self.mark
