@@ -5244,6 +5244,21 @@ def air(style, layer):
     top = 10 ** ((level + gain) / 20) * 32767 / math.sqrt(sum(v * v for s in sides for v in s) / (2 * size))
     for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
     return out.tobytes()
+def reckon(kind, style, items, apart=False, stop=lambda: False):
+    """Yields each of these sounds: ring(style, *item) or air(style, *item). Processes of their own work them out, without the naps and beside each other where apart: several times sooner, and the window feels nothing of it. Without them, or for what one of them didn't bring, it happens here as before."""
+    ps = []; n = 0; me = __name__ == "__main__" and os.path.abspath(sys.argv[0]); parts = [[x] for x in items] if apart else [items]
+    try:
+        for part in parts if me else (): ps.append(subprocess.Popen([me, "--sound", kind, style, json.dumps(part)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE))
+        for p in [p for p, part in zip(ps, parts) for _ in part]:
+            if stop(): return
+            size = int.from_bytes(p.stdout.read(4), "little"); b = p.stdout.read(size)
+            if not size or len(b) != size: break
+            yield b; n += 1
+    except OSError as e: print("sounds are made here:", e, file=sys.stderr)
+    finally: [(p.kill(), p.wait()) for p in ps]
+    for x in items[n:]:
+        if stop(): return
+        yield (ring if kind == "ring" else air)(style, *x)
 OWNNAMES = (*RINGS["deep"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
 def own_sounds():
     """{name: file} of the user's own sounds."""
@@ -5380,10 +5395,8 @@ class Chimes(threading.Thread):
                 if d: d = own_ring(d, rate); self.todo.put((there, [((n, t), d) for t in range(5)]))
             l = kept("menu-" + base, of, len(all_)) or []
             if l: self.todo.put((there, [(k, (b, 1.)) for k, b in zip(all_, l)])); return
-            for k in all_:
-                if made is not self.made or self.over: return                  # another style meanwhile, or the end
-                l.append(ring(base, *k, rate)); self.todo.put((there, [(k, (l[-1], 1.))]))
-            stow("menu-" + base, of, l)
+            for k, b in zip(all_, reckon("ring", base, [(*k, rate) for k in all_], stop=lambda: made is not self.made or self.over)): l.append(b); self.todo.put((there, [(k, (b, 1.))]))      # stops for another style meanwhile, or the end
+            len(l) == len(all_) and stow("menu-" + base, of, l)
         def there(got):
             if made is not self.made: return
             for k, (d, soft) in got: k in made or made.__setitem__(k, (self.pack(d), soft))      # the user's own come first, and stay
@@ -5437,7 +5450,7 @@ class Chimes(threading.Thread):
         if style == "own": f = own_sounds().get("background"); d = f and decoded(self.G, f, rate, 120); d = d and own_air(d, rate); l, trim = ([d[0]], d[1]) if d else (None, 1.)
         if not l:
             real = style if style in AIRS else "deep"; _, rate, layers = AIRS[real]; l = kept(real, AIRS[real], len(layers))
-            if not l: l = [air(real, k) for k in range(len(layers))]; stow(real, AIRS[real], l)
+            if not l: l = list(reckon("air", real, [(k,) for k in range(len(layers))], True)); stow(real, AIRS[real], l)
         def there():
             self.making = False
             if style == self.bedstyle: self.layers = [self.pack(x) for x in l]; self.pitch = rate; self.trim = trim
@@ -6660,6 +6673,12 @@ def move_in():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--starting"]: Card(json.loads(sys.argv[2])).loop.run(); sys.exit()
     if sys.argv[1:2] == ["--saves"]: Cloud().run(*sys.argv[2:]); sys.exit()
+    if sys.argv[1:2] == ["--sound"]:                                           # for reckon(): each sound as its length and itself
+        getattr(os, "nice", int)(10); nap = lambda: None
+        try:
+            for x in json.loads(sys.argv[4]): b = (ring if sys.argv[2] == "ring" else air)(sys.argv[3], *x); sys.stdout.buffer.write(len(b).to_bytes(4, "little") + b); sys.stdout.buffer.flush()
+        except BrokenPipeError: pass                                           # nobody waits for it anymore
+        os._exit(0)
     if sys.argv[1:] == ["--folders"]:
         there = unasked() and old_roms()
         if there: print(f"ROMs found in {there[0][1]}. All Games shows them when it starts."); sys.exit()
