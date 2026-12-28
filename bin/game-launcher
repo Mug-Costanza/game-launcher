@@ -1103,11 +1103,12 @@ def system_mark(group, h, x=0):
 
 # --- themes: a name, nine colors (background, card, chosen, edge, quiet text, text, title, accent, star) that take the place of those in CSS, and what the drawn parts need. Default has none, so everything keeps its own colors.
 SLOTS = {c: n for n, cs in enumerate(("#17181b", "#232529 #202226 #26292e #2a2d33", "#33373e #343a44", "#34373d #3a3e46", "#8b9099 #a7adb7 #6b7280", "#ddd #c9ccd1", "#fff #f2f3f5", "#8fc7ff", "#ffcc40")) for c in cs.split()}
+WORN = ("steam", "gc", "wii", "wiiu", "n64", "ps2", "xbox")                    # the consoles whose looks can be worn everywhere as themes, see console_look
 THEMES = {
     "default": ("Default", "", {}),
     "black": ("Black", "#000000 #0d0d0d #202020 #2b2b2b #8f8f8f #bdbdbd #dedede #6fb0e4 #dba92e", dict(tile=0x1b1b1d, panel=0., shine=(0, 0, 0))),
     "light": ("Light", "#e9ecf0 #f8f9fb #cbd8ec #b9c0ca #4d545f #23272e #0d0f12 #174ea6 #7d5200", dict(tile=0xcdd3db, panel=1., wait=.9, shine=(1.4, 1.4, 1.4), logo="#23272e")),
-    "steam": ("Steam", "", {}),                                             # its colors are those of Steam's tab, see console_look
+    **{k: ("", "", {}) for k in WORN},
     "amber": ("Amber", "#1d1209 #2f1e10 #50331a #6b4726 #d9a566 #f3c98d #ffb84d #ff9d3c #ffdc5e", dict(tile=0x5a3a20, shine=(2.6, 1.4, .5), scan=.30, own=True, css="* { font-family: 'Ubuntu Mono', monospace; } window, popover { font-size: 11.5pt; } .clock { font-size: 11.5pt; } .title { font-size: 19pt; } .title.big { font-size: 24pt; } .head, .count, .name, .note, .sort, popover button label { font-size: 10.5pt; }")),
     "deep": ("Deep Blue", "#06173a #0d2653 #1b4688 #2b5596 #9dbbe6 #d5e5ff #ffffff #63d2ff #ffd24a", dict(tile=0x1a3f7d, shine=(.5, 1.6, 3.6))),
     "terminal": ("Terminal", "#020a04 #07180b #0f3a1c #14532a #4fae6c #8fe6a8 #c8ffd6 #39ff7a #e6ff5c", dict(tile=0x0f3a1c, shine=(.5, 2.4, .9), scan=.30, own=True, css="* { font-family: 'Ubuntu Mono', monospace; } window, popover { font-size: 11.5pt; } .clock { font-size: 11.5pt; } .title { font-size: 19pt; } .title.big { font-size: 24pt; } .head, .count, .name, .note, .sort, popover button label { font-size: 10.5pt; }")),
@@ -1198,9 +1199,9 @@ def swatch(k):
 
 # --- console colors, and Steam's, after the real hardware, its menu or its logo: background, chosen, accent, and where it says more, stars, letters and cards ("-" is the usual one). The rest follows from those, and what is hard to read is made lighter or darker.
 CONSOLES = {k: v.split() for k, v in dict(
-    gc="#0d0726 #35148c #b18cff #ffa14d #efe8ff #190e42", wii="#ececee #d3f0fb #0084ae - #3f4347 #ffffff", wiiu="#f7fafb #a5dcec #00789c - #22313a #ffffff", n64="#26272b #1f4aa8 #4fd06a #ffd02e #f3e9e9", n3ds="#0a2227 #145a69 #3fd6e6 #ff8f86", ps2="#04060e #142f7d #5f95ff", xbox360="#e9eae8 #a4d65e #3a7600",
+    gc="#0d0726 #35148c #b18cff #ffa14d #efe8ff #190e42", wii="#ececee #d3f0fb #0084ae - #3f4347 #ffffff", wiiu="#f7fafb #a5dcec #00789c - #22313a #ffffff", n64="#28282b #46474d #ffc001 #ffc001 - #343438", n3ds="#0a2227 #145a69 #3fd6e6 #ff8f86", ps2="#010208 #0e2c78 #7cc4ff #cfe6ff #dbe8f8 #081331", xbox360="#e9eae8 #a4d65e #3a7600",
     nes="#d6d3cc #bdb8ae #ab0f1a", famicom="#360c13 #7a2230 #ecc57c - #fff0dc", fds="#1d0f10 #6e1a1c #ffd23c", snes="#d8d6df #b9b0dc #4b3c9e", sfc="#dedee2 #c0d2ea #a81c28", gb="#b9c765 #96a946 #1c4a16 #5a4300 #14300f", gbc="#25123c #5b2f90 #6fe3c4", gba="#23235a #4744a8 #a9b8ff",
-    vb="#0b0203 #5c0a12 #ff4a48 #ff8a5c #ff9a94", nds="#dfe3e8 #bccbdd #1c579f", switch="#2d2d2d #b8000f #35c8ee", ps1="#cbcbcf #aeb1bc #26417f", ps3="#0f1013 #3b4049 #b9cbe2", psp="#0b1218 #24505f #7fdcf0", xbox="#0a1106 #2f5c12 #9be32b",
+    vb="#0b0203 #5c0a12 #ff4a48 #ff8a5c #ff9a94", nds="#dfe3e8 #bccbdd #1c579f", switch="#2d2d2d #b8000f #35c8ee", ps1="#cbcbcf #aeb1bc #26417f", ps3="#0f1013 #3b4049 #b9cbe2", psp="#0b1218 #24505f #7fdcf0", xbox="#040803 #1d4a0c #a4e833 #d8ff7a #d9ecc6 #0c1a08",
     sg1000="#e6ebf0 #bcd2ea #1b57a8", sms="#ededef #d3d5da #b5121f", genesis="#0b0b0d #6a1019 #ff5f58", gg="#15171c #1d4a86 #58d47c #ffd23c", segacd="#0c1018 #1e4080 #7fb4ff", sega32x="#121110 #5c4708 #ffcf2e", saturn="#191b27 #3f4580 #f6b765", dreamcast="#f4f2ee #f9a45a #a84300",
     atari2600="#1a110a #633a18 #ff9d42", atari5200="#131518 #3c4857 #8cc4f4", atari7800="#141315 #54264f #ff7d55", lynx="#17171a #54400f #ffb02a", jaguar="#0e0506 #681012 #ffc93c",
     pce="#14100e #6e330a #ff9238", pcecd="#1a1622 #553a78 #ffa758", neogeo="#0a0e18 #1f407e #f4c552", neogeocd="#121013 #57182a #f4c552", ngp="#d9dce1 #b6c3d5 #1b4a86", ngpc="#0f2238 #1e5c92 #ffe04a", wonderswan="#e4ecee #b3d9de #12616f",
@@ -1212,7 +1213,10 @@ def hot_look(back, ink): w = "window:not(.still) "; return f" {w}button.go:hover
 LOOKS = {"Steam": STEAM_LOOK,                                                   # what else makes a console look like itself
     "GameCube": " .mast button.on, .go { background: linear-gradient(to bottom, #6a35f2, #4a1cc4); box-shadow: 0 0 9px 1px rgba(140,92,255,.75), inset 0 0 0 1px #b18cff; } .mast button.on label, .go label { color: #fff; text-shadow: 0 0 7px rgba(214,196,255,.8); }" + hot_look("linear-gradient(to bottom, #7a49ff, #5a2be0)", "#fff"),      # the console's violet as a neon tube
     "Wii": " .mast button.on, .go { background: linear-gradient(to bottom, #ffffff 55%, #e9eef1); box-shadow: inset 0 0 0 2px #34beed; } .mast button.on label, .go label { color: #3f4347; }" + hot_look("linear-gradient(to bottom, #e3f7fe 55%, #c4ecfa)", "#2f3337"),      # its menu's white buttons with a light blue ring
-    "Wii U": " .mast button.on, .go { background: linear-gradient(to bottom, #007fa6, #007396); } .mast button.on label, .go label { color: #fff; }" + hot_look("linear-gradient(to bottom, #006a8a, #005d7a)", "#fff")}      # the solid blue of its logo and menu
+    "Wii U": " .mast button.on, .go { background: linear-gradient(to bottom, #007fa6, #007396); } .mast button.on label, .go label { color: #fff; }" + hot_look("linear-gradient(to bottom, #006a8a, #005d7a)", "#fff"),      # the solid blue of its logo and menu
+    "Nintendo 64": " .mast button.on { background: linear-gradient(to right, #069330 25%, #1d3fd0 25%, #1d3fd0 50%, #fe2015 50%, #fe2015 75%, #ffc001 75%) 0 100% / 100% 3px no-repeat, #46474d; border-radius: 6px; } .go { background: linear-gradient(to bottom, #07832c, #056f25); } .mast button.on label, .go label { color: #fff; } entry { border-color: #4a63b8; } list row:selected, .spot.row { box-shadow: inset 4px 0 0 #fe2015; }" + hot_look("linear-gradient(to bottom, #056524, #04541d)", "#fff"),      # the charcoal console, and the logo's green, blue, red and yellow
+    "Xbox": " .mast { background: linear-gradient(to bottom, #12330a, #040803); } .mast.low { background: linear-gradient(to top, #0d2607, #040803); } .mast button.on { background: linear-gradient(to bottom, #2c6a10, #133a07); box-shadow: 0 0 9px 1px rgba(148,232,40,.55), inset 0 0 0 1px #a4e833; } .mast button.on label { color: #e4ffb0; } .go { background: linear-gradient(to bottom, #b6f03f, #6fb516); box-shadow: 0 0 10px 1px rgba(148,232,40,.5); } .go label { color: #071202; } list row:selected, .spot.row { background: linear-gradient(to right, #245c0f, #0f2b07); box-shadow: inset 0 0 0 1px #4f9a1c; }" + hot_look("linear-gradient(to bottom, #d2ff6b, #94d92f)", "#071202"),      # its dashboard: green light in the dark
+    "PlayStation 2": " .mast { background: linear-gradient(to bottom, #0a1f5c, #010208); } .mast.low { background: radial-gradient(circle 9px at 62% 50%, rgba(170,220,255,.55), rgba(90,160,255,.18) 40%, rgba(60,120,255,0)), radial-gradient(circle 7px at 65% 34%, rgba(150,255,235,.45), rgba(90,220,220,.14) 40%, rgba(60,180,255,0)), radial-gradient(circle 6px at 60% 70%, rgba(190,170,255,.45), rgba(130,110,255,.14) 40%, rgba(90,80,255,0)), linear-gradient(to top, #081a4e, #010208); } .mast button.on { background: linear-gradient(to right, rgba(124,196,255,0), rgba(124,196,255,.26) 50%, rgba(124,196,255,0)); border-radius: 0; } .mast button.on label { color: #9fd6ff; text-shadow: 0 0 8px rgba(90,170,255,.95); } .go { background: linear-gradient(to bottom, #1f56b8, #0d2a74); box-shadow: 0 0 10px 1px rgba(80,150,255,.45), inset 0 0 0 1px #7cc4ff; } .go label { color: #fff; } list row:selected, .spot.row { background: linear-gradient(to right, #14409c, #050d2a); }" + hot_look("linear-gradient(to bottom, #164592, #0a2160)", "#fff")}      # its menu: black that fades into deep blue, and what is chosen glows in light blue
 @functools.lru_cache(None)
 def console_look(title):
     """A console's colors as a theme."""
@@ -1220,7 +1224,7 @@ def console_look(title):
     mix = lambda a, b, t: "#" + "".join(f"{round((x + (y - x) * t) * 255):02x}" for x, y in zip(rgb(a), rgb(b)))
     name, colors, more = own_theme(title, readable([back, card if card != "-" else mix(back, "#ffffff", .55) if day else mix(back, chosen, .22), chosen, mix(chosen, ink, .16), mix(ink, back, .34), mix(ink, back, .12) if ink == far else ink, mix(ink, far, .7), accent, star if star != "-" else "#6b4a00" if day else "#ffd25e"]))
     return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + LOOKS.get(title, "")}
-THEMES["steam"] = console_look("Steam")
+THEMES.update((k, console_look("Steam" if k == "steam" else SYSTEMS[k][0])) for k in WORN)
 
 SMALL = HOME + "/.cache/game-launcher/covers"
 def small(f, most):
@@ -2683,7 +2687,7 @@ class Extras:
         """What the state file says about these. Older files don't have them, and whatever makes no sense is left out."""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); self.by_console = s.get("consoles") is True; self.text = s.get("text") if s.get("text") in dict(TEXTS) else 100; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
+        self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); self.by_console = s.get("consoles") is True; self.glow = ""; self.text = s.get("text") if s.get("text") in dict(TEXTS) else 100; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
         p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.trying = False; self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
     def around(self, v, low):
@@ -4892,7 +4896,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         for n, (k, what) in enumerate(lines): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c, wrap=True, max_width_chars=26 - 7 * c); l.get_style_context().add_class("key"); t = Gtk.Label(label=what, xalign=0); card.attach(l, c * 2, y, 1, 1); card.attach(t, c * 2 + 1, y, 1, 1); self.guide_cells.append((l, t))
         b = Gtk.Button(label="Change the keys (Enter)", can_focus=False, halign=Gtk.Align.START, margin_top=8); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: (self.guide.hide(), self.shortcuts())); card.attach(b, 0, 12, 4, 1)
         self.pad_guide(card); card.show_all(); self.dress(top, grid, css)
-        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); low.get_style_context().add_class("mast"); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
+        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); [low.get_style_context().add_class(k) for k in ("mast", "low")]; low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
     def say(self, text, seconds=0):
         self.note.set_text(text); self.note.show(); self.said = text
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
@@ -5179,7 +5183,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def put_on(self):
         """Put the theme on, or the console's colors over it, at once and everywhere."""
         name, was, self.over = self.theme, self.over, self.coat(); _, p, more = own = THEMES[name]
-        if self.over: _, p, more = console_look(self.over); more = more | ({k: own[2][k] for k in ("scan", "own") if k in own[2]} | {"css": own[2].get("css", "") + more["css"]} if name not in ("cover", "steam") else {})      # only colors: a theme's letters and scan lines stay
+        if self.over: _, p, more = console_look(self.over); more = more | ({k: own[2][k] for k in ("scan", "own") if k in own[2]} | {"css": own[2].get("css", "") + more["css"]} if name not in ("cover", *WORN) else {})      # only colors: a theme's letters and scan lines stay
         p = p.split(); css = CSS.decode(); LOOK.clear(); LOOK.update({"logo": (.87, .88, .9)}); GL.BACK = rgb(p[0] if p else "#17181b"); a = self.hot(p) if name != "~" and not self.over else None      # not while a theme is being made
         if name == "cover" and was and not self.over: g = self.here(); GL.BACK = self.tints.get(g and (g["cover"] or ""), GL.BACK)      # back from a console: no way round over another color
         if a and p: p[7] = a
@@ -5187,7 +5191,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         if p:
             LOOK.update(ink=rgb(p[5]), hole=GL.BACK, hot=rgb(p[7])); LOOK.update(more); LOOK["logo"] = rgb(more.get("logo", p[5]))
             css = re.sub(r"#[0-9a-f]{3,6}\b", lambda m: p[SLOTS[m[0]]] if m[0] in SLOTS else m[0], css + "tooltip { background: #202226; border: 1px solid #3a3e46; } .arrow { background: #202226; } .message { border: 1px solid #3a3e46; } separator { background: #3a3e46; } scrolledwindow, viewport, list, list row { background: none; } @define-color placeholder_text_color #8b9099;") + ("window, .grid, flowbox { background: none; }" if more.get("own") else "") + more.get("css", "")
-        if a: css += accented(a, p)
+        if a: css = (css.replace(LOOKS[own[0]], "") if name in WORN[1:] else css) + accented(a, p)      # a chosen accent takes the place of a console's own buttons
         css += under_mouse(p, filled(a, p) if a else None, self.over == "Steam" or name == "steam" and not self.over)
         self.css.load_from_data(css.encode()); s = Gtk.Settings.get_default(); dark = own[2].get("panel", 0.) < 1; s.get_property("gtk-application-prefer-dark-theme") != dark and s.set_property("gtk-application-prefer-dark-theme", dark); c = self.shelf
         for k in THEMES:
@@ -5197,7 +5201,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             if hasattr(w, "shown"): show_logo(w, *w.shown)
             elif isinstance(w, Gtk.Container): [again(x) for x in w.get_children()]
         [again(w) for w in (self.tabs, self.rows, c.facts, *(q[0] for q in self.parts.values()))]; c.again(); self.win.queue_draw(); self.tint(); self.lit()
-        was == "GameCube" and self.over != was and GLib.timeout_add(400, lambda: self.win and self.win.queue_draw() and False)      # its glow fades out slowly, and GTK leaves the last of it around the tab
+        old, self.glow = self.glow, LOOKS.get(self.over or (own[0] if name in WORN else ""), "") if self.over or not a else ""; "box-shadow: 0 0 " in old and self.glow != old and GLib.timeout_add(400, lambda: self.win and self.win.queue_draw() and False)      # a glow fades out slowly, and GTK leaves the last of it around the tab
     def next_theme(self, n): names = list(THEMES); self.wear(names[(names.index(self.theme) + n) % len(names)]); self.named()
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
