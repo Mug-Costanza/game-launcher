@@ -6,7 +6,7 @@ Twenty-five themes, remembered: at the bottom of the same menu, or t for the nex
 A right-click, i, or a controller's menu button opens a game's own menu: favorite, cover, launch options, hide.
 Keys work as in Vim: h j k l move (so do w a s d), q and e jump by letter, / searches, Enter plays, m is favorite, r a random game, ? shows all of them. Arrow keys, the mouse and an Xbox controller work too.
 It closes while you play and comes back, in the same place, when the game closes."""
-import ctypes, glob, json, math, os, re, struct, subprocess, sys, threading, time
+import array, ctypes, glob, json, math, os, queue, re, struct, subprocess, sys, threading, time
 def add_time(game, seconds):
     """Count time played, in a file of its own: the window may be writing its settings at the same moment."""
     import fcntl
@@ -2403,7 +2403,7 @@ SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up"
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
         ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("filter", "Filter the games", ["F"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
     ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("achievements", "The game's achievements", ["A"]), ("collect", "The game's collections", ["C"]), ("about", "About the game", ["I"]), ("account", "RetroAchievements account", []), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]), ("saves", "Save syncing", []))),
-    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []), ("saver", "Start the screensaver", []),
+    ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []), ("saver", "Start the screensaver", []), ("sounds", "Menu sounds on or off", []), ("ambience", "Background sound on or off", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
 DOES = {a: what for _, l in SHORTCUTS for a, what, _ in l}; USUAL = {a: k for _, l in SHORTCUTS for a, _, k in l}
@@ -4744,7 +4744,415 @@ class Night:
             row[0].text = text; pick(getattr(self, name))
         self.panel.open("Screensaver", [*rows, [self.update_choice("Start now", lambda: (self.panel.close(), self.act("saver"))), self.update_choice("Done", self.panel.close)]], "After this time without any input, your games drift by in this window. Any key, button or mouse movement brings everything back; Enter or A chooses the game in front.", wide=560, first=next(b for b in rows[0] if b.value == self.rest))
 
-class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
+# --- sounds: all of them are worked out here, from the numbers in these tables
+# Menu sounds. A style: what sounds along with every tone (times its Hz, strength, how much sooner it fades), above which Hz it gets duller, and its sounds.
+# A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz.
+RINGS = {
+    "soft": (((2, .42, 1.5), (3, .20, 2.2)), 1000, {
+        "move": (-19, 5, ((0, 216, 188, 1, 4, 15, 0), (0, 0, 420, .5, 3, 7, 0))),
+        "tab": (-18, 3, ((0, 175, 175, .8, 6, 26, 0), (30, 208, 206, 1, 7, 38, 0), (0, 0, 500, .5, 8, 18, 0))),
+        "open": (-17, 3, ((0, 196, 196, .8, 5, 34, 0), (48, 247, 246, 1, 7, 62, 0), (0, 0, 420, .4, 3, 9, 0))),
+        "back": (-17.5, 3, ((0, 233, 232, .8, 5, 30, 0), (46, 185, 183, 1, 7, 55, 0), (0, 0, 400, .4, 3, 9, 0))),
+        "favorite": (-17, 2, ((0, 262, 262, .9, 9, 90, -.25), (16, 330, 330, .6, 12, 105, .25), (0, 131, 131, .5, 8, 60, 0))),
+        "unfavorite": (-18, 2, ((0, 262, 233, 1, 7, 45, 0), (0, 131, 117, .5, 7, 40, 0), (0, 0, 350, .3, 3, 9, 0))),
+        "start": (-13, 1, ((0, 73.4, 73.4, .55, 150, 420, 0), (0, 147, 147, 1, 130, 400, -.3), (50, 220, 220, .8, 170, 380, .3), (110, 294, 294, .42, 210, 360, 0), (0, 0, 420, .5, 190, 230, 0))),
+        "cant": (-17, 2, ((0, 139, 124, 1, 5, 24, 0), (88, 131, 117, .8, 5, 30, 0), (0, 0, 300, .5, 3, 9, 0)))}),
+    "wood": (((3.9, .20, 3.4), (2, .16, 1.8)), 1500, {
+        "move": (-19, 5, ((0, 330, 322, 1, 2.5, 13, 0), (0, 0, 800, .5, 2, 4, 0))),
+        "tab": (-18, 3, ((0, 262, 260, .8, 3, 22, 0), (34, 311, 309, 1, 3, 30, 0), (0, 0, 700, .5, 2, 5, 0))),
+        "open": (-17, 3, ((0, 294, 293, .8, 3, 28, 0), (56, 370, 369, 1, 3, 44, 0), (0, 0, 800, .4, 2, 5, 0))),
+        "back": (-17.5, 3, ((0, 349, 348, .8, 3, 26, 0), (54, 277, 276, 1, 3, 40, 0), (0, 0, 700, .4, 2, 5, 0))),
+        "favorite": (-17, 2, ((0, 392, 392, .9, 3, 55, -.25), (24, 494, 494, .6, 3, 62, .25), (0, 0, 800, .3, 2, 5, 0))),
+        "unfavorite": (-18, 2, ((0, 392, 390, .8, 3, 28, 0), (50, 330, 326, 1, 3, 34, 0))),
+        "start": (-14, 1, ((0, 147, 147, .9, 6, 170, 0), (0, 220, 220, .8, 6, 150, -.35), (85, 294, 294, .7, 6, 160, .35), (170, 440, 440, .5, 6, 190, 0), (0, 0, 600, .4, 60, 120, 0))),
+        "cant": (-17, 2, ((0, 185, 178, 1, 3, 18, 0), (84, 175, 168, .8, 3, 22, 0), (0, 0, 450, .6, 2, 6, 0)))}),
+    "glass": (((2, .14, 2.), (2.76, .07, 1.6)), 2200, {
+        "move": (-21, 5, ((0, 622, 575, 1, 3, 10, 0), (0, 0, 1300, .4, 2, 5, 0))),
+        "tab": (-19, 3, ((0, 392, 466, 1, 5, 26, 0), (24, 587, 587, .4, 6, 30, 0), (0, 0, 1100, .5, 9, 20, 0))),
+        "open": (-18, 3, ((0, 466, 466, .8, 4, 36, 0), (46, 622, 622, 1, 5, 58, 0), (0, 0, 1200, .2, 3, 7, 0))),
+        "back": (-19, 3, ((0, 554, 545, .8, 4, 30, 0), (44, 415, 409, 1, 5, 50, 0), (0, 0, 1000, .2, 3, 7, 0))),
+        "favorite": (-18, 2, ((0, 622, 622, .8, 4, 65, -.2), (48, 784, 784, .8, 5, 95, .2))),
+        "unfavorite": (-19, 2, ((0, 698, 698, .7, 4, 34, 0), (48, 587, 570, 1, 5, 52, 0))),
+        "start": (-15, 1, ((0, 147, 147, .75, 20, 280, 0), (0, 294, 294, .8, 16, 300, -.35), (70, 440, 440, .75, 16, 290, .35), (140, 587, 587, .6, 16, 280, -.25), (215, 740, 740, .35, 18, 320, .25), (60, 0, 900, .3, 160, 190, 0))),
+        "cant": (-18, 2, ((0, 196, 165, 1, 5, 24, 0), (78, 175, 147, .8, 5, 32, 0), (0, 0, 500, .5, 3, 9, 0)))})}
+# The background. A style: its loudness in dBFS, its samples a second, and its layers: seconds, dB, and what is in it. Every layer goes around by itself; as their lengths differ, all of it together only comes again after 13 hours.
+# rush: noise from Hz to Hz, strength. hum: Hz, strength, how often it swells in a round, how much. glow: Hz, strength, how often it comes, when: a tone far away that is only there for some seconds. haze: Hz, strength, how many Hz wide: noise so narrow that it is almost a tone. breath: up to Hz, strength
+AIRS = {
+    "hum": (-34, 8000, (
+        (31, 0, (("hum", 73.4, 1., 3, .20), ("hum", 220, .30, 5, .40), ("haze", 110, .28, .7))),
+        (43, -3.5, (("hum", 146.8, .85, 4, .30), ("hum", 55, .55, 3, .35), ("haze", 165, .35, .9), ("haze", 246.9, .22, 1.2), ("rush", 60, 260, .35))),
+        (37, -26, (("glow", 587.3, 1., 2, .10), ("glow", 740, .7, 2, .36), ("glow", 880, .8, 3, .22), ("glow", 1174.7, .42, 2, .71), ("glow", 1318.5, .3, 1, .55), ("rush", 500, 900, .16))))),
+    "air": (-41, 16000, (
+        (31, -3, (("rush", 130, 1000, 1.), ("breath", 2600, .5))), (43, -3, (("rush", 130, 1000, 1.), ("breath", 2600, .5))),
+        (37, -9, (("haze", 110, .5, 1.6), ("haze", 146.8, 1., 1.4), ("haze", 220, .75, 1.6), ("haze", 293.7, .5, 1.8), ("haze", 440, .22, 2.4))))),
+    "deep": (-39, 8000, (
+        (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
+        (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
+        (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("soft", "Soft"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("hum", "Hum"), ("air", "Air"), ("deep", "Deep"))}
+def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
+def ring(style, name, turn=0, R=RINGRATE):
+    """One menu sound, as 16-bit stereo. turn: which of its slightly different ones."""
+    over, dull, all_ = RINGS[style]; peak, many, parts = all_[name]; bend = 2 ** ((0, 30, -26, 52, -48)[turn % many] / 1200); size = int(R * max(p[0] + p[4] + 6.5 * p[5] for p in parts) / 1000); sides = [0.] * size, [0.] * size; rnd = random.Random(name + str(turn)); w = 2 * math.pi / R; L, Q = sides
+    for start, f, to, much, rise, fade, pan in parts:
+        a = int(start * R / 1000); up = max(1, int(rise * R / 1000)); k = math.exp(-1000 / (fade * R)); slide = 0. if to == f or not f else (f - to) * bend; f0 = to * bend; l, r = (much * math.cos((side + 1) * math.pi / 4) * 1.4142 for side in (pan, -pan))
+        for times, loud, soon in (((1, 1, 1), *over) if f else ((0, 2.4, 1),)):
+            k2 = k ** soon; ph = low = low2 = 0.; env = 1.; env2 = loud / (1 + (f0 * times / dull) ** 2 / 4); c = 1 - math.exp(-w * to)
+            for i in range(a, size):
+                n = i - a; e = env2 if n >= up else env2 * (.5 - .5 * math.cos(math.pi * n / up))
+                if f: ph += w * times * (f0 + slide * env); v = math.sin(ph) * e
+                else: low += c * (rnd.random() * 2 - 1 - low); low2 += c * (low - low2); v = low2 * e
+                L[i] += v * l; Q[i] += v * r; env *= k; env2 *= k2
+                if not i & 1023: nap()
+    c = 1 - math.exp(-w * dull * 2.5); end = int(R * .01); out = array.array("h", bytes(size * 4))
+    for s in sides:                                                            # all of it a little duller, without the push that a sound makes when it isn't even around zero
+        x = y = z = 0.; h = 1 - math.exp(-w * 25)
+        for i, v in enumerate(s): x += c * (v - x); y += c * (x - y); z += h * (y - z); s[i] = (y - z) * min(1., (size - 1 - i) / end)
+    top = 10 ** (peak / 20) * 32767 / max(max(map(abs, s)) for s in sides)
+    for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
+    return out.tobytes()
+def air(style, layer):
+    """One layer of the background. The filters go around the end into the beginning, and every tone and every swell fits into it a whole number of times, so there is no seam."""
+    level, R, layers = AIRS[style]; long, gain, parts = layers[layer]; size = long * R; rnd = random.Random(7 + layer); w = 2 * math.pi / R; tau = 2 * math.pi; out = array.array("h", bytes(size * 4)); turn = lambda f: 1 - math.exp(-w * f); noise = lambda: array.array("h", rnd.randbytes(size * 2)); sides = [0.] * size, [0.] * size; both = {}
+    amp = lambda n, *swells: 1 + sum(d * math.sin(tau * (k * n / size + p)) for k, d, p in swells)
+    def band(side, o, put, a, b, lift, seed, before):
+        """Noise between two filters. The sides are partly alike: wide, but not two noises."""
+        h = l = l2 = l3 = 0.; one = both.setdefault(seed, None) or both.__setitem__(seed, noise()) or both[seed]; own = noise()
+        for block in range(-before // 64, size // 64):                          # what comes before 0 only fills the filters
+            n = block * 64; g = lift(n); at = n % size
+            for x, y in zip(one[at:at + 64], own[at:at + 64]):
+                h += a * (x * .62 + y * .78 - h); l += b * (x * .62 + y * .78 - h - l); l2 += b * (l - l2); l3 += b * (l2 - l3)
+                if n >= 0: put(l3 * g)
+            if not block & 7: nap()
+    for m, (kind, f, *q) in enumerate(parts):
+        for side, s in enumerate(sides):
+            o = []; put = o.append; p = side * .21 + layer * .37 + m * .29
+            if kind == "rush": to, much = q; band(side, o, put, turn(f), turn(to), lambda n: amp(n, (3, .16, p), (5, .10, .4 - p), (8, .07, .7)), m, R)
+            elif kind == "breath": much, = q; much *= .3; band(side, o, put, turn(f * .6), turn(f), lambda n: amp(n, (2, .55, .1 + p), (7, .25, .6 - p)), m, R)
+            elif kind == "haze":
+                much, wide = q; k = math.exp(-math.pi * wide / R); b, c = 2 * k * math.cos(w * f), k * k; y = z = 0.; n = noise()
+                for i in range(-int(R * 1.6 / wide) // 64 * 64, size):
+                    y, z = n[i] + b * y - c * z, y                              # below 0 it reads from the end
+                    if i >= 0: put(y)
+                    if not i & 1023: nap()
+            else:
+                much, times, *how = q; lift = (lambda n, d=how[0]: amp(n, (times, d, p), (times * 2 + 1, d * .4, p * 1.7))) if kind == "hum" else lambda n: max(0., math.sin(tau * (times * n / size + how[0] + side * .03))) ** 3 * amp(n, (23, .22, p), (61, .10, p * 2)); o = [0.] * size      # a glow shivers a little, like light under water
+                for part, off in enumerate((0, -2 if side else 1)):      # the same on both sides, and a weaker one that differs by a cycle or two in a whole round: it drifts, much too slowly to beat
+                    a = tau * (round(f * long) + off) / size; at = tau * (m * .29 + part * p); b = 2 * math.cos(a); y, z = math.sin(at), math.sin(at - a); share = (.82, .18)[part]
+                    for n in range(0, size, 16):
+                        g = lift(n) * share
+                        for i in range(n, n + 16): o[i] += y * g; y, z = b * y - z, y
+                        if not n & 1023: nap()
+            g = much / math.sqrt(sum(v * v for v in o) / size); s[:] = [u + v * g for u, v in zip(s, o)]
+    top = 10 ** ((level + gain) / 20) * 32767 / math.sqrt(sum(v * v for s in sides for v in s) / (2 * size))
+    for n, s in enumerate(sides): out[n::2] = array.array("h", [round(v * top) for v in s])
+    return out.tobytes()
+OWNNAMES = (*RINGS["soft"][2], "background"); OWNTYPES = ".wav", ".ogg", ".oga", ".opus", ".flac", ".mp3"
+def own_sounds():
+    """{name: file} of the user's own sounds."""
+    try: l = sorted(os.listdir(DATA + "/sounds"))
+    except OSError: return {}
+    return {n.casefold(): f"{DATA}/sounds/{x}" for x in l for n, e in (os.path.splitext(x),) if n.casefold() in OWNNAMES and e.lower() in OWNTYPES}
+def own_folder():
+    """That folder, with a list of the names in it."""
+    d = DATA + "/sounds"; os.makedirs(d, exist_ok=True); what = {"move": "a step to another game or button", "tab": "another tab or view", "open": "choosing something, or something opens", "back": "something closes", "favorite": "a game becomes a favorite", "unfavorite": "and isn't one anymore", "start": "a game starts", "cant": "the end of a list, or something that can't be done", "background": "plays all the time, over and over"}
+    if not os.path.exists(d + "/names.txt"):
+        with open(d + "/names.txt", "w") as o: o.write("Your own sounds for All Games\n\nPut sound files with these names here (.wav, .ogg, .flac or .mp3), then choose Your own in All Games, under Sounds.\nYou don't need all of them: for the others you hear the usual ones.\n\n" + "".join(f"{n:<12}{what[n]}\n" for n in OWNNAMES) + "\nFor example: move.wav. Menu sounds end after 3 seconds, the background starts over after at most 2 minutes, and very loud files are made softer.\n")
+    return d
+def decoded(G, f, rate, most):
+    """A sound file as 16-bit stereo, most seconds of it, or None if it can't be read. Called in a thread: a file can take its time."""
+    p = None
+    try:
+        p = G.parse_launch(f"filesrc name=f ! decodebin ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2 ! appsink name=o sync=false max-buffers=40"); p.get_by_name("f").set_property("location", f); o = p.get_by_name("o"); p.set_state(G.State.PLAYING); got = []; n = 0; end = time.monotonic() + 15
+        while n < most * rate * 4 and time.monotonic() < end:
+            x = o.emit("try-pull-sample", 200 * G.MSECOND)
+            if x: b = x.get_buffer(); got.append(b.extract_dup(0, b.get_size())); n += len(got[-1])
+            elif o.get_property("eos") or p.get_bus().pop_filtered(G.MessageType.ERROR): break
+        d = array.array("h", b"".join(got)[:most * rate * 4]); return d if len(d) > 100 and max(d) - min(d) > 60 else None      # nearly nothing in it: as if it weren't there
+    except Exception as e: print("sound file:", repr(e), file=sys.stderr); return None
+    finally: p and p.set_state(G.State.NULL)
+def own_ring(d, rate, most=3):
+    """Soft at both ends, and faded out if it was cut. Gives back how much softer it has to be as well."""
+    n = len(d) // 2; up, down = min(int(rate * .002), n // 2), min(int(rate * (.3 if n >= most * rate - 1 else .005)), n // 2)
+    for i in range(up): d[2 * i] = d[2 * i] * i // up; d[2 * i + 1] = d[2 * i + 1] * i // up
+    for i in range(down): d[-2 * i - 1] = d[-2 * i - 1] * i // down; d[-2 * i - 2] = d[-2 * i - 2] * i // down
+    return d.tobytes(), min(1., 10 ** (-12 / 20) * 32767 / max(max(d), -min(d)))
+def own_air(d, rate):
+    """The end goes over into the beginning, so that it can go around. None if it is too short for that."""
+    n = len(d) // 2; m = min(2 * rate, n // 4)
+    if n < rate: return None
+    for i in range(m):
+        a, b = math.sin(math.pi / 2 * i / m), math.cos(math.pi / 2 * i / m)
+        for c in (0, 1): d[2 * i + c] = max(-32768, min(32767, round(d[2 * i + c] * a + d[2 * (n - m + i) + c] * b)))
+        if not i & 511: nap()
+    d = d[:2 * (n - m)]; part = d[::len(d) // 200000 | 1]; return d.tobytes(), min(1., 10 ** (-32 / 20) * 32767 / max(1., math.sqrt(sum(v * v for v in part) / len(part))))
+def sounder():
+    """GStreamer, if it is here with what the sounds need, or None."""
+    try:
+        gi.require_version("Gst", "1.0"); from gi.repository import Gst
+        Gst.init(None); return Gst if all(map(Gst.ElementFactory.find, ("appsrc", "audiomixer", "volume", "audioconvert", "audioresample"))) else None
+    except (ImportError, ValueError, GLib.Error): return None
+class Chimes(threading.Thread):
+    """Plays the sounds, in a thread of its own that sleeps until there is something to do; whatever GStreamer takes its time for never holds up the window. Two outputs: one with next to no delay, which stops soon after the last sound, and a slow one for the background, which only runs while that can be heard."""
+    REST = 8.; VOICES = 6
+    def __init__(self, sink, told, style, bedstyle):
+        super().__init__(daemon=True, name="sounds"); self.sink, self.told, self.style, self.bedstyle = sink, told, style, bedstyle; self.todo = queue.SimpleQueue(); self.made = {}; self.left = []; self.later = []; self.out = self.bed = self.G = None; self.until = 0.; self.free = [0] * self.VOICES; self.sick = -9.; self.layers = None; self.making = self.reading = False; self.goal = self.gain = self.stepped = self.ebb = 0.; self.pace = self.trim = 1.; self.start()
+    def ring(self, name, turn, gain): self.todo.put((self.sound, name, turn, gain))
+    def air(self, gain, seconds): self.todo.put((self.fade, gain, seconds))
+    def wear(self, style, bedstyle): self.todo.put((self.change, style, bedstyle))
+    def stop(self): self.todo.put((None,))
+    def run(self):
+        G = self.G = sounder(); self.told(bool(G))
+        if not G: return
+        GLib.get_application_name() in (None, GLib.get_prgname()) and GLib.set_application_name("All Games")      # what the volume mixer shows
+        self.ready()
+        while True:
+            making = self.left and self.until
+            try: do, *a = self.todo.get(timeout=.001 if making else self.wait())
+            except queue.Empty: do, a = (self.sort, self.left.pop(0)) if making else (self.tend, ())
+            if not do: break
+            try: do(*a)
+            except Exception as e: print("sounds:", repr(e), file=sys.stderr); self.sick = time.monotonic(); self.drop("out"); self.drop("bed")
+        while self.bed and self.gain: self.goal, self.pace = 0., 8.; time.sleep(.02); self.step()      # softly, also when it all ends
+        self.bed and time.sleep(.2); self.drop("out"); self.drop("bed")
+    def wait(self):
+        """How long there is nothing to do, or None for until something comes."""
+        now = time.monotonic(); l = []
+        if self.out and self.out.on: l.append(self.until - now)
+        if self.bed: l.append(.02 if self.gain != self.goal else 4. if self.goal else self.ebb - now)
+        elif self.goal and self.layers: l.append(10 + self.sick - now)
+        return max(.005, min(l)) if l else None
+    def tend(self):
+        now = time.monotonic()
+        if self.out and self.out.on and now >= self.until: self.out.set_state(self.G.State.PAUSED); self.out.on = False
+        if self.bed and self.gain != self.goal: self.step()
+        elif self.bed and self.goal: self.fill()
+        elif self.bed and now >= self.ebb: self.drop("bed")                    # then nothing runs at all
+        elif self.goal and not self.bed and now - self.sick >= 10: self.fade(self.goal, 2.5)
+    def broken(self, p):
+        """The sound server may go away, or the output it was using."""
+        m = p.get_bus().pop_filtered(self.G.MessageType.ERROR)
+        if m: print("sounds:", m.parse_error()[0].message, file=sys.stderr); self.sick = time.monotonic()
+        return bool(m)
+    def drop(self, k): p = getattr(self, k); setattr(self, k, None); p and p.set_state(self.G.State.NULL)
+    def pack(self, data): return self.G.Buffer.new_wrapped(data)
+    def line(self, title, rate, n, each, slack):
+        """n sources, mixed, to the computer's sound output. each: how much is mixed at a time, in ms, and slack: how much waits in the output."""
+        G = self.G; p = G.Pipeline.new(None); p.on = False
+        def add(name, **k):
+            e = G.ElementFactory.make(name)
+            if not e: raise RuntimeError(f"no {name or 'sound output'} in GStreamer")
+            [e.set_property(a.replace("_", "-"), v) for a, v in k.items()]; p.add(e); return e
+        def tune(e):
+            has = e.find_property
+            if has("buffer-time") and has("latency-time"): e.set_property("buffer-time", slack * 1000); e.set_property("latency-time", slack * 500)
+            if has("client-name"): e.set_property("client-name", "All Games")
+            if has("stream-properties"): s = G.Structure.new_empty("props"); [s.set_value(a, v) for a, v in (("application.name", "All Games"), ("application.icon_name", "game-launcher"), ("media.name", title))]; e.set_property("stream-properties", s)
+        caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.pads = []
+        for s in p.src: s.link(last); p.pads.append(s.get_static_pad("src").get_peer())
+        out = add(next((x for x in ([self.sink] if self.sink else ("autoaudiosink", "pulsesink", "wasapi2sink", "directsoundsink", "osxaudiosink")) if G.ElementFactory.find(x)), "")); tune(out); isinstance(out, G.Bin) and out.connect("element-added", lambda _b, e: tune(e))
+        for e in (p.vol, add("audioconvert"), add("audioresample"), out): last.link(e); last = e
+        p.last = out; return p
+    # --- styles
+    def change(self, style, bedstyle):
+        """Another style, or the user's own once more: their files may have changed."""
+        if style != self.style or style == "own": self.style = style; self.drop("out"); self.ready()
+        if bedstyle != self.bedstyle or bedstyle == "own": self.bedstyle = bedstyle; self.layers = None; self.drop("bed"); self.gain = 0.; self.goal and self.fade(self.goal, 1.)
+    def ready(self):
+        """Forget the old sounds; the new ones are made when there is time, or when one is needed."""
+        made = self.made = {}; self.base = self.style if self.style in RINGS else "soft"; self.rate = 48000 if self.style == "own" else RINGRATE; self.left = [(n, t) for n, x in RINGS[self.base][2].items() for t in range(x[1])]; self.later = []; self.reading = self.style == "own"
+        def read():
+            got = []
+            for n, f in own_sounds().items():
+                d = decoded(self.G, f, self.rate, 3) if n != "background" else None
+                if d: got.append((n, own_ring(d, self.rate)))
+            self.todo.put((there, got))
+        def there(got):
+            if made is not self.made: return                                  # another style meanwhile
+            for n, (d, soft) in got: b = self.pack(d); made.update(((n, t), (b, soft)) for t in range(5))
+            self.reading = False; l, self.later = self.later, []; l and self.sound(*l[-1])
+        self.reading and threading.Thread(target=read, daemon=True).start()
+    def sort(self, name, turn):
+        k = name, turn
+        if k not in self.made and not self.reading: self.made[k] = self.pack(ring(self.base, name, turn, self.rate)), 1.
+        elif self.reading and k not in self.left: self.left.append(k); time.sleep(.01)      # after the user's own
+        return self.made.get(k)
+    # --- menu sounds
+    def sound(self, name, turn, gain):
+        G = self.G; now = time.monotonic()
+        if self.out and self.broken(self.out): self.drop("out")
+        if not self.out:
+            if now - self.sick < 2: return
+            self.out = self.line("Menu sounds", self.rate, self.VOICES, 10, 20); self.free = [0] * self.VOICES
+        p = self.out; self.until = max(self.until, now + self.REST)
+        if not p.on: p.set_state(G.State.PLAYING); p.on = True; p.get_state(300 * G.MSECOND)
+        if not name: return                                                    # only getting ready
+        if self.reading: self.later.append((name, turn, gain)); return         # the user's own are still being read
+        b, soft = self.sort(name, turn); clock = p.get_clock()
+        if not clock: return
+        at = clock.get_time() - p.get_base_time() + 3 * G.MSECOND; k = min(range(self.VOICES), key=self.free.__getitem__)      # a moment ahead, or the mixer would miss the beginning
+        if self.free[k] > at: return
+        long = b.get_size() * G.SECOND // (4 * self.rate); self.free[k] = at + long; c = b.copy_region(G.BufferCopyFlags.MEMORY, 0, b.get_size()); c.pts = at; c.duration = long; p.pads[k].set_property("volume", gain * soft); p.src[k].emit("push-buffer", c)
+    # --- the background
+    def fade(self, gain, seconds):
+        self.goal = gain
+        if gain and not self.layers:
+            if not self.making: self.making = True; threading.Thread(target=self.make, args=(self.bedstyle,), daemon=True).start()
+            return
+        if gain and not self.bed:
+            if time.monotonic() - self.sick < 10: return
+            p = self.bed = self.line("Background", self.pitch, len(self.layers), 50, 200); self.gain = 0.; p.vol.set_property("volume", 0.); p.ends = [0] * len(self.layers); self.fill(True); p.set_state(self.G.State.PLAYING)
+        if self.bed: self.pace = max(gain, self.gain) / max(.05, seconds); self.stepped = time.monotonic()
+    def step(self):
+        """A little louder or softer. Even to the ear, not to the numbers."""
+        now = time.monotonic(); d = (now - self.stepped) * self.pace; self.stepped = now; self.gain = min(self.goal, self.gain + d) if self.goal > self.gain else max(self.goal, self.gain - d); self.bed.vol.set_property("volume", self.gain ** 1.6 * self.trim)
+        if not self.gain: self.ebb = now + .3                                  # what is still on its way out goes first
+    def fill(self, new=False):
+        """Enough for the next half minute. From somewhere in each layer, so that it doesn't begin the same way each time; the user's own from its beginning."""
+        p, G = self.bed, self.G
+        if self.broken(p): self.drop("bed"); return
+        for k, b in enumerate(self.layers):
+            size = b.get_size()
+            while p.ends[k] < 40 * G.SECOND if new else p.src[k].get_property("current-level-bytes") < 30 * 4 * self.pitch:
+                a = random.randrange(size // 4) * 4 if not p.ends[k] and self.bedstyle != "own" else 0; c = b.copy_region(G.BufferCopyFlags.MEMORY, a, size - a); c.pts = p.ends[k]; c.duration = (size - a) * G.SECOND // (4 * self.pitch); p.ends[k] += c.duration; p.src[k].emit("push-buffer", c)
+    def make(self, style):
+        """The background takes some seconds of reckoning, so it is kept in a file."""
+        l, rate, trim = None, 32000, 1.
+        if style == "own": f = own_sounds().get("background"); d = f and decoded(self.G, f, rate, 120); d = d and own_air(d, rate); l, trim = ([d[0]], d[1]) if d else (None, 1.)
+        if not l:
+            real = style if style in AIRS else "hum"; _, rate, layers = AIRS[real]; top = os.path.dirname(LOG) + "/game-launcher-air"; f = f"{top}/{real}-{hashlib.sha1(repr((AIRS[real], 1)).encode()).hexdigest()[:12]}.pcm"; sizes = [x[0] * rate * 4 for x in layers]
+            try:
+                with open(f, "rb") as o: d = o.read()
+                if len(d) == sum(sizes): l = [d[sum(sizes[:k]):sum(sizes[:k + 1])] for k in range(len(sizes))]
+            except OSError: pass
+            if not l:
+                l = [air(real, k) for k in range(len(sizes))]
+                try:
+                    os.makedirs(top, exist_ok=True); [os.remove(x) for x in glob.glob(f"{glob.escape(top)}/{real}-*")]
+                    with open(f + ".new", "wb") as o: o.write(b"".join(l))
+                    os.replace(f + ".new", f)
+                except OSError as e: print("sounds aren't kept:", e, file=sys.stderr)
+        def there():
+            self.making = False
+            if style == self.bedstyle: self.layers = [self.pack(x) for x in l]; self.pitch = rate; self.trim = trim
+            self.goal and self.fade(self.goal, 1.5)
+        self.todo.put((there,))
+def listens(do):
+    """For what an input ends up in: compares before and after, and plays the one sound that fits what happened. Within another one it is part of that."""
+    @functools.wraps(do)
+    def f(self, *a, **k):
+        if not self.chimes or not self.noises["sounds"]["on"] or self.inside: return do(self, *a, **k)
+        self.inside = True; self.knob = self.tried = ""; was = self.moment(); spoke = self.spoke; what = do.__name__; held = False; way = ""
+        if what == "key": e = a[1]; held = e.hardware_keycode > 0 and e.hardware_keycode in self.down; c = self.plain(chord(Gdk.keyval_name(e.keyval) or "", bool(e.state & Gdk.ModifierType.CONTROL_MASK), bool(e.state & Gdk.ModifierType.SHIFT_MASK))); way = "back" if c == "Escape" else self.toward(c) or self.acts.get(c, "")
+        elif what == "press": way = a[0] if a[0] != "tilt" else ""; now = time.monotonic(); held = self.pad.again or way == self.lately[0] and now - self.lately[1] < .25; self.lately = way, now; self.tried = way      # a trigger that is held comes as one press after the other
+        try: return do(self, *a, **k)
+        finally: self.inside = False; self.chimes and self.spoke == spoke and self.answer(was, way, held)
+    return f
+class Sounds:
+    """Part of the launcher: which sound belongs to what happens, when the background is there, and the panel where they are chosen. Both are off at first, and then nothing of this runs."""
+    CLOSERS = {"Close", "Cancel", "Done", "Back", "Not now", "Keep mine", "Leave it as it was"}
+    def recall(self):
+        super().recall(); self.chimes = self.parting = self.instant = None; self.inside = self.hooked = self.knocked = self.wished = False; self.spoke = self.aired = 0.; self.rung = {}; self.run_ = self.variant = self.watching = 0; self.knob = self.tried = ""; self.lately = "", 0.
+        try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
+        except (OSError, ValueError): s = {}
+        def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True, "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
+        self.noises = {k: was(k) for k in STYLES}; self.connect("shutdown", lambda *_: self.hush())
+    def around(self, v, low):
+        w = self.win; over = super().around(v, low); w.connect("notify::is-active", lambda *_: self.noises["ambience"]["on"] and GLib.timeout_add(120, self.weather)); w.connect("destroy", lambda *_: self.part()); GLib.idle_add(self.tune); return over      # a moment later: a menu can take the focus and give it back
+    def tune(self):
+        """After a change: what is needed for it, and nothing if both are off."""
+        on = self.noises["sounds"]["on"]
+        if not (on or self.noises["ambience"]["on"]): self.part(); return False
+        if not self.chimes: self.chimes = Chimes(self.speaker, lambda ok: GLib.idle_add(self.can, ok), *(self.noises[k]["style"] for k in STYLES)); self.aired = 0.
+        if on and not self.hooked: self.hooked = True; [GObject.add_emission_hook(*x) for x in ((Gtk.Widget, "button-press-event", self.clicking), (Gtk.Widget, "button-release-event", self.clicking), (Gtk.Button, "clicked", self.knobbed))]
+        on and self.chimes.ring("", 0, 0); self.weather(); return False
+    def can(self, ok):
+        """Whether there is a way to play sounds, once that is known. It only says something if they were just switched on."""
+        if not ok:
+            self.chimes = None
+            if self.wished and self.win: [d.update(on=False) for d in self.noises.values()]; self.save(); self.panel.get_visible() and self.panel.close(); self.say("Sounds need GStreamer with its base parts, which isn't on this computer", 6)
+        return False
+    def part(self): c, self.chimes = self.chimes, None; c and (c.stop(), setattr(self, "parting", c))
+    def hush(self): self.part(); self.parting and self.parting.join(.6)       # softly; but never waits long for a sound server that hangs
+    def gain(self, k): d = self.noises[k]; return LOUD[d["loud"]][1] if d["on"] else 0.
+    # --- which sound
+    def chime(self, name, held=False):
+        """Nothing if they are off. The same one again right away is left out, and a held direction soon gets softer."""
+        d = self.noises["sounds"]
+        if not d["on"] or not self.chimes: return
+        now = time.monotonic(); self.run_ = self.run_ + 1 if held else 0; self.spoke = now
+        if now - self.rung.get(name, 0) < (.09 if held and name == "move" else .15 if held else .035): return
+        self.rung[name] = now; many = RINGS.get(d["style"], RINGS["soft"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.35, .86 ** self.run_) * random.uniform(.88, 1.))
+    def moment(self):
+        """What there is to compare: what is chosen, the open layers, the tab and view, favorites, looks, and whether a game starts."""
+        p = self.panel; f = self.win.get_focus(); w = p.on if p.get_visible() else f if self.menu.get_visible() else self.bar; at = (w, w.get_value() if isinstance(w, Gtk.Scale) else 0) if w else self.shelf.target() if self.view in MOVING else self.mark
+        return dict(at=at, layers=(p.get_visible() and p.card.get_child(), self.menu.get_visible(), self.guide.get_visible(), f is self.search, bool(self.search.get_text()), bool(self.sift)), place=(self.view, self.group), stars=len(self.fav), start=self.starting, film=self.film, saver=self.saver.on,
+            looks=(self.theme, self.accent, Cover.BOX, self.sort, self.text, self.hours, self.by_console, self.tilted, self.rest, self.scene, self.online))
+    def answer(self, was, way="", held=False, mouse=False):
+        now = self.moment(); new = lambda k: now[k] != was[k]; back = way == "back" or self.knob in self.CLOSERS; less = sum(map(bool, now["layers"])) - sum(map(bool, was["layers"])); knocked, self.knocked = self.knocked, False; self.weather()
+        if now["film"] or now["saver"] or was["saver"]: return                 # a trailer has its own sound, and what wakes the window from the screensaver does nothing else
+        if was["layers"][3] and now["layers"][3] and not mouse: return         # typing a search
+        if now["start"] and not was["start"]: self.chime("start")
+        elif new("stars"): self.chime("favorite" if now["stars"] > was["stars"] else "unfavorite")
+        elif new("place"): self.chime("tab", held)
+        elif new("layers"): self.chime("back" if back and less <= 0 or mouse and not self.knob and less < 0 else "open")
+        elif new("looks"): self.chime("open", held)
+        elif new("at"): self.chime("back" if back else "move", held)
+        elif now["start"] and (way == "play" or self.knob): self.chime("cant")
+        elif self.knob: self.chime("back" if back else "open")
+        elif way in HOLD | {"tilt"} and (self.tried or self.panel.get_visible() or self.menu.get_visible()) and not (self.panel.get_visible() and self.panel.on is self.panel.entry):      # the end of a list: once, however long it is held
+            self.knocked = True; held and knocked or self.chime("cant")
+    def act(self, a, *k, **m):
+        self.tried = a
+        if a not in STYLES: return super().act(a, *k, **m)
+        self.switch(a, on=not self.noises[a]["on"]); return True
+    # --- the mouse: what a click does is known a moment later
+    def knobbed(self, b): self.knob = (b.get_label() or "a picture") if b.get_toplevel() is self.win else self.knob; return True
+    def clicking(self, w, _e):
+        if self.chimes and self.noises["sounds"]["on"] and not self.inside and w.get_toplevel() is self.win and not self.instant:
+            self.instant = self.moment(); spoke = self.spoke; self.knob = ""
+            def after(): was, self.instant = self.instant, None; self.chimes and self.spoke == spoke and self.answer(was, mouse=True); return False
+            GLib.timeout_add(1, after)
+        return True
+    # --- the background: only over the launcher itself, while its window is in front
+    def weather(self):
+        """Is it time for the background? It leaves for a game, a trailer and the screensaver, and comes back by itself."""
+        if not self.chimes: return False
+        front = self.noises["ambience"]["on"] and self.win.is_active(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
+        if gain != self.aired: self.chimes.air(gain, .6 if quick else 3. if self.saver.on else .5 if self.aired else 2.5); self.aired = gain
+        if front and not self.watching: self.watching = GLib.timeout_add(400, self.watched)
+        return False
+    def watched(self):
+        self.weather(); more = bool(self.chimes and self.noises["ambience"]["on"] and self.win.is_active())
+        if not more: self.watching = 0
+        return more
+    # --- the panel
+    def switch(self, k, **new):
+        """k: sounds or ambience. Whatever is new is heard at once."""
+        d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = True; self.save(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
+        if k == "sounds" and d["on"]: self.rung.pop("open", None); self.chime("open")
+    def sound_panel(self):
+        """Loudness and style of both. What is pressed counts at once."""
+        self.settle(); own = own_sounds(); rows = []
+        def put(text, k, items):
+            row = []; rows.append(row)
+            for t, new in items: b = Gtk.Button(label=t); b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, new=new: (self.switch(k, **new), mark())); b.now = lambda new=new: all(self.noises[k][a] == v for a, v in new.items()); row.append(b)
+            row[0].text = text
+        def mark():
+            for b in sum(rows, []): hasattr(b, "now") and getattr(b.get_style_context(), "add_class" if b.now() else "remove_class")("on")
+        for text, k in (("Menu sounds", "sounds"), ("Background", "ambience")):
+            put(text, k, [("Off", {"on": False}), *((t, {"on": True, "loud": n}) for n, (t, _) in enumerate(LOUD))]); there = set(own) - {"background"} if k == "sounds" else set(own) & {"background"}
+            put("Style", k, [(t, {"on": True, "style": x}) for x, t in STYLES[k] + ((("own", "Your own"),) if there or self.noises[k]["style"] == "own" else ())])
+        mark(); rows.append([self.update_choice("Use your own sound files\u2026", self.open_sounds), self.update_choice("Done", self.panel.close)])
+        self.panel.open("Sounds", rows, "Soft sounds when you move, choose or go back, and a calm background while this window is in front. Games and trailers always have the sound to themselves.", wide=560, first=next((b for b in rows[0] if b.now()), None))
+    def open_sounds(self):
+        self.panel.close()
+        try: spawn(["xdg-open", own_folder()]); self.say("Put your sound files there; names.txt says how to name them. Then open Sounds again and choose Your own", 9)
+        except OSError as e: self.say(f"The folder for your sounds can't be opened: {e.strerror}.", 9)
+    def extras(self, menu):
+        super().extras(menu); b = Gtk.Button(tooltip_text="Menu sounds and a calm background, if you like"); b.add(Gtk.Label(label="Sounds\u2026")); b.get_style_context().add_class("mini"); b.connect("clicked", lambda *_: (self.menu.popdown(), self.sound_panel())); l = list(self.binder.items()); row = l[-1][1].get_parent(); row.pack_start(b, True, True, 0); row.reorder_child(b, len(l)); self.binder.clear(); self.binder.update([*l[:-1], ("noises", b), l[-1]])      # before Shortcuts
+
+class Launcher(Gtk.Application, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -4771,7 +5179,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, **self.noises}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -5288,6 +5696,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         elif w is self.views: self.settle(); self.menu.popup()
         else: w.clicked()
         return True
+    @listens
     def press(self, a):
         """What the controller's buttons do."""
         if self.saver.pressed(a): return
@@ -5397,6 +5806,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def read_ahead(self):
         """Grid: the other covers too, nearest first, once those on screen are there; no more than about 60 MB of them."""
         items = self.flat(); i = items.index(self.mark) if self.mark in items else 0; n = 20000000 // (Cover.BOX[0] * Cover.BOX[1]); [items[j].cover.ahead() for j in sorted(range(len(items)), key=lambda j: abs(j - i))[:n]]
+    @listens
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
@@ -5412,6 +5822,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         elif go == "play": order[i].clicked()
         elif go == "back" or act == "menu": self.menu.popdown(); self.normal()
         return True
+    @listens
     def key(self, w, e):
         """Vim's two modes: in the search box you type, everywhere else letters are commands."""
         if self.saver.key(e): return True
@@ -5467,6 +5878,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
     def toggle(self, cover):
         i = cover.g["id"]; self.fav.symmetric_difference_update({i}); self.save(); cover.queue_draw(); self.view == "grid" and self.body.queue_draw()
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
+    @listens
     def start(self, g):
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
@@ -5490,10 +5902,10 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
         def sure(): job["sure"] = True; self.job is job and not self.canceled(job) and self.remember(g)
         def failed(why):
             if self.job is not job or self.canceled(job): return              # what was canceled stops too
-            self.job = None; self.starting = False; [x.terminate() for x in (job["card"], job["back"]) if x]; self.say(why, 9)
+            self.job = None; self.starting = False; [x.terminate() for x in (job["card"], job["back"]) if x]; self.say(why, 9); self.chime("cant")
         def done(why, p):
             if why or not self.win: self.starting = False
-            if why: self.say(why, 9)
+            if why: self.say(why, 9); self.chime("cant")
             elif self.win:
                 n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
                 kind, ident = ("steam", f"{n},{n >> 32}") if n else ("folder", g["folder"]) if g.get("folder") else ("own", str(p.pid))
@@ -5523,7 +5935,7 @@ class Launcher(Gtk.Application, Night, Details, Achievements, Gear, Saving, Upda
             if self.canceled(job): self.starting = False; self.job = None; self.say(f"Canceled {g['name']}"); return False
             if card and card.poll() is None or not job["sure"]: return True
             game = opened(before)
-            if not game and not running(kind, ident): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); return False
+            if not game and not running(kind, ident): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); self.chime("cant"); return False
             if game and self.win.is_active(): run_quiet("wmctrl", "-ia", hex(game[-1]))      # or whatever was used before All Games would come to the front
             self.starting = False; self.win.close(); return False
         GLib.timeout_add(300, watch)
