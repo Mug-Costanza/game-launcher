@@ -867,7 +867,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack"); LOOPS = ("flow", "carousel", "wheel", "wall"); ENDLESS = ("infinite", "stadium"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -1040,7 +1040,10 @@ class Covers(Gtk.Box):
             to = self.cam_aim(); gap = to - self.cam; self.cam += gap * soft; t = self.cell if self.mode in self.ENDLESS else self.target()
             if self.mode in self.ENDLESS:
                 d = self.sink_aim() - self.sink; busy |= abs(d) > .0008; self.sink = self.sink + d * soft if abs(d) > .0008 else self.sink_aim()
-                for what, to_ in (("lean", float(self.tilted)), ("tall", self.laid[1])):
+                if self.turning:                                              # tilting: one quick turn that ends softly
+                    t, a, b = self.turning; t = min(1., t + real / .26); e = 1 - (1 - t) ** 3; self.lean = a + (self.tilted - a) * e; self.tall = b + (self.laid[1] - b) * e; self.turning = (t, a, b) if t < 1 else None; busy = True
+                else: self.lean = float(self.tilted)
+                for what, to_ in (("tall", self.laid[1]),) if not self.turning else ():
                     d = to_ - getattr(self, what); more = abs(d) > .001; busy |= more; setattr(self, what, getattr(self, what) + d * (1 - math.exp(-dt * 7)) if more else to_)
             if abs(gap) > .0008: busy = True
             else: self.cam = to
@@ -1225,8 +1228,8 @@ class Covers(Gtk.Box):
         self.laid = key, tall; self.size = "t:" if h / tall * self.get_scale_factor() <= 300 else "u:"; self.sides = (3, 3); self.cam = self.cam if self.loops else self.cam_aim()
     def tilt(self, on):
         """Look at the wall from the side, or straight on. The chosen game stays where it is."""
-        self.tilted = on
-        if self.mode != "infinite" or not self.games: return
+        self.tilted = on; self.turning = 0., self.lean, self.tall
+        if self.mode != "infinite" or not self.games: self.turning = None; return
         self.spin and self.head(self.target()); self.lay(); self.pop = {self.cell: 1.}; self.wish(); self.go()
     def roam(self, way, n):
         """Covers.nav for these views: sideways it never stops, and in the Infinite Wall not up and down either."""
