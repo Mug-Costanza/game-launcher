@@ -1091,9 +1091,10 @@ def prepare(games):
 class Reader:
     """Reads pictures in the background, so that scrolling never waits for one. The last one asked for goes first: that is the one on screen."""
     def __init__(self): self.todo = []; self.some = threading.Condition(); self.on = False
-    def ask(self, read, done):
+    def ask(self, read, done, later=False):
+        """later: after everything else, in the order asked."""
         with self.some:
-            self.todo.append((read, done)); self.some.notify()
+            self.todo.insert(0 if later else len(self.todo), (read, done)); self.some.notify()
             if not self.on: self.on = True; [threading.Thread(target=self.work, daemon=True).start() for _ in range(2)]
     def work(self):
         while True:
@@ -1174,9 +1175,12 @@ class Cover(Gtk.DrawingArea):
         if e.button == 1 and x + w - 34 < e.x and y <= e.y < y + 34: once and self.star(self); return True
         if e.button == 3: once and self.art(self.g); return True
         return False
-    def load(self):
+    def ahead(self):
+        """Read it before it is seen, so that a held direction doesn't run past empty tiles."""
+        if not self.asked and self.g["cover"]: self.asked = "ahead"; self.load(True)
+    def load(self, later=False):
         if not self.g["cover"] and self.g["icon"] and not self.g["icon"].startswith("/"): return self.got(self.named())      # the icon theme belongs to the window's own thread
-        box = self.box; READER.ask(lambda: self.read(box), lambda p: box == self.box and self.got(p)); return False
+        box = self.box; READER.ask(lambda: self.pic if self.pic and self.made == box else self.read(box), lambda p: box == self.box and self.got(p), later); return False
     def named(self):
         try: return Gtk.IconTheme.get_default().load_icon(self.g["icon"], round(76 * self.box[0] / W), Gtk.IconLookupFlags.FORCE_SIZE)
         except GLib.Error: return None
@@ -1193,7 +1197,7 @@ class Cover(Gtk.DrawingArea):
                 return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
     def paint(self, _w, c):
-        if not self.asked: self.asked = True; GLib.idle_add(self.load)
+        if self.asked is not True: (not self.asked or not self.pic) and GLib.idle_add(self.load); self.asked = True      # what waits to be read ahead goes first now
         W, H = self.box
         if self.pic and self.made != self.box: k = W / self.made[0]; self.made = self.box; self.pic = self.pic.scale_simple(max(1, round(self.pic.get_width() * k)), max(1, round(self.pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
         x0, y0, w_, h_ = self.shape(); x1, y1 = x0 + w_, y0 + h_; r = 8; c.new_sub_path(); [c.arc(x, y, r, a * 1.5708, (a + 1) * 1.5708) for x, y, a in ((x1 - r, y0 + r, -1), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 1), (x0 + r, y0 + r, 2))]; c.close_path(); c.clip()
@@ -4276,6 +4280,7 @@ class Launcher(Gtk.Application, Details, Achievements, Saving, Updates, Extras, 
                 c.g = g; c.rank = n; c.add(box); box.show_all(); c.show(); f.add(c)
             keep = {g["id"] for g in games}; [cells[i].hide() if i in now else cells.pop(i).destroy() for i in list(cells) if i not in keep]; f.invalidate_sort()
         self.scroll.get_vadjustment().set_value(0)
+        me = self.hop; self.view == "grid" and GLib.timeout_add(900, lambda: me == self.hop and self.view == "grid" and self.read_ahead() and False)
         for k, b in self.picks.items(): c = b.get_style_context(); c.add_class("on") if k in (self.view, self.theme) else c.remove_class("on")
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
@@ -4295,6 +4300,9 @@ class Launcher(Gtk.Application, Details, Achievements, Saving, Updates, Extras, 
         if self.sift and not hits and self.games: self.say(f"No games here with this filter: {self.sifted()}", 4)
         if self.coat() != self.over: self.put_on()
         return False
+    def read_ahead(self):
+        """Grid: the other covers too, nearest first, once those on screen are there; no more than about 60 MB of them."""
+        items = self.flat(); i = items.index(self.mark) if self.mark in items else 0; n = 20000000 // (Cover.BOX[0] * Cover.BOX[1]); [items[j].cover.ahead() for j in sorted(range(len(items)), key=lambda j: abs(j - i))[:n]]
     def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
