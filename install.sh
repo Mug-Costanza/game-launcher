@@ -14,7 +14,7 @@ ask() { [ -z "$yes" ] || return 0; if [ -n "$window" ]; then show question "$1";
 log=$HOME/.cache/game-launcher-setup.log; { mkdir -p "$HOME/.cache" && : > "$log"; } 2>/dev/null || log=/dev/null
 broken() { echo "install.sh, line $1" >> "$log" || true; if [ "$(df -Pk "$HOME" | awk 'NR == 2 { print $4 }')" -lt 20000 ]; then fail "There isn't enough space on the disk for $name. Delete something you don't need, then open this again."; fi; fail "Something went wrong, and $name isn't installed. Please open this again. If it doesn't work then either, the file $log says why."; }
 trap 'broken $LINENO' ERR
-open_it() { if [ -z "$yes" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then nohup setsid "$1" >/dev/null 2>&1 < /dev/null & fi; }      # also when the terminal closes at once
+open_it() { if [ -z "$yes" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then trap '' HUP; setsid "$1" >/dev/null 2>&1 < /dev/null & fi; }      # also when the terminal closes at once
 
 if [ -z "$yes" ] && [ -e /usr/share/game-launcher/package ]; then [ -n "$window" ] || echo "$name is on this computer already. It opens now."; open_it /usr/bin/game-launcher; exit; fi
 
