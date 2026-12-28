@@ -101,6 +101,7 @@ import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0"); gi.require_version("GdkX11", "3.0")
 import cairo, collections, colorsys, datetime, fcntl, functools, hashlib, random, shlex, shutil, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, GObject, Gtk, Pango, PangoCairo
+getattr(ctypes.CDLL(None), "mallopt", lambda *a: 0)(-8, 2)                  # M_ARENA_MAX: or each thread that reads pictures gets a heap of its own, and what is free in one is of no use to the others; about 19 MB less once a view with many covers was open
 
 HOME = os.path.expanduser("~"); STEAMFLAT = "com.valvesoftware.Steam"; STEAM = next((d for d in (HOME + "/.steam/steam", f"{HOME}/.var/app/{STEAMFLAT}/.local/share/Steam") if os.path.isdir(d)), HOME + "/.steam/steam"); DATA = HOME + "/.local/share/game-launcher"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
