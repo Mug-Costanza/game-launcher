@@ -1542,7 +1542,7 @@ class GL:
         for name, res, *args in (("CreateShader", u, u), ("ShaderSource", None, u, i, p, p), ("CompileShader", None, u), ("GetShaderiv", None, u, u, p), ("CreateProgram", u), ("AttachShader", None, u, u), ("LinkProgram", None, u), ("GetProgramiv", None, u, u, p),
                 ("UseProgram", None, u), ("GetUniformLocation", i, u, ctypes.c_char_p), ("Uniform1f", None, i, f), ("Uniform3f", None, i, f, f, f), ("Uniform4f", None, i, f, f, f, f), ("GenVertexArrays", None, i, p), ("BindVertexArray", None, u), ("DrawArrays", None, u, i, i),
                 ("GenTextures", None, i, p), ("DeleteTextures", None, i, p), ("BindTexture", None, u, u), ("TexParameteri", None, u, u, i), ("TexParameterf", None, u, u, f), ("PixelStorei", None, u, i), ("TexImage2D", None, u, i, i, i, i, i, u, u, p), ("GenerateMipmap", None, u), ("TexSubImage2D", None, u, i, i, i, i, i, u, u, p),
-                ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u)):
+                ("Enable", None, u), ("Disable", None, u), ("BlendFunc", None, u, u), ("ActiveTexture", None, u), ("GetError", u), ("Clear", None, u), ("ClearDepth", None, ctypes.c_double), ("DepthFunc", None, u), ("DepthMask", None, ctypes.c_ubyte), ("BlendColor", None, f, f, f, f), ("DeleteProgram", None, u), ("DeleteShader", None, u)):
             g = getattr(lib, "gl" + name); g.restype = res; g.argtypes = args; setattr(self, name, g)
         self.prog = self.build(self.VERT, self.FRAG); self.sky = self.build(self.BACKV, self.BACKF); self.at = {n: self.GetUniformLocation(self.prog, n.encode()) for n in ("place", "size", "view", "mirror", "look", "back", "more", "rad", "hot", "wait", "dusk")}; self.line = [self.GetUniformLocation(self.sky, n) for n in (b"line", b"back", b"shine", b"scan")]
         v = u(); self.GenVertexArrays(1, ctypes.byref(v)); self.vao = v.value
@@ -1552,7 +1552,7 @@ class GL:
         for kind, text in zip((0x8B31, 0x8B30), parts):
             s = self.CreateShader(kind); b = ctypes.c_char_p((self.HEAD + text).encode()); self.ShaderSource(s, 1, ctypes.byref(b), None); self.CompileShader(s); self.GetShaderiv(s, 0x8B81, ctypes.byref(ok))
             if not ok.value: raise RuntimeError("shader")
-            self.AttachShader(p, s)
+            self.AttachShader(p, s); self.DeleteShader(s)                    # it goes with its program
         self.LinkProgram(p); self.GetProgramiv(p, 0x8B82, ctypes.byref(ok))
         if not ok.value: raise RuntimeError("program")
         return p
@@ -1820,7 +1820,10 @@ class Covers(Gtk.Box):
         self.under = Gtk.Label(ellipsize=Pango.EllipsizeMode.END); self.under.get_style_context().add_class("note"); self.facts.pack_start(self.under, False, True, 0); self.cap.pack_start(self.facts, False, False, 0); self.pack_start(self.cap, False, False, 0); self.cap.show_all(); self.cap.set_no_show_all(True)
         self.use_gl() if not os.environ.get("ALL_GAMES_NO_GL") else self.use_cairo(); self.connect("unmap", self.let_go); self.connect("map", lambda *_: (self.measure(), self.wish(), self.go()))
     def use_gl(self):
-        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
+        a = self.area = Gtk.GLArea(); a.set_required_version(3, 3); a.set_auto_render(False); a.set_has_depth_buffer(True); a.connect("realize", self.ready); a.connect("unrealize", self.unready); a.connect("render", self.render); a.connect("resize", lambda *_: a.queue_render()); self.holder.add(a); a.show()
+    def unready(self, a):
+        """The window is put together anew when a view of the other kind comes, and so is this. The shaders are shared with the window: they would stay, a set more each time."""
+        if self.gl: a.make_current(); [self.gl.DeleteProgram(p) for p in (self.gl.prog, self.gl.sky)]
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
