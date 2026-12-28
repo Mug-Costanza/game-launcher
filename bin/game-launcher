@@ -3452,7 +3452,7 @@ class Extras:
             ("Achievements", "RetroAchievements, for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)),
             ("Look up details online", "Descriptions, genres and years, once per game", flip("Look up details online", lambda: self.online, self.switch_details))]
         keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))])]
-        if SYS != "linux": return keys + [("Version " + VERSION, "If something goes wrong: its notes", [button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))])]      # a newer version is a new download there
+        if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))])]      # a newer version is a new download there
         return keys + [("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
             ("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
     def beyond(self, do):
@@ -6499,7 +6499,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint())
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
-        self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"; self.full = SYS != "linux" and day_clock()
+        self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"; self.day = SYS != "linux" and day_clock()
         self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: self.tell())      # also right after the PC slept
         top.connect("size-allocate", lambda _w, a: (a.width >= self.dated()) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= self.dated()) and False)); self.tell(); self.wear(self.theme, False)
     def theme_buttons(self):
@@ -6537,7 +6537,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         d.buttons["Save"].get_style_context().add_class("on"); show(); d.show_all()
     def tell(self):
         """Show the time, and again when the next minute begins."""
-        self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.hours == "24" if self.hours else self.system.get_boolean("clock-use-24h") if self.system else self.full
+        self.next and GLib.source_remove(self.next); self.next = GLib.timeout_add(int((60 - time.time() % 60) * 1000) + 20, lambda: setattr(self, "next", 0) or self.tell()); full = self.hours == "24" if self.hours else self.system.get_boolean("clock-use-24h") if self.system else self.day
         for l, t in ((self.date, "%a, %b %-d"), (self.time, "%H:%M" if full else "%-I:%M %p")): t = stamp(t).strip(); l.get_text() != t and l.set_text(t)
         return False
     def wear(self, name, keep=True):
