@@ -49,7 +49,7 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i` and `g` `s` for the la
 
 Every console and store with games has a tab at the top, next to Recent, Favorites and your collections. Consoles and Steam show their logos there, and also in List and Grid. `/` searches in the open tab.
 
-- **Filters**: the funnel beside the search box, or `F`, leaves only one genre, one decade, or what you have or haven't played. The cross beside it, or Esc, takes the filter off.
+- **Filters**: the funnel beside the search box, or `F`, leaves only one genre, one decade, or what you have or haven't played. **Clear filter** in the panel, the cross beside the funnel, or Esc takes the filter off.
 - **Your own collections**: `C`, or Collections in a game's own menu, puts a game in or takes it out. Each collection with games in it gets a tab; a right-click on that tab renames or deletes it.
 - **Sorting**: by name, system, last played or play time, in every view. Grid also has five cover sizes.
 
@@ -104,7 +104,7 @@ Steam's and Heroic's own files on this computer go first. What is missing is ask
 
 Steam games that have a trailer get a **Trailer** button, in List if there is room and always in About this game. It plays inside the window, and only when you press the button.
 
-<p align="center"><img src="trailer.webp" width="700" alt="The trailer player: a painted sunset, a seek bar at 0:34 of 1:24, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
+<p align="center"><img src="trailer.webp" width="700" alt="The trailer player with Cuphead's trailer: a seek bar at 0:17 of 0:28 with a small picture of 0:19 above it, and buttons for sound, from the start, ten seconds back, play, ten seconds on, full screen and close"></p>
 
 | | Keys | Xbox controller |
 |---|---|---|
@@ -116,7 +116,7 @@ Steam games that have a trailer get a **Trailer** button, in List if there is ro
 | From the start | `0` | The button on the screen |
 | Close | `Esc` | B |
 
-The mouse can drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS and H.264 parts; without them there is no button.
+Hold the mouse over the seek bar for a small picture of that moment. The mouse can also drag the seek bar and the volume, click the picture to pause, and double-click it for the full screen. Trailers need GStreamer with its GTK 3, HLS and H.264 parts; without them there is no button. The `.deb` brings them along.
 
 ### Achievements
 
@@ -140,9 +140,9 @@ A right-click, `i`, or Start on a controller opens it: play, favorite, collectio
 
 - **Launch options** work as in Steam: `-windowed`, or `VAR=1 wrapper %command% -windowed`. For emulator games, arguments go to the emulator. Steam starts its own games, so only arguments work for those here. For Heroic's and Lutris's games they are set in Heroic and Lutris.
 - **Hidden games** are out of every view, the search and the random pick. While there are any, a Hidden tab at the end shows them, and their menu has **Unhide this game**.
-- **Controller**, for games in Dolphin, PCSX2, Cemu and RMG, chooses which of the emulator's own controller profiles this one game uses. It counts also when you start the game in the emulator itself.
+- **Controller**, for games in Dolphin, PCSX2, Cemu and RMG, chooses which of the emulator's own controller profiles this one game uses. It counts also when you start the game in the emulator itself. If a GameCube profile works only with one certain controller, it says so.
 
-<p align="center"><img src="controller.webp" width="600" alt="The panel Controller for a Wii game: the usual controls, Classic pad, Held sideways, With Nunchuk, and the same choice for a GameCube controller"></p>
+<p align="center"><img src="controller.webp" width="600" alt="The panel Controller for Super Mario Galaxy: the usual controls, Classic pad, Held sideways, With Nunchuk, and the same choice for a GameCube controller"></p>
 
 ### While a game starts
 
@@ -250,4 +250,4 @@ Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSP
 
 ## Where the details come from
 
-Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. None of it is part of this repository.
+Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. None of it comes with the program.

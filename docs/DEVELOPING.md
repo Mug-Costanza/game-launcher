@@ -53,4 +53,4 @@ gh release create v1.2.0 dist/All-Games.deb dist/All-Games.deb.sha256 \
 
 It must be a normal release, not a draft or pre-release, or the download links on the front page lead nowhere. The Windows setup file, `All-Games-windows-setup.exe`, belongs in the same release, since the links always go to the newest one.
 
-Drafts, pre-releases and releases without `AllGames-Setup` are passed over by the program, and of the others the highest number counts. If the tag and `VERSION` differ, the update is undone.
+Drafts, pre-releases and releases without the right file (`All-Games.deb` for the package, `AllGames-Setup` for the copy in a home folder) are passed over by the program, and of the others the highest number counts. If the tag and `VERSION` differ, the update is undone.
