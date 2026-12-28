@@ -480,6 +480,7 @@ window.editor { background: #1e1f22; } .editor label, .editor entry, .editor che
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
 .guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk:hover { background: #343a44; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
+.feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; }
 progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
 """
 LOGOS = {}
@@ -1423,7 +1424,7 @@ class Page(Gtk.Box):
         self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Gtk.Box(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = {}; self.sheet = None
         for k, name, do in (("play", "\u25b6  Play", lambda: app.play()), ("star", "", lambda: app.favorite()), ("cover", "Cover", lambda: app.artwork(self.g)), ("more", "More", lambda: app.game_menu(self.g))):
             b = self.buttons[k] = Gtk.Button(label=name, can_focus=False, valign=Gtk.Align.CENTER); b.get_style_context().add_class("go" if k == "play" else "do"); b.show(); b.connect("clicked", lambda _b, do=do: self.g and do()); low.pack_start(b, False, False, 0)
-        self.facts = Gtk.Box(spacing=36); self.low.add(self.facts)
+        self.facts = Gtk.Box(spacing=36); line = Gtk.Box(spacing=24); line.add(self.facts); self.tally = self.buttons["tally"] = Tally(app); line.add(self.tally); self.low.add(line)
         for w in (over, self.low): w.show_all()
         self.show()
     def spots(self, W_, H_):
@@ -1436,7 +1437,7 @@ class Page(Gtk.Box):
         if g is None: return
         self.low.set_visible(bool(g)); self.row.set_visible(bool(g))
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
-        app = self.app; self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
+        app = self.app; self.tally.tell(g); self.buttons["star"].set_label("\u2605  Favorite" if g["id"] in app.fav else "\u2606  Favorite"); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
         if facts != getattr(self, "told", None):
             self.told = facts; [w.destroy() for w in self.facts.get_children()]
             for k, t in facts:
@@ -1591,7 +1592,7 @@ class Pad:
 SHORTCUTS = (("Moving", (("left", "Left", ["h"]), ("down", "Down", ["j"]), ("up", "Up", ["k"]), ("right", "Right", ["l"]), ("on-left", "Left, as the arrow key", ["a"]), ("on-down", "Down, as the arrow key", ["s"]), ("on-up", "Up, as the arrow key", ["w"]), ("on-right", "Right, as the arrow key", ["d"]),
         ("first", "First game", ["g g"]), ("last", "Last game", ["G"]), ("start", "Start of the row", ["0"]), ("end", "End of the row", ["dollar"]), ("half+", "Half a page on", ["Ctrl+d"]), ("half-", "Half a page back", ["Ctrl+u"]), ("page+", "A page on", ["Ctrl+f"]), ("page-", "A page back", ["Ctrl+b"]),
         ("letter+", "Next letter", ["e", "Ctrl+Right"]), ("letter-", "Previous letter", ["q", "b", "Ctrl+Left"]), ("system+", "Next system", ["Tab"]), ("system-", "Previous system", ["Shift+Tab"]), ("search", "Search", ["slash"]), ("match+", "Next match", ["n"]), ("match-", "Previous match", ["N"]))),
-    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
+    ("Games", (("play", "Play", ["o"]), ("options", "The game's menu", ["i", "Menu"]), ("favorite", "Favorite", ["m"]), ("cover", "Choose the cover", ["c"]), ("achievements", "The game's achievements", ["A"]), ("account", "RetroAchievements account", []), ("random", "Random game", ["r"]), ("add", "Add a game", ["plus"]), ("roms", "Open the ROMs folder", ["f"]))),
     ("Looks", (("menu", "The view menu", ["v"]), ("view+", "Next view", ["g t", "Ctrl+Tab"]), ("view-", "Previous view", ["g T", "Ctrl+Shift+Tab"]), *((k, "View: " + name, [f"Ctrl+{n + 1}" if n < 9 else "g " + k[0]]) for n, (k, name) in enumerate(VIEWS)), ("tilt", "Tilt the Infinite Wall", ["z"]), ("sort", "Sort by the next thing", ["S"]), ("theme+", "Next theme", ["t"]), ("theme-", "Previous theme", ["T"]), ("consoles", "Console colors on or off", []),
         ("size+", "Larger covers in Grid", ["Ctrl+plus", "Ctrl+equal"]), ("size-", "Smaller covers in Grid", ["Ctrl+minus"]), ("size", "Usual covers in Grid", ["Ctrl+0"]))),
     ("Help", (("help", "All keys", ["question"]), ("shortcuts", "Change the shortcuts", []))))
@@ -1734,6 +1735,7 @@ class Panel(Gtk.EventBox):
         elif not rows: return
         elif y is None: step and self.aim(rows[0][0])
         elif a in ("up", "down"): 0 <= y + step < len(rows) and self.aim(rows[y + step][0] if len(rows[y]) == 1 else nearest(self.on, rows[y + step]))
+        elif a in ("letter+", "letter-") and self.list: self.aim(rows[max(0, min(y + (8 if a[-1] == "+" else -8), len(rows) - 1))][0])
         elif step and isinstance(self.on, Gtk.Scale): self.on.set_value(self.on.get_value() + step * self.on.get_adjustment().get_step_increment())
         elif step and self.on is self.entry: self.entry.set_position(max(0, self.entry.get_position() + step))
         elif step: self.aim(rows[y][max(0, min(rows[y].index(self.on) + step, len(rows[y]) - 1))])
@@ -1748,7 +1750,7 @@ class Panel(Gtk.EventBox):
             if k == "Return": held or self.ok(); return True
             if k in ("Tab", "ISO_Left_Tab"): self.steer("down" if k == "Tab" else "up"); return True
             self.entry.has_focus() or self.entry.grab_focus_without_selecting(); return False
-        a = self.app.toward(c) or {"Tab": "down", "Shift+Tab": "up"}.get(c) or "back" * (self.app.acts.get(c) in ("options", "letter-")); a in ("play", "back") and held or self.steer(a); return True
+        a = self.app.toward(c) or {"Tab": "down", "Shift+Tab": "up", "Page_Down": "letter+", "Page_Up": "letter-"}.get(c) or "back" * (self.app.acts.get(c) in ("options", "letter-")); a in ("play", "back") and held or self.steer(a); return True
     def keyboard(self, box):
         """Letters to choose with a controller."""
         b = self.board = Gtk.Grid(row_spacing=3, column_spacing=3, column_homogeneous=True, margin_top=8, no_show_all=True); b.rows = []; big = [False]; box.add(b); e = self.entry
@@ -1894,7 +1896,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *self.feat_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
@@ -1955,7 +1957,7 @@ class Keys:
         """The help's lines. A changed action shows all its keys, the others only the first."""
         ks = lambda *l, gap="  ": gap.join(shown(c) for a in l for c in (self.keys[a][:3] if self.keys[a] != USUAL[a] else self.keys[a][:1])); one = lambda a, t: f" ({t.format(self.of(a))})" if len(self.of(a)) == 1 else ""; views = [k for k, _ in VIEWS]
         return [(", ".join(t for t in (ks("left", "down", "up", "right", gap=" "), ks("on-up", "on-left", "on-down", "on-right", gap=" "), "arrows") if t), "move" + one("right", "5{0} moves 5")), (ks("first", "last"), "first, last" + one("last", "12{0}: number 12")), (ks("start", "end"), "start, end of the row"), (ks("letter-", "letter+"), "previous, next letter (or group)"), (ks("half+", "half-"), "half a page on, back"), (ks("page+", "page-"), "a page on, back"), (ks("search"), "search; Enter keeps it, Esc clears"), (ks("match+", "match-"), "next, previous match"), (ks("system+", "system-"), "next, previous system"),
-            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover"), "choose the cover"), (ks("add"), "add a game (or drop its file here)"), (ks("roms"), "open the ROMs folder"), (ks("random"), "random game"), (ks("menu"), "views, themes, accent, sorting"), (ks("sort"), "sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
+            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover", "achievements"), "choose the cover, achievements"), (ks("add"), "add a game (or drop its file here)"), (ks("roms"), "open the ROMs folder"), (ks("random"), "random game"), (ks("menu"), "views, themes, accent, sorting"), (ks("sort"), "sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
             ("Ctrl+1 to 9  " + ks(*views[9:]), "a view directly") if all(self.keys[k] == USUAL[k] for k in views) else (next(filter(None, map(self.of, views)), ""), "a view directly (the others: Shortcuts)"), (ks("size+", "size-", "size"), "cover size in Grid"), (ks("tilt"), "tilt the Infinite Wall"), ("Esc", "clear the search, or close")]
     def toward(self, c):
         """What a key means in menus, panels and the header: a direction, play, back, or nothing."""
@@ -1985,7 +1987,7 @@ class Keys:
         elif a in ("size", "size+", "size-"): self.cover_size({"size": 0, "size+": 1, "size-": -1}[a])
         elif a in dict(VIEWS): self.look(a)
         elif a == "sort": self.arrange(names[(names.index(self.sort) + 1) % len(names)])
-        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
+        else: {"search": lambda: self.search.grab_focus(), "play": self.play, "options": self.game_menu, "favorite": self.favorite, "cover": lambda: self.artwork(self.here()), "achievements": self.achievements, "account": self.ra_panel, "random": self.random, "add": self.add_game, "roms": self.open_roms, "tilt": self.tilt, "consoles": self.consoles, "menu": lambda: self.menu.popup(), "help": lambda: self.guide.show(), "shortcuts": self.shortcuts}[a]()
         return True
     # --- the panel
     def assign(self, new):
@@ -2245,7 +2247,419 @@ class Updates:
     def lit(self): super().lit(); q = self.news["on"].get_style_context(); q.add_class("on") if self.updates else q.remove_class("on")
     def menu_rows(self): r = super().menu_rows(); r.insert(-1, list(self.news.values())); return r
 
-class Launcher(Gtk.Application, Updates, Extras, Keys):
+# --- achievements. Steam's are read from what Steam itself keeps on the disk, without a login. RetroAchievements' come from its web API, with the user's own name and key, and only if those were given.
+RA_SITE = "https://retroachievements.org"; RA_PICTURES = "https://media.retroachievements.org/Badge"; STEAM_PICTURES = "https://cdn.steamstatic.com/steamcommunity/public/images/apps"
+RA_LOGIN = DATA + "/retroachievements.json"; FEATS = DATA + "/achievements"; BADGES = HOME + "/.cache/game-launcher/badges"; RA_AGE = 4 * 3600      # that long an answer is good, unless a game was played since
+RA_SYSTEMS = dict(gc=16, wii=19, n64=2, n3ds=62, ps2=21, nes=7, famicom=7, fds=81, snes=3, sfc=3, gb=4, gbc=6, gba=5, vb=28, nds=18, ps1=12, ps3=82, psp=41, sg1000=33, sms=11, genesis=1, gg=15, segacd=9, sega32x=10, saturn=39, dreamcast=40, atari2600=25, atari7800=51, lynx=13, jaguar=17,
+    pce=8, pcecd=76, neogeo=27, neogeocd=56, ngp=14, ngpc=14, wonderswan=53, intv=45, coleco=44, vectrex=46, odyssey2=23, channelf=57, msx=29, arcade=27, **{"3do": 43})      # its numbers for the consoles
+def tidy(t, most=400):
+    """Text from outside as one plain line: no control characters, and none that turn the writing around."""
+    t = re.sub(r"[\s\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2066-\u2069]+", " ", t if isinstance(t, str) else "").strip(); return t if len(t) <= most else t[:most - 1] + "\u2026"
+def whole(v): return v if type(v) is int and 0 <= v < 1 << 40 else 0
+def load(f, most=32 << 20):
+    """A JSON file, or None if it is missing, damaged or far too large."""
+    try: return json.load(open(f, encoding="utf-8")) if os.path.getsize(f) <= most else None
+    except (OSError, ValueError, RecursionError): return None
+def keep(f, d, mode=0o644):
+    """Write it beside the old one first. With mode 600 nobody else can read it, not even for a moment."""
+    os.makedirs(os.path.dirname(f), exist_ok=True); n = f"{f}.{threading.get_ident()}.new"
+    try:
+        with os.fdopen(os.open(n, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8") as o: json.dump(d, o)
+        os.replace(n, f)
+    finally: os.path.exists(n) and os.remove(n)
+def key_values(b):
+    """Steam's binary key-values as a dictionary. ValueError if they are damaged or have something new in them."""
+    at = 0
+    def word():
+        nonlocal at; e = b.index(0, at); t = b[at:e].decode("utf-8", "replace"); at = e + 1; return t
+    def level(deep):
+        nonlocal at; d = {}
+        while at < len(b):
+            kind = b[at]; at += 1
+            if kind == 8: return d
+            k = word()
+            if kind == 0 and deep < 30: d[k] = level(deep + 1)
+            elif kind == 1: d[k] = word()
+            elif kind in (2, 3, 4, 6, 7, 10): form = {3: "<f", 7: "<Q", 10: "<q"}.get(kind, "<i"); d[k] = struct.unpack_from(form, b, at)[0]; at += struct.calcsize(form)
+            else: raise ValueError(f"kind {kind}")
+        if deep: raise ValueError("cut off")
+        return d
+    try: return level(0)
+    except struct.error: raise ValueError("cut off") from None
+def steam_account():
+    """The number of the account that was signed in to Steam last, for its files' names. It is never shown or stored."""
+    l = [(bool(re.search(r'"mostrecent"\s+"1"', t, re.I)), int(field(t, "[Tt]imestamp") or 0), str(int(i) & 0xffffffff)) for i, t in re.findall(r'"(\d{17})"\s*\{(.*?)\}', read(STEAM + "/config/loginusers.vdf", 1 << 20), re.S)]
+    if l: return max(l)[2]
+    l = [(os.path.getmtime(d), os.path.basename(d)) for d in glob.glob(STEAM + "/userdata/*") if re.fullmatch(r"[1-9]\d*", os.path.basename(d))]; return max(l)[1] if l else "0"
+def steam_files(app, who): return [f"{STEAM}/appcache/stats/UserGameStatsSchema_{app}.bin", f"{STEAM}/appcache/stats/UserGameStats_{who}_{app}.bin", f"{STEAM}/userdata/{who}/config/librarycache/{app}.json"]
+def steam_feats(app, who):
+    """What Steam knows about a game's achievements: (them, how many there are), or None. The first two files have all; the third, from Steam's own library page, has the numbers and some of them."""
+    schema, stats, page = steam_files(app, who); group = lambda d, *ks: functools.reduce(lambda d, k: d[k] if isinstance(d, dict) and isinstance(d.get(k), dict) else {}, ks, d)
+    def values(f):
+        try: return key_values(open(f, "rb").read()) if os.path.getsize(f) < 32 << 20 else {}
+        except (OSError, ValueError): return {}
+    def words(d, k): t = d.get(k); return tidy(next((x for x in (t.get("english"), *(v for l, v in t.items() if l != "token")) if isinstance(x, str) and x), "") if isinstance(t, dict) else t)
+    icon = lambda t: (f"{STEAM_PICTURES}/{app}/{t}" if isinstance(t, str) and re.fullmatch(r"[\w-]{1,100}\.(jpg|jpeg|png)", t, re.A) else ""); d = values(schema); mine = group(values(stats), "cache"); out = []
+    for n, s in group(d, next(iter(d), ""), "stats").items():
+        got = group(mine, n); bits = got.get("data"); bits = bits if type(bits) is int else 0
+        for b, a in group({n: s}, n, "bits").items():
+            if not isinstance(a, dict) or not re.fullmatch(r"[0-9]|[12][0-9]|3[01]", b): continue
+            show = group(a, "display"); on = bool(bits >> int(b) & 1); out.append(dict(name=words(show, "name") or tidy(a.get("name")), what=words(show, "desc"), got=on, at=whole(group(got, "AchievementTimes").get(b)) if on else 0, hidden=str(show.get("hidden")) == "1", icon=icon(show.get("icon")), gray=icon(show.get("icon_gray"))))
+    if out: return out, len(out)
+    d = load(page); d = next((x[1].get("data") for x in d if isinstance(x, list) and len(x) == 2 and x[0] == "achievements" and isinstance(x[1], dict)), None) if isinstance(d, list) else None
+    if not isinstance(d, dict) or not whole(d.get("nTotal")): return None
+    for a in {str(a.get("strID")): a for k in ("vecHighlight", "vecAchievedHidden", "vecUnachieved") for a in (d.get(k) if isinstance(d.get(k), list) else []) if isinstance(a, dict)}.values():
+        i = icon(str(a.get("strImage")).rpartition("/")[2]); on = a.get("bAchieved") is True; out.append(dict(name=tidy(a.get("strName")), what=tidy(a.get("strDescription")), got=on, at=whole(a.get("rtUnlocked")) if on else 0, hidden=a.get("bHidden") is True, icon=i, gray=i))
+    out += [dict(name="", what="", got=True, at=0, hidden=False, icon="", gray="")] * max(0, min(whole(d.get("nAchieved")), d["nTotal"]) - sum(a["got"] for a in out)); return out, d["nTotal"]
+# --- RetroAchievements
+class Refused(Trouble):
+    """An answer that says no: the name or the key is wrong."""
+def fetched(url, most):
+    """What is at that address. No other address is followed from there, and what went wrong never has the address in it: the key is part of it."""
+    import http.client, urllib.error, urllib.request
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a): return None
+    try:
+        with urllib.request.build_opener(Stay).open(urllib.request.Request(url, headers={"User-Agent": "game-launcher"}), timeout=15) as i: b = i.read(most + 1)
+    except urllib.error.HTTPError as e: code = e.code; e.close()
+    except (OSError, ValueError, http.client.HTTPException): raise Trouble("RetroAchievements can't be reached. Try again later.") from None
+    else:
+        if len(b) > most: raise Trouble("The answer was too large.")
+        return b
+    if code in (401, 403): raise Refused("RetroAchievements doesn't know this key.")
+    if code == 404: raise Refused("RetroAchievements doesn't know this user name.")
+    raise Trouble("RetroAchievements asks to wait. Try again later." if code == 429 else f"RetroAchievements has a problem right now (error {code}). Try again later.")
+def ra_ask(what, login, **q):
+    """Ask its web API, at most once a second."""
+    with ra_ask.turn:
+        time.sleep(max(0, min(1, ra_ask.last + 1 - time.monotonic())))
+        try: b = fetched(f"{RA_SITE}/API/API_{what}.php?" + urllib.parse.urlencode({**q, "y": login["key"]}), 32 << 20)
+        finally: ra_ask.last = time.monotonic()
+    try: return json.loads(b)
+    except (ValueError, RecursionError): raise Trouble("RetroAchievements gave an answer that can't be read. Try again later.") from None
+ra_ask.turn = threading.Lock(); ra_ask.last = 0.
+def ra_login():
+    """The name and key that the user gave, or None."""
+    d = load(RA_LOGIN, 4096)
+    if not isinstance(d, dict) or not ra_fits(d.get("user"), d.get("key")): return None
+    try: os.stat(RA_LOGIN).st_mode & 0o77 and os.chmod(RA_LOGIN, 0o600)
+    except OSError: pass
+    return {"user": d["user"], "key": d["key"]}
+def ra_fits(user, key): return bool(isinstance(user, str) and re.fullmatch(r"[\w.-]{2,40}", user, re.A) and isinstance(key, str) and re.fullmatch(r"[!-~]{8,128}", key))
+def ra_progress(login, since, now=False):
+    """{game: (earned, how many there are)} for every game that was played with an account."""
+    f = FEATS + "/progress.json"; d = load(f); d = d if isinstance(d, dict) and isinstance(d.get("got"), dict) and type(d.get("at")) in (int, float) else None; clean = lambda d: {k: (whole(v[0]), whole(v[1])) for k, v in d["got"].items() if isinstance(v, list) and len(v) == 2}
+    if d and not now and since <= d["at"] and 0 <= time.time() - d["at"] < RA_AGE: return clean(d)
+    got = {}; at = time.time()
+    for n in range(40):
+        a = ra_ask("GetUserCompletionProgress", login, u=login["user"], c=500, o=n * 500); l = a.get("Results") if isinstance(a, dict) else None
+        if not isinstance(l, list): raise Trouble("RetroAchievements gave an answer that can't be read. Try again later.")
+        got.update((str(x["GameID"]), [max(whole(x.get("NumAwarded")), whole(x.get("NumAwardedHardcore"))), whole(x.get("MaxPossible"))]) for x in l if isinstance(x, dict) and whole(x.get("GameID")))
+        if len(l) < 500: break
+    return {"at": at, "got": got}
+def ra_games(console, login):
+    """A console's games with achievements: [[number, title, how many achievements, hashes]]. The lists are long and hardly change, so each is asked for once a week."""
+    f = f"{FEATS}/console-{console}.json"; d = load(f); ok = lambda g: isinstance(g, list) and len(g) == 4 and whole(g[0]) and isinstance(g[1], str) and whole(g[2]) and isinstance(g[3], list)
+    old = [g for g in d["games"] if ok(g)] if isinstance(d, dict) and isinstance(d.get("games"), list) and type(d.get("at")) in (int, float) else None
+    if old is not None and 0 <= time.time() - d["at"] < 7 * DAY or not login: return old or []
+    try: l = ra_ask("GetGameList", login, i=console, f=1, h=1)
+    except Refused: raise
+    except Trouble:
+        if old: return old
+        raise
+    if not isinstance(l, list): raise Trouble("RetroAchievements gave an answer that can't be read. Try again later.")
+    l = [g for g in ([x.get("ID"), tidy(x.get("Title"), 200), x.get("NumAchievements"), [h.lower() for h in x.get("Hashes") or [] if isinstance(h, str)]] for x in l if isinstance(x, dict) and isinstance(x.get("Hashes") or [], list)) if ok(g)]; keep(f, {"at": time.time(), "games": l}); return l
+def ra_details(login, game, since):
+    """One game's achievements, and whether they are fresh. Without a login only what was kept."""
+    f = f"{FEATS}/game-{game}.json"; d = load(f); good = isinstance(d, dict) and isinstance(d.get("all"), list) and type(d.get("at")) in (int, float)
+    if not login: return (d["all"] if good else []), good and since <= d["at"] and 0 <= time.time() - d["at"] < RA_AGE
+    at = time.time(); a = ra_ask("GetGameInfoAndUserProgress", login, g=game, u=login["user"]); l = a.get("Achievements") if isinstance(a, dict) else None; l = list(l.values()) if isinstance(l, dict) else l
+    if not isinstance(l, list): raise Trouble("RetroAchievements gave an answer that can't be read. Try again later.")
+    return {"at": at, "all": [{k: x.get(k) for k in ("Title", "Description", "BadgeName", "DisplayOrder", "DateEarned", "DateEarnedHardcore")} for x in l if isinstance(x, dict)]}
+def ra_feats(l):
+    def when(t):
+        try: t = datetime.datetime.fromisoformat(t); return int((t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp())
+        except (TypeError, ValueError, OverflowError): return 0
+    out = []
+    for x in sorted((x for x in l if isinstance(x, dict)), key=lambda x: whole(x.get("DisplayOrder"))):
+        at = when(x.get("DateEarned")) or when(x.get("DateEarnedHardcore")); i = str(x.get("BadgeName")); i = f"{RA_PICTURES}/{i}" if re.fullmatch(r"\w{1,40}", i, re.A) else ""; out.append(dict(name=tidy(x.get("Title")), what=tidy(x.get("Description")), got=at > 0, at=at, hidden=False, icon=i and i + ".png", gray=i and i + "_lock.png"))
+    return out
+# --- which game a file is: RetroAchievements' own rules, as its rcheevos library has them, for files that can be read here. None: that can't be told from the file.
+RA_PLAIN = {"gb", "gbc", "gba", "vb", "sg1000", "sms", "genesis", "gg", "sega32x", "atari2600", "jaguar", "ngp", "ngpc", "wonderswan", "intv", "coleco", "vectrex", "odyssey2", "channelf"}
+RA_HEAD = dict(nes=lambda b: 16 * (b[:4] in (b"NES\x1a", b"FDS\x1a")), atari7800=lambda b: 128 * (b[1:10] == b"ATARI7800"), lynx=lambda b: 64 * (b[:4] == b"LYNX"), snes=lambda b: 512 * (len(b) % 8192 == 512), pce=lambda b: len(b) & 512); RA_HEAD.update(famicom=RA_HEAD["nes"], fds=RA_HEAD["nes"], sfc=RA_HEAD["snes"])
+def rom_hash(s, f):
+    import array; most = 64 << 20; end = os.path.splitext(f)[1].lower(); little = lambda b, at: int.from_bytes(b[at:at + 4], "little"); big = lambda b, at: int.from_bytes(b[at:at + 4], "big"); m = hashlib.md5(usedforsecurity=False)
+    if s in ("arcade", "neogeo"): m.update(os.path.splitext(os.path.basename(f))[0].encode()); return m.hexdigest()
+    if s in RA_PLAIN or s in RA_HEAD or s == "n64":
+        if end == ".zip":
+            import zipfile
+            with zipfile.ZipFile(f) as z:
+                l = [i for i in z.infolist() if i.filename.lower().endswith(tuple(e for e in SYSTEMS[s][3] if e not in (".zip", ".7z")))]
+                if len(l) != 1 or l[0].file_size > most: return None
+                b = z.read(l[0])
+        elif end == ".7z": return None
+        else: b = open(f, "rb").read(most)
+        if s == "n64":
+            if b[:1] in (b"\x37", b"\x40"): w = array.array("H" if b[:1] == b"\x37" else "I"); w.frombytes(b[:len(b) // 4 * 4]); w.byteswap(); b = w.tobytes()
+            elif b[:1] != b"\x80": return None
+        m.update(memoryview(b)[RA_HEAD[s](b) if s in RA_HEAD else 0:]); return m.hexdigest()
+    with open(f, "rb") as i:
+        def at(p, n): i.seek(p); return i.read(n)
+        if s == "nds" and end in (".nds", ".dsi"):
+            h = at(0, 512); up = 512 if h[:4] == b"\x2e\0\0\xea" and h[0xb0:0xb4] == b"\x44\x46\x96\0" else 0; h = at(up, 512)
+            if len(h) < 512 or little(h, 0x2c) + little(h, 0x3c) > 16 << 20: return None
+            m.update(h[:0x160]); m.update(at(up + little(h, 0x20), little(h, 0x2c))); m.update(at(up + little(h, 0x30), little(h, 0x3c))); m.update(at(up + little(h, 0x68), 0xa00).ljust(0xa00, b"\0")); return m.hexdigest()
+        if s == "gc" and end in (".iso", ".gcm", ".ciso"):
+            get = at; h = at(0, 0x8000)
+            if h[:4] == b"CISO":                                             # blocks that are empty on the disc are left out of the file
+                size = little(h, 4); there = [n for n, x in enumerate(h[8:]) if x == 1]; place = {b: n for n, b in enumerate(there)}
+                if not 1 << 15 <= size <= 1 << 28: return None
+                def get(p, n):
+                    out = b""
+                    while n > 0: b, off = divmod(p, size); k = min(n, size - off); out += at(0x8000 + place[b] * size + off, k) if b in place else bytes(k); p += k; n -= k
+                    return out
+            h = get(0, 0x2460)
+            if h[0x1c:0x20] != b"\xc2\x33\x9f\x3d": return None
+            m.update(get(0, min(0x2460 + big(h, 0x2454) + big(h, 0x2458), 1 << 20))); d = big(h, 0x420); t = get(d, 0xd8)
+            for n in range(0, 72, 4):
+                if len(t) == 0xd8 and big(t, 0x90 + n): m.update(get(d + big(t, n), min(big(t, 0x90 + n), most)))
+            return m.hexdigest()
+        if s in ("ps1", "ps2", "psp") and end in (".iso", ".img"):
+            raw = at(0, 12) == b"\0" + b"\xff" * 10 + b"\0"; skip = 0 if not raw else 24 if at(15, 1) == b"\2" else 16; sector = lambda n: at(n * 2352 + skip if raw else n * 2048, 2048); data = lambda n, size: b"".join(sector(n + k) for k in range((size + 2047) // 2048))[:size]
+            def find(path):
+                where = sector(16)[156:190]
+                if len(where) < 34: return None
+                for name in path.split("\\"):
+                    d = data(little(where, 2), min(little(where, 10), 1 << 20)); p = 0; where = None
+                    while p < len(d) and not where:
+                        n = d[p]
+                        if n < 34: p = (p // 2048 + 1) * 2048; continue       # the rest of a sector is empty
+                        if d[p + 33:p + 33 + d[p + 32]].split(b";")[0].decode("latin-1").upper() == name.upper(): where = d[p:p + n]
+                        p += n
+                    if not where: return None
+                return little(where, 2), min(little(where, 10), most)
+            if s == "psp": l = [find("PSP_GAME\\PARAM.SFO"), find("PSP_GAME\\SYSDIR\\EBOOT.BIN")]
+            else:
+                c = find("SYSTEM.CNF"); name = c and re.search(r"BOOT2\s*=\s*(?:cdrom0:)?\\*([^\s;]+)" if s == "ps2" else r"BOOT\s*=\s*(?:cdrom:)?\\*([^\s;]+)", data(c[0], min(c[1], 2047)).decode("latin-1")); l = [name and find(name[1])]; name and m.update(name[1][:63].encode("latin-1"))
+                if s == "ps1" and l[0] and (h := sector(l[0][0]))[:8] == b"PS-X EXE": l = [(l[0][0], min(little(h, 28) + 2048, most))]
+            if not all(l): return None
+            for x in l: m.update(data(*x))
+            return m.hexdigest()
+    return None
+def bare(t):
+    """A title for comparing: "Legend, The: Part 2" and "The Legend - Part 2" are the same."""
+    import unicodedata; t = "".join(c for c in unicodedata.normalize("NFKD", t.casefold()) if not unicodedata.combining(c)); t = re.sub(r"^([^:]*?), (the|a|an)\b", r"\2 \1", t.strip()); return re.sub(r"[\W_]+", "", re.sub(r"^(the|a|an) ", "", t).replace("&", " and "))
+def ra_match(g, games, hashes):
+    """(the game there, whether it is sure), or None. By the file itself; else by the title, but only if exactly one game has it: none is better than a wrong one."""
+    f = g["file"]
+    try: st = os.stat(f); key = [st.st_size, st.st_mtime_ns]
+    except OSError: return None
+    old = hashes.get(f)
+    if not (isinstance(old, list) and len(old) == 3 and old[:2] == key and isinstance(old[2], str)):
+        try: h = os.path.isfile(f) and rom_hash(g["system"], f) or ""
+        except Exception as e: h = ""; print("achievements: a file can't be read:", type(e).__name__, file=sys.stderr)      # damaged, or not what its ending says
+        old = hashes[f] = key + [h]; time.sleep(.05)
+    if old[2] and (hit := next((x for x in games if old[2] in x[3]), None)): return hit, True
+    if re.search(r"[(\[](?:[^)\]]*\b)?(hack|beta|proto|prototype|demo|sample|unl|pirate|aftermarket|homebrew|translat\w*|t[-+]\w+|h\d*|p\d*)\b", os.path.basename(f), re.I): return None      # another game than its title says
+    name = bare(nice(str(g.get("rom") or g["name"]))); l = [x for x in games if name and not x[1].startswith("~") and "[" not in x[1] and name in {bare(t) for t in x[1].split(" | ")}]; return (l[0], False) if len(l) == 1 else None
+# --- the pictures: fetched when their line is seen, and kept
+def badge(url, size):
+    """An achievement's picture, from the disk or from its public address."""
+    f = f"{BADGES}/{hashlib.sha1(url.encode()).hexdigest()}"
+    if not os.path.exists(f):
+        if time.monotonic() < badge.wait: return None
+        try: b = fetched(url, 1 << 20)
+        except Refused: return None                                          # that one isn't there
+        except Trouble: badge.wait = time.monotonic() + 120; return None     # offline: don't try for each of them
+        if not b.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")): return None
+        os.makedirs(BADGES, exist_ok=True); n = f"{f}.{threading.get_ident()}"; open(n, "wb").write(b); os.replace(n, f); time.sleep(.03)
+    try:
+        if max(GdkPixbuf.Pixbuf.get_file_info(f)[1:]) > 2048: return None
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(f, size, size, True)
+    except GLib.Error: os.remove(f); return None
+badge.wait = 0.
+def few_badges(most=64 << 20):
+    """Forget the oldest pictures when they take too much room."""
+    try: l = sorted((e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(BADGES)); n = sum(s for _, s, _ in l)
+    except OSError: return
+    if n <= most: return
+    for _, s, p in l:
+        if n > most * .8: os.remove(p); n -= s
+BADGE = Reader()
+class Feat(Gtk.DrawingArea):
+    """One achievement in the list. Drawn, not built from parts: some games have a thousand."""
+    def __init__(self, a, on): super().__init__(); self.a = a; self.on = on; self.pic = None; self.asked = False; self.set_size_request(-1, 62); self.get_style_context().add_class("feat"); self.get_accessible().set_name(a["name"]); self.connect("draw", self.paint)
+    def got(self, p): self.pic = p; self.queue_draw()
+    def paint(self, w, c):
+        a, q = self.a, self.get_style_context(); W_, H_ = w.get_allocated_width(), w.get_allocated_height(); Gtk.render_background(q, c, 0, 0, W_, H_); ink = q.get_color(Gtk.StateFlags.NORMAL); hot = LOOK.get("hot", (.56, .78, 1)); done = a["got"]; x, y, z = 8, (H_ - 46) / 2, 46
+        url = a["icon"] if done else a["gray"] or a["icon"]; k = w.get_scale_factor()
+        if url and not self.asked: self.asked = True; BADGE.ask(lambda: badge(url, z * k) if self.on() else None, self.got)
+        c.save(); c.new_sub_path(); [c.arc(X, Y, 6, n * 1.5708, (n + 1) * 1.5708) for X, Y, n in ((x + z - 6, y + 6, -1), (x + z - 6, y + z - 6, 0), (x + 6, y + z - 6, 1), (x + 6, y + 6, 2))]; c.close_path(); c.clip()
+        if self.pic: c.translate(x + (z - self.pic.get_width() / k) / 2, y + (z - self.pic.get_height() / k) / 2); c.scale(1 / k, 1 / k); Gdk.cairo_set_source_pixbuf(c, self.pic, 0, 0); c.paint_with_alpha(1 if done or a["gray"] != a["icon"] else .35)
+        else:                                                                # a cup, until its picture is there or if it has none
+            c.set_source_rgba(ink.red, ink.green, ink.blue, .1); c.paint(); c.set_source_rgba(*(hot if done else (ink.red, ink.green, ink.blue)), .9 if done else .4); c.translate(x + z / 2, y + z / 2); c.set_line_width(2)
+            c.move_to(-7, -11); c.line_to(7, -11); c.curve_to(7, 2, 3, 4, 0, 4); c.curve_to(-3, 4, -7, 2, -7, -11); c.close_path(); c.fill(); c.rectangle(-1.2, 3, 2.4, 6); c.rectangle(-6, 8.5, 12, 2.6); c.fill(); c.arc(-7.5, -6, 3.6, 1.2, 5); c.stroke(); c.arc(7.5, -6, 3.6, -1.9, 1.9); c.stroke()
+        c.restore(); right = W_ - 12
+        def text(t, room, size, bold=False, lines=1): l = self.create_pango_layout(t); l.set_attributes(marks(size, bold)); l.set_width(int(max(40, room) * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-lines); l.set_ellipsize(Pango.EllipsizeMode.END); return l
+        def marks(size, bold): l = Pango.AttrList(); l.insert(Pango.attr_scale_new(size)); bold and l.insert(Pango.attr_weight_new(Pango.Weight.BOLD)); return l
+        if done: l = text(time.strftime("%b %-d, %Y", time.localtime(a["at"])) if a["at"] else "Earned", 200, .86); wide = l.get_pixel_size()[0]; right -= wide; c.set_source_rgb(*hot); c.move_to(right, (H_ - l.get_pixel_size()[1]) / 2); PangoCairo.show_layout(c, l); right -= 14
+        left = x + z + 14; l1 = text(a["name"] or "One more", right - left, 1, True); l2 = text(a["what"], right - left, .88, lines=2) if a["what"] else None; h1 = l1.get_pixel_size()[1]; h = h1 + (l2.get_pixel_size()[1] + 1 if l2 else 0)
+        for l, at, alpha in ((l1, (H_ - h) / 2, 1 if done else .82), (l2, (H_ - h) / 2 + h1 + 1, .72)): l and (c.set_source_rgba(ink.red, ink.green, ink.blue, alpha), c.move_to(left, at), PangoCairo.show_layout(c, l))
+class Tally(Gtk.Button):
+    """ACHIEVEMENTS 12 of 40, with a thin bar, on the right side of List: only for games that have any. It opens them."""
+    def __init__(self, app):
+        super().__init__(can_focus=False, no_show_all=True, valign=Gtk.Align.CENTER, tooltip_text="Show them"); self.app = app; v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.add(v); self.get_style_context().add_class("tally"); line = Gtk.Box(spacing=10); self.said = Gtk.Label(xalign=0); self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER); self.bar.set_size_request(64, -1); head = Gtk.Label(label="ACHIEVEMENTS", xalign=0)
+        for w, kind in ((head, "head"), (self.said, "fact")): w.get_style_context().add_class(kind)
+        line.add(self.said); line.add(self.bar); v.add(head); v.add(line); v.show_all(); self.connect("clicked", lambda *_: app.achievements(app.page.g))
+    def tell(self, g):
+        n = self.app.feats.get(g["id"]) if g else None; n and (self.said.set_text(f"{n[0]} of {n[1]}"), self.bar.set_fraction(n[0] / n[1]), self.get_accessible().set_name(f"Achievements: {n[0]} of {n[1]}")); self.app.bar is self and not n and self.app.aim(None); self.set_visible(bool(n))
+class Achievements:
+    """Part of the launcher: how many achievements each game has and how many are earned, the panel with them, and the RetroAchievements account."""
+    def recall(self):
+        super().recall(); self.login = ra_login(); self.feat_busy = self.feat_more = self.feats_seen = False; self.feat_on = None; self.ra_wait = 0.; self.ra_why = ""; self.ra_at = 0.; d = load(FEATS + "/counts.json"); ok = lambda v: isinstance(v, list) and len(v) == 5 and type(v[0]) is int and type(v[1]) is int and 0 <= v[0] <= v[1] > 0 and isinstance(v[2], str) and type(v[3]) is int and type(v[4]) is bool
+        self.feats = {k: v for k, v in d.items() if ok(v)} if isinstance(d, dict) else {}      # {game: [earned, how many, what the files looked like, RetroAchievements' number, whether that is sure]}
+    def watch_feats(self): GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.look_feats(), True)[1])
+    def look_feats(self, wait=0, now=False):
+        """Count again, in the background: Steam's where their files changed, RetroAchievements' every few hours or after a game was played."""
+        if self.feat_busy: self.feat_more = True; return
+        self.feat_busy = True; self.feat_more = False; games = self.games; login = self.login; old = self.feats; since = max((self.when(g) for g in games if g.get("system") in RA_SYSTEMS), default=0); on = lambda: self.win and self.login is login
+        def work():
+            new = None
+            try: time.sleep(wait); new = self.count_steam(games, old); on() and login and self.count_roms(games, old, new, login, since, now, on); few_badges()
+            except Exception as e: print("achievements:", type(e).__name__, file=sys.stderr)      # only what kind: its words could have the key in them
+            self.soon(done, new)
+        def done(new):
+            self.feat_busy = False
+            if not self.win: return
+            if new is not None and on() and new != self.feats:
+                self.feats = new; self.tell_feats()
+                try: keep(FEATS + "/counts.json", new)
+                except OSError as e: print("achievements:", e.strerror, file=sys.stderr)
+            if self.feat_more: self.look_feats()
+        threading.Thread(target=work, daemon=True).start()
+    def tell_feats(self): self.view == "list" and self.page.tally.tell(self.page.g)
+    def count_steam(self, games, old):
+        who = steam_account(); new = {}
+        for g in games:
+            i = g["id"]
+            if not re.fullmatch(r"steam:\d+", i): continue
+            stamp = []
+            for f in steam_files(i[6:], who):
+                try: st = os.stat(f); stamp.append((st.st_mtime_ns, st.st_size))
+                except OSError: stamp.append(0)
+            if not any(stamp): continue
+            stamp = hashlib.sha1(repr((who, stamp)).encode()).hexdigest()[:16]
+            if i in old and old[i][2] == stamp: new[i] = old[i]; continue
+            l = steam_feats(i[6:], who); time.sleep(.005)
+            if l: new[i] = [min(sum(a["got"] for a in l[0]), l[1]), l[1], stamp, 0, True]
+        return new
+    def count_roms(self, games, old, new, login, since, now, on):
+        """Fill in the emulator games. What was known stays if there is no answer."""
+        roms_ = [g for g in games if g["id"].startswith("rom:") and g.get("system") in RA_SYSTEMS and g.get("file")]; hashes = load(FEATS + "/files.json"); hashes = hashes if isinstance(hashes, dict) else {}; was = json.dumps(hashes); new.update((g["id"], old[g["id"]]) for g in roms_ if g["id"] in old)
+        if not roms_ or not now and time.monotonic() < self.ra_wait: return
+        try:
+            got = ra_progress(login, since, now)
+            if "got" in got:
+                if not on(): return
+                keep(FEATS + "/progress.json", got); got = got["got"]
+            for n in sorted({RA_SYSTEMS[g["system"]] for g in roms_}):
+                if not on(): return
+                l = ra_games(n, login)
+                for g in roms_:
+                    if RA_SYSTEMS[g["system"]] != n: continue
+                    hit = ra_match(g, l, hashes) if l else None; new.pop(g["id"], None)
+                    if hit: (i, _, many, _), sure = hit; new[g["id"]] = [min(got.get(str(i), (0,))[0], many), many, "", i, sure]
+            self.ra_why = ""; self.ra_at = time.time()
+        except Trouble as e: self.ra_why = str(e); self.ra_wait = time.monotonic() + (DAY if isinstance(e, Refused) else 900)
+        there = {g["file"] for g in roms_}; hashes = {f: h for f, h in hashes.items() if f in there}; json.dumps(hashes) != was and keep(FEATS + "/files.json", hashes)
+    # --- the panel with a game's achievements
+    def feat_choice(self, g):
+        """Its line in the game's own menu, if it can have any."""
+        n = self.feats.get(g["id"]); return [("Achievements\u2026" + (f"  {n[0]} of {n[1]}" if n else ""), lambda: self.achievements(g))] if n or g["id"].startswith("rom:") and g.get("system") in RA_SYSTEMS else []
+    def feat_buttons(self, *more): return [self.update_choice(*b) for b in (*more, ("Close", self.panel.close))]
+    def achievements(self, g=None):
+        g = g or self.here()
+        if not g: return
+        self.settle(); n = self.feats.get(g["id"])
+        if g["id"].startswith("steam:"):
+            l = steam_feats(g["id"][6:], steam_account())
+            if l: self.show_feats(g, *l); return
+        elif self.feat_choice(g):
+            if not self.login: self.ra_panel(); return
+            if n: self.ra_show(g, n); return
+            self.panel.open(g["name"], [self.feat_buttons(("RetroAchievements\u2026", self.ra_panel))], self.ra_why or ("Still looking. Try again in a moment." if self.feat_busy else "RetroAchievements has none for this game, or doesn't know this copy of it."), wide=440); return
+        self.say(f"No achievements are known for {g['name']}", 3)
+    def ra_show(self, g, n):
+        """What is known at once, and the newest when it is there."""
+        login = self.login; i = n[3]; l, fresh = ra_details(None, i, self.when(g)); note = "" if n[4] else "Found by its title: this copy of the game may not be one that can earn them."
+        if l: self.show_feats(g, ra_feats(l), 0, note)
+        else: self.panel.open(g["name"], [self.feat_buttons()], "Asking RetroAchievements\u2026", wide=440, after=lambda: setattr(self, "feat_on", None)); self.feat_on = object()
+        if fresh: return
+        mine = self.feat_on
+        def work():
+            d = why = None
+            try:
+                d = ra_details(login, i, 0)
+                if self.login is login: keep(f"{FEATS}/game-{i}.json", d); [os.remove(f) for f in sorted(glob.glob(FEATS + "/game-*.json"), key=os.path.getmtime)[:-300]]
+            except Trouble as e: why = str(e)
+            except Exception as e: why = "" if d else "That didn't work. Try again later."; print("achievements:", type(e).__name__, file=sys.stderr)
+            self.soon(done, d, why)
+        def done(d, why):
+            if not self.win or self.login is not login: return
+            new = ra_feats(d["all"]) if d else None
+            if new and g["id"] in self.feats: self.feats[g["id"]] = [sum(a["got"] for a in new), len(new), *self.feats[g["id"]][2:]]; self.tell_feats()
+            if self.feat_on is not mine or mine is None: return
+            if new: new != ra_feats(l) and self.show_feats(g, new, 0, note, self.panel.list.get_vadjustment().get_value() if self.panel.list else 0)
+            else: self.panel.tell("\n".join(filter(None, (why or "It has none there.", self.panel.note.get_text() if l else ""))))
+        threading.Thread(target=work, daemon=True).start()
+    def show_feats(self, g, l, total=0, note="", down=0):
+        """Earned ones first, the newest at the top; then the others, and how many hidden ones there still are."""
+        total = max(total, len(l)); got = sorted((a for a in l if a["got"]), key=lambda a: (not a["name"], -a["at"])); open_ = [a for a in l if not a["got"] and not a["hidden"]]; dark = sum(not a["got"] and a["hidden"] for a in l); left = total - len(l); token = object(); on = lambda: self.feat_on is token
+        rows = [*got, *open_, *([dict(name=f"{dark} hidden achievement{'s' * (dark != 1)}", what="What it takes shows here once you have earned " + ("it." if dark == 1 else "them."), got=False, at=0, hidden=True, icon="", gray="")] if dark else []), *([dict(name=f"{left} more", what="Steam keeps the whole list on this PC once the game has run here.", got=False, at=0, hidden=False, icon="", gray="")] if left > 0 else [])]
+        bar = Gtk.ProgressBar(fraction=len(got) / max(1, total), margin_top=2, margin_bottom=8); top = self.feat_buttons(*([] if g["id"].startswith("steam:") else [("RetroAchievements\u2026", self.ra_panel)])); rows = [[Feat(a, on)] for a in rows]
+        self.panel.open(g["name"], [top, *rows], f"{len(got)} of {total} achievements, {len(got) * 100 // max(1, total)}%" + (f"\n{note}" if note else ""), wide=min(680, self.win.get_allocated_width() - 120), fixed=1, first=rows[0][0] if rows else None, down=down, after=lambda: on() and setattr(self, "feat_on", None)); self.feat_on = token
+        box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
+    # --- the account
+    def ra_panel(self):
+        """The user's own name and web API key. Only the user can enter them; they are never looked for anywhere."""
+        self.menu.popdown(); self.settle(); p = self.panel; site = ("Open the website", lambda: (spawn(["xdg-open", RA_SITE + "/settings"]), self.say("Opening retroachievements.org\u2026", 3)))
+        if self.login:
+            self.update_sheet("RetroAchievements", f"Signed in as {self.login['user']}. " + (self.ra_why or "Your emulator games show their achievements.") + "\n\nThe key is on this PC, in a file that only you can read. Signing out deletes it.", ("Look again", lambda: (p.close(), self.look_feats(now=True), self.say("Asking RetroAchievements\u2026", 3))), ("Sign out", self.ra_leave), ("Close", p.close)); return
+        def step(title, note, e, ok, *more):
+            def paste(): Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(lambda _c, t: p.entry is e and (e.set_text((t or "").strip()[:200]), e.set_position(-1)))
+            p.open("RetroAchievements: " + title, [[e], [self.update_choice(*b) for b in (("Next" if ok is name else "Sign in", ok), ("Paste", paste), *more, ("Cancel", p.close))]], note, entry=e, ok=ok, wide=560); [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]
+        def name(): self.ra_name = who.get_text().strip(); step("your key", ask, key, enter, site) if re.fullmatch(r"[\w.-]{2,40}", self.ra_name, re.A) else p.tell(hello + "\n\nThat can't be a user name.")
+        def enter():
+            new = {"user": self.ra_name, "key": key.get_text().strip()}
+            if not ra_fits(new["user"], new["key"]): p.tell(ask + "\n\nThat can't be a web API key. It is a long row of letters and digits."); return
+            p.tell(ask + "\n\nAsking RetroAchievements\u2026"); mine = p.entry
+            def work():
+                why = d = None
+                try: d = ra_progress(new, 0, True)
+                except Trouble as e: why = str(e)
+                self.soon(done, d, why)
+            def done(d, why):
+                if not self.win or p.entry is not mine: return                # closed meanwhile: nothing is kept
+                if not why:
+                    try: keep(RA_LOGIN, new, 0o600); keep(FEATS + "/progress.json", d)
+                    except OSError as e: why = f"The key can't be saved: {e.strerror}."
+                if why: p.tell(ask + "\n\n" + why); return
+                self.login = new; self.ra_why = ""; self.ra_wait = 0.; key.set_text(""); p.close(); self.look_feats(); self.say("Signed in. The achievements of your emulator games show as soon as they are found", 5)
+            threading.Thread(target=work, daemon=True).start()
+        hello = "Shows the achievements of your emulator games, if you have an account at retroachievements.org. First your user name there."; ask = "Your web API key: on retroachievements.org, sign in, open Settings and look for Keys, then copy the Web API Key. It isn't your password.\n\nIt stays on this PC, in a file that only you can read, and is sent only to retroachievements.org."
+        who = Gtk.Entry(placeholder_text="User name", hexpand=True, max_length=40); key = Gtk.Entry(placeholder_text="Web API key", hexpand=True, max_length=200, visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD); who.get_accessible().set_name("User name"); key.get_accessible().set_name("Web API key"); step("your user name", hello, who, name)
+    def ra_leave(self):
+        """Sign out: the key is deleted, and what the account had earned."""
+        self.panel.close(); self.login = None; self.ra_why = ""; self.feats = {k: v for k, v in self.feats.items() if not k.startswith("rom:")}; self.tell_feats(); bad = False
+        for f in (RA_LOGIN, FEATS + "/progress.json", *glob.glob(FEATS + "/game-*.json")):
+            try: os.remove(f)
+            except FileNotFoundError: pass
+            except OSError: bad = bad or f == RA_LOGIN
+        try: keep(FEATS + "/counts.json", self.feats)
+        except OSError: pass
+        self.say("The key can't be deleted: " + RA_LOGIN.replace(HOME, "~") if bad else "Signed out. The key is deleted", 9 if bad else 4)
+
+class Launcher(Gtk.Application, Achievements, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher", **k); self.sync = Sync(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = Pad(self.press); self.rush = 0; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -2274,7 +2688,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates()
+        if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(ICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.win.add(self.build()); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats()
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -2332,7 +2746,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
             if not self.ready: self.ready = True; GLib.timeout_add(2500, lambda: threading.Thread(target=prepare, args=(g,), daemon=True).start())      # once the first view is there
             if any(not x["cover"] and x["group"] != "Emulators" for x in g) and not self.arted: self.arted = True; threading.Thread(target=artwork, daemon=True).start()
-            threading.Thread(target=keep_seen, args=(g,), daemon=True).start()
+            threading.Thread(target=keep_seen, args=(g,), daemon=True).start(); self.look_feats(0 if self.feats_seen else 2); self.feats_seen = True
             if self.unsure:                                                  # what was asked for while last time's list was showing
                 self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
                 if w: self.start(now) if now else self.say("That game isn't here any more.", 6)
@@ -2355,7 +2769,7 @@ class Launcher(Gtk.Application, Updates, Extras, Keys):
     def roms_panel(self):
         """Which folder the ROMs are in, and another one if the user wants."""
         self.settle(); own = own_roms(); top = rom_folder(); n = in_roms(self.games); there = os.path.isdir(top)
-        self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("Close", self.panel.close)],
+        self.panel.open("ROMs folder", [self.choice("Choose another folder\u2026", self.choose_roms), self.choice("Open this folder", lambda: (self.panel.close(), self.open_roms())), *([self.choice("Use the usual folder again", lambda: self.set_roms(""))] if own else []), self.choice("RetroAchievements account\u2026", self.ra_panel), self.choice("Close", self.panel.close)],
             f"{top.replace(HOME, '~')}\n" + (f"{n} game{'s' * (n != 1)} in it now. " if there else "It isn't there now. Is its drive connected? " if own else "It is made when you open it. ") + "Each console has its own folder in it, such as snes, N64 or Game Boy.", wide=440)
     def choose_roms(self):
         self.panel.close(); c = Gtk.FileChooserNative(title="Choose the folder with your ROMs", transient_for=self.win, action=Gtk.FileChooserAction.SELECT_FOLDER); os.path.isdir(rom_folder()) and c.set_current_folder(rom_folder())
