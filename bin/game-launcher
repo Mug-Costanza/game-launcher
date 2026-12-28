@@ -2084,6 +2084,7 @@ class Cover(Gtk.DrawingArea):
                 p, (w, h) = small(f, 512 if H < 340 else 900); k = max(W / w, H / h) if .55 < w / h < .8 else min(W / w, H / h)      # a normal cover fills the tile, any other keeps its shape
                 return p.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
             except (GLib.Error, TypeError, ZeroDivisionError): pass
+    skins = {}
     def paint(self, w, c):
         if w and self.grown: return                                      # raised() draws all of it, over this
         if self.asked is not True: (not self.asked or not self.pic) and GLib.idle_add(self.load); self.asked = True      # what waits to be read ahead goes first now
@@ -2092,7 +2093,9 @@ class Cover(Gtk.DrawingArea):
         x0, y0, w_, h_ = self.shape(); x1, y1 = x0 + w_, y0 + h_; r = 8; c.new_sub_path(); [c.arc(x, y, r, a * 1.5708, (a + 1) * 1.5708) for x, y, a in ((x1 - r, y0 + r, -1), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 1), (x0 + r, y0 + r, 2))]; c.close_path(); c.clip()
         tint = sum(map(ord, self.g["group"])) % 5; c.set_source_rgb(*[(.16, .19, .25), (.21, .17, .25), (.15, .22, .21), (.24, .19, .17), (.18, .18, .21)][tint]); c.paint()
         if self.near and isinstance(self.sharp, GdkPixbuf.Pixbuf): q = self.sharp; k = self.pic.get_width() / q.get_width(); c.save(); c.translate((W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2); c.scale(k, self.pic.get_height() / q.get_height()); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.paint(); c.restore()
-        elif self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2 - (14 if not self.g["cover"] else 0)); c.paint()
+        elif self.pic:                                                    # as cairo wants it, kept for the covers last drawn: made anew for every drawing it took a tenth of the time while the grid moves
+            k = Cover.skins.pop(self, None); k = k if k and k[0] is self.pic else (self.pic, Gdk.cairo_surface_create_from_pixbuf(self.pic, 1, None)); Cover.skins[self] = k; len(Cover.skins) > 200 and Cover.skins.pop(next(iter(Cover.skins)))
+            c.set_source_surface(k[1], (W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2 - (14 if not self.g["cover"] else 0)); c.paint()
         if not self.g["cover"]:                                          # no box art: the title on a plain tile
             t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold 11")); t.set_width((W - 20) * Pango.SCALE); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_alignment(Pango.Alignment.CENTER); t.set_height(-4); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
             h = t.get_pixel_size()[1]; c.move_to(10, self.high - h - 18 if self.pic else (self.high - h) / 2); c.set_source_rgba(1, 1, 1, .85); PangoCairo.show_layout(c, t)
