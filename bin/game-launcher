@@ -1134,7 +1134,7 @@ popover .wide { border: 1px solid #3a3e46; border-radius: 10px; padding: 6px 12p
 window.editor { background: #1e1f22; } .editor label, .editor entry, .editor check, .editor arrow, .editor cellview, .editor entry selection { color: #ececec; } .editor entry, .editor button, .editor check { background: #303236; border: 1px solid #54575e; } .editor button:disabled label { color: #7d8087; } .editor button.on { background: #2f5f8f; }
 .logo { opacity: .74; } button .logo { opacity: 1; } .message { background: #2a2d33; border-radius: 10px; padding: 9px 14px; }
 .clock { color: #8b9099; font-size: 10pt; } .clock.time { color: #a7adb7; font-weight: bold; }
-.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide .loud { font-size: 11pt; } .guide .part { padding: 8px 10px; border-radius: 10px; } .guide .part label { font-size: 11pt; font-weight: bold; } .guide button.part.aim, .guide button.flip.aim { box-shadow: inset 0 0 0 2px #8fc7ff; } .guide .flip { background: none; box-shadow: none; padding: 5px 9px; } .guide .do { min-height: 22px; }  .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
+.guide scrolledwindow, .guide viewport { background: none; } .mini { padding: 5px 7px; } .item { border-radius: 8px; padding: 9px 16px; } .guide .loud { font-size: 11pt; } .guide .hue { padding-left: 9px; padding-right: 9px; min-width: 0; } .guide .part { padding: 8px 10px; border-radius: 10px; } .guide .part label { font-size: 11pt; font-weight: bold; } .guide button.part.aim, .guide button.flip.aim { box-shadow: inset 0 0 0 2px #8fc7ff; } .guide .flip { background: none; box-shadow: none; padding: 5px 9px; } .guide .do { min-height: 22px; }  .osk { border-radius: 6px; padding: 5px 0; background: #26292e; } .osk, .guide .do { box-shadow: inset 0 0 0 1px #34373d; } button.osk.aim, .guide button.do.aim { box-shadow: inset 0 0 0 2px #8fc7ff; background: #343a44; } .guide .title { font-size: 14pt; } .reel .do { padding: 10px 16px; } .reel .chief { padding: 10px 26px; } .reel label { font-size: 11pt; } .peek { background: #202226; border: 1px solid #3a3e46; border-radius: 10px; padding: 5px 5px 4px 5px; } .guide .peek label { font-size: 11pt; font-weight: bold; } .guide.cinema { background: #000; border: none; border-radius: 0; padding: 0; } .peek.own { border-radius: 0; } .cinema.own .reel { background: #202226; } .cinema .reel { background: alpha(#202226, .92); padding: 14px 28px 20px 28px; } .guide .note { font-size: 9pt; }
 scale trough { background: #34373d; border: none; min-height: 5px; border-radius: 9px; } scale highlight { background: #8fc7ff; border: none; border-radius: 9px; } scale slider { background: #f2f3f5; border: none; box-shadow: none; border-radius: 99px; min-width: 18px; min-height: 18px; } scale.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; border-radius: 8px; }
 .void, .void viewport { background: none; } .big { background: #26292e; border-radius: 14px; padding: 12px 24px; } .big .loud { color: #fff; font-size: 13pt; font-weight: bold; } .big .note { font-size: 10.5pt; } label.hello { color: #f2f3f5; font-size: 14pt; } label.hello.small { color: #a7adb7; font-size: 11pt; } .guide button.go { padding: 12px 24px; } .guide button.go label { font-size: 14pt; }
 .feat { border-radius: 8px; } .feat.aim { background: #343a44; box-shadow: inset 0 0 0 2px #8fc7ff; } .tally { border-radius: 10px; padding: 4px 12px; margin: -4px 0; } button.tally.aim trough { background: #6b7280; } .tally trough { min-width: 64px; }
@@ -1286,7 +1286,7 @@ LOOKS = {"Steam": STEAM_LOOK,                                                   
     "Wii U": " .mast button.on, .go { background: linear-gradient(to bottom, #007fa6, #007396); } .mast button.on label, .go label { color: #fff; }" + hot_look("linear-gradient(to bottom, #006a8a, #005d7a)", "#fff"),      # the solid blue of its logo and menu
     "Nintendo 64": dressed(fade("#07832c", "#056f25"), "#fff", fade("#056524", "#04541d"), lines("#46474d", "#069330", "#1d3fd0", "#fe2015", "#ffc001"), "#fff", lines("#595a61", "#069330", "#1d3fd0", "#fe2015", "#ffc001"), " entry { border-color: #4a63b8; } list row:selected, .spot.row { box-shadow: inset 4px 0 0 #fe2015; }"),      # the charcoal console, and its logo's green, blue, red and yellow
     "Xbox": dressed(fade("#b6f03f", "#6fb516") + "; box-shadow: 0 0 10px 1px rgba(148,232,40,.5)", "#071202", fade("#d8ff80", "#a4e833"), fade("#2c6a10", "#133a07") + "; box-shadow: 0 0 9px 1px rgba(148,232,40,.55), inset 0 0 0 1px #a4e833", "#e4ffb0", fade("#3c7a1a", "#24560f"), " .mast { background: linear-gradient(to bottom, #12330a, #040803); } .mast.low { background: linear-gradient(to top, #0d2607, #040803); } list row:selected, .spot.row { background: linear-gradient(to right, #1d4a0c, #0f2b07); box-shadow: inset 0 0 0 1px #4f9a1c; }"),      # its dashboard: green light in the dark
-    "PlayStation 2": dressed(fade("#1f56b8", "#0d2a74") + "; box-shadow: 0 0 10px 1px rgba(80,150,255,.45), inset 0 0 0 1px #7cc4ff", "#fff", fade("#164592", "#081a52"), "linear-gradient(to right, rgba(124,196,255,0), rgba(124,196,255,.26) 50%, rgba(124,196,255,0)); border-radius: 0", "#9fd6ff", "linear-gradient(to right, rgba(124,196,255,.1), rgba(124,196,255,.42) 50%, rgba(124,196,255,.1))", " .mast button.on label { text-shadow: 0 0 8px rgba(90,170,255,.95); } .mast { background: linear-gradient(to bottom, #0a1f5c, #010208); } .mast.low { background: radial-gradient(circle 9px at 62% 50%, rgba(170,220,255,.55), rgba(90,160,255,.18) 40%, rgba(60,120,255,0)), radial-gradient(circle 7px at 65% 34%, rgba(150,255,235,.45), rgba(90,220,220,.14) 40%, rgba(60,180,255,0)), radial-gradient(circle 6px at 60% 70%, rgba(190,170,255,.45), rgba(130,110,255,.14) 40%, rgba(90,80,255,0)), linear-gradient(to top, #081a4e, #010208); } list row:selected, .spot.row { background: linear-gradient(to right, #0e2c78, #050d2a); }"),      # its menu: black that fades into deep blue, small lights, and what is chosen glows in light blue
+    "PlayStation 2": dressed(fade("#1f56b8", "#0d2a74") + "; box-shadow: 0 0 10px 1px rgba(80,150,255,.45), inset 0 0 0 1px #7cc4ff", "#fff", fade("#164592", "#081a52"), "linear-gradient(to right, rgba(124,196,255,0), rgba(124,196,255,.26) 50%, rgba(124,196,255,0)); border-radius: 0", "#9fd6ff", "linear-gradient(to right, rgba(124,196,255,.1), rgba(124,196,255,.42) 50%, rgba(124,196,255,.1))", " .mast button.on label { text-shadow: 0 0 8px rgba(90,170,255,.95); } .mast { background: linear-gradient(to bottom, #0a1f5c, #010208); } .mast.low { background: linear-gradient(to top, #081a4e, #010208); } list row:selected, .spot.row { background: linear-gradient(to right, #0e2c78, #050d2a); }"),      # its menu: black that fades into deep blue, and what is chosen glows in light blue
     "Xbox 360": dressed(fade("#a5d84f", "#82b832"), "#16220a", fade("#bfe87a", "#9fd04f")),      # the green of its ring of light
     "NES": dressed(fade("#c4161c", "#a80f15"), "#fff", fade("#93090f", "#7d060b"), "#262628; border-radius: 4px", "#ff8278", "#3b3b3e"),      # the controller's red buttons, and the black band with red letters
     "Famicom": dressed(fade("#fff3dd", "#ead9b8"), "#5a0f1c", fade("#ffffff", "#fff3dd")),      # the cream case around the dark red
@@ -1407,14 +1407,14 @@ def tall(g):
     return H if not w or w / h < .8 else max(60, round(W * h / w))
 class Cover(Gtk.DrawingArea):
     """One picture, read only when it is first seen and kept at the size shown."""
-    BOX = W, H
+    BOX = W, H; near = False
     def __init__(self, g, fav, star, high=0):
-        super().__init__(); self.g, self.fav, self.star = g, fav, star; self.row = high or H; self.pic = None; self.asked = self.over = False; self.made = Cover.BOX; self.fit()
+        super().__init__(); self.g, self.fav, self.star = g, fav, star; self.row = high or H; self.pic = None; self.asked = self.over = False; self.made = Cover.BOX; self.sharp = None; self.fit()
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK)
         self.connect("draw", self.paint); self.connect("button-press-event", self.press)
     def resize(self):
         """Another size: the picture is stretched until it has been read again."""
-        self.asked = False; self.fit(); self.queue_draw()
+        self.asked = False; self.sharp = None; self.fit(); self.queue_draw()
     def fit(self): self.box = Cover.BOX; self.high = round(self.row * self.box[0] / W); self.set_size_request(self.box[0], self.high)      # row: how high its row is at the usual size
     def hover(self, on): self.over = on; self.queue_draw()
     def lift(self, high):
@@ -1460,7 +1460,8 @@ class Cover(Gtk.DrawingArea):
         if self.pic and self.made != self.box: k = W / self.made[0]; self.made = self.box; self.pic = self.pic.scale_simple(max(1, round(self.pic.get_width() * k)), max(1, round(self.pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
         x0, y0, w_, h_ = self.shape(); x1, y1 = x0 + w_, y0 + h_; r = 8; c.new_sub_path(); [c.arc(x, y, r, a * 1.5708, (a + 1) * 1.5708) for x, y, a in ((x1 - r, y0 + r, -1), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 1), (x0 + r, y0 + r, 2))]; c.close_path(); c.clip()
         tint = sum(map(ord, self.g["group"])) % 5; c.set_source_rgb(*[(.16, .19, .25), (.21, .17, .25), (.15, .22, .21), (.24, .19, .17), (.18, .18, .21)][tint]); c.paint()
-        if self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2 - (14 if not self.g["cover"] else 0)); c.paint()
+        if self.near and isinstance(self.sharp, GdkPixbuf.Pixbuf): q = self.sharp; k = self.pic.get_width() / q.get_width(); c.save(); c.translate((W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2); c.scale(k, self.pic.get_height() / q.get_height()); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.paint(); c.restore()
+        elif self.pic: Gdk.cairo_set_source_pixbuf(c, self.pic, (W - self.pic.get_width()) / 2, y0 + (h_ - self.pic.get_height()) / 2 - (14 if not self.g["cover"] else 0)); c.paint()
         if not self.g["cover"]:                                          # no box art: the title on a plain tile
             t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold 11")); t.set_width((W - 20) * Pango.SCALE); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_alignment(Pango.Alignment.CENTER); t.set_height(-4); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
             h = t.get_pixel_size()[1]; c.move_to(10, self.high - h - 18 if self.pic else (self.high - h) / 2); c.set_source_rgba(1, 1, 1, .85); PangoCairo.show_layout(c, t)
@@ -1468,13 +1469,16 @@ class Cover(Gtk.DrawingArea):
         if on or self.over or self.get_parent() and self.get_parent().get_parent() and self.get_parent().get_parent().has_focus():
             c.arc(x1 - 17, y0 + 17, 12, 0, 6.2832); c.set_source_rgba(0, 0, 0, .55); c.fill(); t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans 11")); t.set_text("★" if on else "☆", -1); w, h = t.get_pixel_size()
             c.move_to(x1 - 17 - w / 2, y0 + 17 - h / 2); c.set_source_rgb(*((1, .8, .25) if on else (.9, .9, .9))); PangoCairo.show_layout(c, t)
-    def raised(self, c, v):
-        """Once more, over its neighbors: a little larger, with a shadow and a soft light around it."""
-        x, y, w, h = self.shape(); k = 1 + GROW * v; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y + h * .7); c.scale(k, k); c.translate(-x - w / 2, -y - h * .7)
+    def sharpen(self):
+        """The chosen one is larger than its picture was read for: once it rests, it gets one of its own size."""
+        box = tuple(round(n * (1 + CHOSEN)) for n in self.box); self.g["cover"] and self.sharp is None and self.pic and READER.ask(lambda: self.read(box), lambda p: self.sharp == "asked" and (setattr(self, "sharp", p), self.queue_draw()) and False, True); self.sharp = self.sharp or "asked"
+    def raised(self, c, v, chosen=0.):
+        """Once more, over its neighbors: a little larger, with a shadow and a soft light around it. chosen: how far it has come as the chosen one."""
+        x, y, w, h = self.shape(); k = 1 + max(GROW * v, CHOSEN * chosen); v = max(v, chosen); self.near = chosen > 0; hot = LOOK.get("hot", (.36, .72, 1)); c.translate(x + w / 2, y + h * .7); c.scale(k, k); c.translate(-x - w / 2, -y - h * .7)
         def edge(d, down=0): r = 8 + d; a, b, e, g = x - d, y - d + down, x + w + d, y + h + d + down; c.new_sub_path(); [c.arc(p, q, r, n * 1.5708, (n + 1) * 1.5708) for p, q, n in ((e - r, b + r, -1), (e - r, g - r, 0), (a + r, g - r, 1), (a + r, b + r, 2))]; c.close_path()
         for d in range(1, 11, 2): edge(d, 3); c.set_source_rgba(0, 0, 0, .13 * v); c.fill()
         for d, a in ((3, .10), (2, .18), (1, .30)): edge(d); c.set_source_rgba(*hot, a * v); c.fill()
-        self.paint(self, c)
+        self.paint(self, c); self.near = False
 
 VIEWS = [("grid", "Grid"), ("flow", "Cover Flow"), ("carousel", "Carousel"), ("list", "List"), ("wall", "Wall"), ("wheel", "Wheel"), ("shelf", "Shelf"), ("channels", "Channels"), ("stack", "Stack"), ("infinite", "Infinite Wall"), ("stadium", "Stadium"), ("spotlight", "Spotlight")]
 MOVING = {"flow", "carousel", "wall", "wheel", "shelf", "channels", "stack", "infinite", "stadium", "spotlight"}
@@ -1681,7 +1685,7 @@ GLIDE = 36.                                                                    #
 PACES = {"list": 40, "grid": 11, "along": 22, "flow": 26, "carousel": 20, "wheel": 24, "stack": 20, "wall": 20, "shelf": 24, "channels": 15, "infinite": 20, "stadium": 20, "spotlight": 20}      # games a second while a direction is held, at the most: every cover can still be recognized. grid: rows, along: games in a row
 def gliding(): return Gtk.Settings.get_default().get_property("gtk-enable-animations")
 HOVER, LEAVE = 33., 21.                                                       # the same for what the mouse is on: 90% after 120 ms, and out again after 190. GROW: how much a cover grows there
-GROW = .05
+GROW, CHOSEN = .05, .10                                                        # and CHOSEN: how much the chosen one does in Grid
 def glide(gap, speed, dt, held=None, w=GLIDE):
     """How far to move in dt seconds towards a goal that is gap away, and the speed then. A spring that doesn't swing over; a new goal only changes the gap, so position and speed go on, and it is the same at any number of pictures a second.
     held: (speed of the goal, one step, seconds since the last one). Then it moves on evenly, about one step behind, instead of from step to step."""
@@ -1789,25 +1793,31 @@ class Spot:
         return False
 
 class Under:
-    """The game under the mouse in Grid or List. Only a mouse that is moved finds one, not covers that slide below a resting one."""
-    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint)
+    """What stands out in Grid and List: the game under the mouse, and in Grid also the chosen one, which grows more. Only a mouse that is moved finds one, not covers that slide below a resting one."""
+    def __init__(self, w, find): self.w, self.find = w, find; self.hover = Hover(); self.pick = Hover(); self.clock = Clock(w, self.move); w.connect_after("draw", self.paint)
     def on(self, x=None, y=None):
         c = None if x is None else self.find(x, y); old = self.hover.k
         if not self.hover.on(c): return
         for q, on in ((old, False), (c, True)):
             if q and q.get_parent(): p = q.get_style_context(); p.add_class("under") if on else p.remove_class("under"); hasattr(q, "cover") and q.cover.hover(on)
         self.clock.go()
-    def drop(self, c): self.hover.at.pop(c, None); self.hover.k = None if self.hover.k is c else self.hover.k
+    def choose(self, c): self.pick.on(c) and self.clock.go()
     def move(self, dt):
-        for c in [c for c in self.hover.at if not c.get_mapped()]: self.drop(c)
-        all_ = list(self.hover.at); more = self.hover.step(dt)
+        both = self.hover, self.pick
+        for h in both:
+            for c in [c for c in h.at if not c.get_mapped()]: h.at.pop(c); h.k = None if h.k is c else h.k; self.dull(c)
+        all_ = {*self.hover.at, *self.pick.at}; more = any([h.step(dt) for h in both])
         for q in all_:
-            at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0); at and self.w.queue_draw_area(at[0] - 18, at[1] - 18, q.cover.box[0] + 36, q.cover.high + 40)
-        return more
+            at = hasattr(q, "cover") and q.cover.translate_coordinates(self.w, 0, 0)
+            if at: a, b = (math.ceil(n * CHOSEN / 2) + 18 for n in (q.cover.box[0], q.cover.high * 1.4)); self.w.queue_draw_area(at[0] - a, at[1] - b, q.cover.box[0] + 2 * a, q.cover.high + b + 40)
+            q in self.pick.at or self.dull(q)
+        q = self.pick.k; more or q and hasattr(q, "cover") and q.cover.sharpen(); return more
+    def dull(self, q):
+        if hasattr(q, "cover"): q.cover.sharp = None
     def paint(self, _w, c):
-        for q in sorted(self.hover.at, key=self.hover.of):
-            at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v = self.hover.of(q)
-            if at and v > .001: c.save(); c.translate(*at); q.cover.raised(c, v); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
+        for q in sorted({**self.hover.at, **self.pick.at}, key=lambda q: (self.pick.of(q), self.hover.of(q))):
+            at = hasattr(q, "cover") and q.get_mapped() and q.cover.translate_coordinates(self.w, 0, 0); v, p = self.hover.of(q), self.pick.of(q)
+            if at and max(v, p) > .001: c.save(); c.translate(*at); q.cover.raised(c, v, p); c.restore(); name = q.cover.get_parent().get_children()[1]; c.save(); c.translate(*name.translate_coordinates(self.w, 0, 0)); name.draw(c); c.restore()      # its shadow doesn't darken its name
         return False
 
 class Covers(Gtk.Box):
@@ -2863,15 +2873,15 @@ class Panel(Gtk.EventBox):
         up: where Esc goes, if not back to the games. fixed: how many rows stay while the others scroll. first: what is chosen at the start, and down: how far it is scrolled. bare: whoever opens it puts the rows in."""
         self.home = self.home if self.get_visible() else None; self.shut(); self.turn = None; self.rows, self.entry, self.ok, self.after, self.up = [list(r) for r in rows], entry, ok, after, up; box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6 if wide else 2); box.get_style_context().add_class("guide"); wide and box.set_size_request(wide, -1)
         l = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=60 if wide else 34, margin_bottom=6); l.get_style_context().add_class("title"); box.add(l); self.note = Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=64, margin_bottom=6, no_show_all=True); self.note.get_style_context().add_class("note"); box.add(self.note); self.note.set_visible(bool(note)); self.board = None
-        whole = box
+        whole = box; names = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
         for n, r in enumerate([] if bare else rows):
             if n == fixed: self.list = q = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, max_content_height=max(120, min(620, self.app.win.get_allocated_height() - 250))); box.add(q); q.inside = box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_end=14); q.add(box); self.roller = Roller(q, True)
             if hasattr(r[0], "head"): l = Gtk.Label(label=r[0].head, xalign=0, margin_top=10); l.get_style_context().add_class("title"); box.add(l)
             row = Gtk.Box(spacing=6); box.add(row)
             for w in r:
                 if hasattr(w, "about"):
-                    q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, margin_top=3, margin_bottom=3); q.set_size_request(290, -1); row.pack_start(q, False, False, 0)
-                    for t, look in ((w.text, "loud"), (w.about, "note")): l = Gtk.Label(label=t, xalign=0); l.get_style_context().add_class(look); q.add(l)
+                    q = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, margin_top=3, margin_bottom=3, margin_end=12); q.set_size_request(264, -1); names.add_widget(q); row.pack_start(q, False, False, 0)      # beside what they name, so that the eye has no way to go
+                    for t, look in ((w.text, "loud"), (w.about, "note")): l = Gtk.Label(label=t, xalign=1); l.get_style_context().add_class(look); q.add(l)
                     w.set_valign(Gtk.Align.CENTER); [x.set_valign(Gtk.Align.CENTER) for x in r]
                 elif hasattr(w, "text"): l = Gtk.Label(label=w.text, xalign=0); l.set_size_request(getattr(w, "room", 76), -1); row.pack_start(l, False, False, 0)
                 (row.pack_end if hasattr(w, "last") else row.pack_start)(w, not hasattr(w, "room"), not hasattr(w, "room"), 0); w.set_can_focus(w is entry)
@@ -3050,7 +3060,7 @@ class Extras:
             b = Gtk.Button(tooltip_text=tip or None); b.add(face if isinstance(face, Gtk.Widget) else Gtk.Label(label=face)); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: do()); isinstance(face, Gtk.Widget) and b.get_accessible().set_name(name or tip); return b
         def pick(store, items): store.update({k: button(face, tip, do) for k, face, tip, do in items}); return list(store.values())
         def flip(name, on, do):
-            b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); b.room = 0; b.last = True; self.flips.append(b); return [b]
+            b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); self.flips.append(b); return [b]
         def away(text, do): return [button(text, "", lambda: self.beyond(do))]
         if k == "looks": return [("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
@@ -3076,9 +3086,11 @@ class Extras:
         self.settle(); p = self.panel; p.home = None; self.chosen_part = k = k or self.chosen_part; names = list(SHEETS); p.shut(); top = []
         for n in names: b = Gtk.Button(label=SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
         rows = self.chapter(k)
-        for name, about, l in rows: l[0].text, l[0].about = name, about
+        for name, about, l in rows:
+            l[0].text, l[0].about = name, about
+            for b in l: b.room = 0; b in self.hues.values() and isinstance(b.get_child(), Gtk.DrawingArea) and b.get_style_context().add_class("hue")                                             # as wide as it needs to be
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
-        p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(780, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
+        p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
         box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(506 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
     def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.flips)]
     def lit(self):
@@ -3410,7 +3422,7 @@ class Updates:
     """Part of the launcher: the quiet look for a newer version, its button at the top, and the panel that installs it."""
     def recall(self):
         super().recall(); self.newer = None; self.updating = ""; self.again = self.looking = False; self.asked = 0
-        try: self.updates = json.load(open(STATE)).get("updates") is not False
+        try: self.updates = json.load(open(STATE)).get("news") is not False      # "updates" was a button that was easily pressed by mistake
         except (OSError, ValueError, AttributeError): self.updates = True
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
     def ours(self=None): return os.path.realpath(sys.argv[0]) == os.path.realpath(INSTALLED) and not os.path.islink(INSTALLED)      # not a copy that runs from its source
@@ -5141,7 +5153,7 @@ class Night:
 # A sound: its loudest point in dBFS, how many slightly different ones there are, and its parts: starts after ms, Hz, slides to Hz, strength, rises in ms, fades with ms, left -1 to right 1. 0 Hz: a breath of noise, up to the second number of Hz, or from one such number to another. After the sounds, for a style with a room: how loud that is, its ms, above which Hz it gets duller, and below which Hz nothing is left (half of that for a start).
 RINGS = {
     "deep": (((2, .22, 1.3), (3, .07, 1.7)), 900, {                            # as muffled and far away as the background with that name, but two octaves above it, or the two would be mud together. Only round tones: with noise in it, it sounds like a snare drum
-        "move": (-29, 5, ((0, 352, 320, 1, 13, 26, 0),)),
+        "move": (-26, 5, ((0, 352, 320, 1, 13, 26, 0),)),
         "tab": (-26.5, 3, ((0, 336, 312, .9, 15, 44, -.6), (0, 336, 312, .9, 19, 62, .6))),
         "open": (-24.5, 3, ((0, 280, 360, 1, 17, 84, 0),)),
         "back": (-25.5, 3, ((0, 368, 264, 1, 14, 76, 0),)),
@@ -5394,8 +5406,8 @@ class Chimes(threading.Thread):
         caps = G.Caps.from_string(f"audio/x-raw,format=S16LE,layout=interleaved,rate={rate},channels=2"); p.src = [add("appsrc", format=G.Format.TIME, caps=caps, is_live=n == self.VOICES, max_bytes=0) for _ in range(n)]; last = add("audiomixer", output_buffer_duration=each * 1000000); p.vol = add("volume"); p.ins = []
         for s in p.src: s.link(last); p.ins.append(s.get_static_pad("src").get_peer())
         out = add(next((x for x in ([self.sink] if self.sink else ("autoaudiosink", "pulsesink", "wasapi2sink", "directsoundsink", "osxaudiosink")) if G.ElementFactory.find(x)), "")); tune(out); isinstance(out, G.Bin) and out.connect("element-added", lambda _b, e: tune(e))
-        for e in (p.vol, add("audioconvert"), add("audioresample"), out): last.link(e); last = e
-        p.last = out; return p
+        for e in (add("capsfilter", caps=caps), p.vol, add("audioconvert"), add("audioresample"), out): last.link(e); last = e
+        p.last = out; return p                                                 # the mixer keeps to the rate of what comes in, or it may settle on that of the output before the sounds have told theirs
     # --- styles
     def change(self, style, bedstyle):
         """Another style, or the user's own once more: their files may have changed."""
@@ -5454,7 +5466,7 @@ class Chimes(threading.Thread):
     def fill(self, new=False):
         """Enough for the next half minute. From somewhere in each layer, so that it doesn't begin the same way each time; the user's own from its beginning."""
         p, G = self.bed, self.G
-        if self.broken(p): self.drop("bed"); return
+        if not new and self.broken(p): self.drop("bed"); return                # a new one has no output yet, and would look broken
         for k, b in enumerate(self.layers):
             size = b.get_size()
             while p.ends[k] < 40 * G.SECOND if new else p.src[k].get_property("current-level-bytes") < 30 * 4 * self.pitch:
@@ -5537,12 +5549,12 @@ class Sounds:
     def gain(self, k): return LOUD[self.noises[k]["loud"]][1] if self.heard(k) else 0.
     # --- which sound
     def chime(self, name, held=False):
-        """Nothing if they are off. The same one again right away is left out, and a held direction soon gets softer."""
+        """Nothing if they are off. The same one again right away is left out, and a held direction gets a little softer."""
         d = self.noises["sounds"]
         if not self.heard("sounds") or not self.chimes: return
         now = time.monotonic(); self.run_ = self.run_ + 1 if held else 0; self.spoke = now
         if now - self.rung.get(name, 0) < (.09 if held and name == "move" else .15 if held else .035): return
-        self.rung[name] = now; many = RINGS.get(d["style"], RINGS["deep"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.35, .86 ** self.run_) * random.uniform(.88, 1.))
+        self.rung[name] = now; many = RINGS.get(d["style"], RINGS["deep"])[2][name][1]; self.variant = (self.variant + random.randrange(1, many)) % many if many > 1 else 0; self.chimes.ring(name, self.variant, self.gain("sounds") * max(.8, .96 ** self.run_) * random.uniform(.88, 1.))
     def moment(self):
         """What there is to compare: what is chosen, the open layers, the tab and view, favorites, looks, and whether a game starts."""
         p = self.panel; f = self.win.get_focus(); w = p.on if p.get_visible() else f if self.menu.get_visible() else self.bar; at = (w, w.get_value() if isinstance(w, Gtk.Scale) else 0) if w else self.shelf.target() if self.view in MOVING else self.mark
@@ -5778,7 +5790,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "updates": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, **self.noises, "muted": self.hushed}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, **self.noises, "muted": self.hushed}, open(STATE + ".new", "w"), indent=1); os.replace(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1120, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -6156,6 +6168,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     # --- the chosen game, whichever view shows it
     def typing(self): return self.win.get_focus() is self.search or self.panel.get_visible() or self.menu.get_visible()      # the focus isn't for the games
     def see(self, f):
+        if hasattr(self, "gunder"): self.gunder.choose(f if self.view == "grid" and hasattr(f, "cover") else None)
         if hasattr(f, "g"): self.mark = f; self.tint(); self.tell_game()
         if hasattr(self, "gspot") and self.view not in MOVING: self.spot().dirty(); hasattr(f, "g") and (self.spot().go(), self.reveal(f))
         self.typed.set_text("Searching: Enter to keep, Esc to clear" if f is self.search else self.at_rest()) if hasattr(self, "typed") else None
