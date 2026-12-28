@@ -208,7 +208,9 @@ import cairo, collections, colorsys, datetime, functools, hashlib, random, shlex
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango, PangoCairo
 if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.repository import GdkX11
 
-HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"; STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
+HOME = os.path.expanduser("~"); STEAM = HOME + "/.steam/steam"
+if SYS == "linux": DATA = HOME + "/.local/share/game-launcher"
+STATE = DATA + "/state.json"; LOG = HOME + "/.cache/game-launcher.log"
 ICONS = HOME + "/.local/share/icons/"; COVERS = HOME + "/.local/share/deck-roms/covers"; DRIVE = "/mnt/games"; USUAL_ROMS = [DRIVE + "/ROMs", HOME + "/Games/ROMs"]
 LOGODIR = DATA + "/logos"; CACHE = HOME + "/.cache/game-launcher" if SYS == "linux" else DATA + "/cache"; ARTWORK = HOME + "/.local/bin/game-artwork"; EMUS = []
 def folders(setting, file):
@@ -571,7 +573,7 @@ def emulator_home(app):
     return {"Flycast": here + "/data", "RetroArch": here, "RPCS3": here + "/portable" if has("portable") else here}.get(name) if here else None
 def place(app, at):
     """Where an emulator keeps something. at: its place in the flatpak's folder on Linux, such as config/PCSX2/inis; the other systems have settings and saves together."""
-    if SYS == "linux": return f"{HOME}/.var/app/{app}/{at}"
+    if SYS == "linux": return f"{APPS}{app}/{at}"
     kind, _, rest = (at + "/").split("/", 2); top = emulator_home(app); rest = "Config/" + rest if kind == "config" and app.split(".")[-1] in ("dolphin-emu", "primehack", "RMG") else rest; return f"{top or DATA + '/no folder'}/{rest}".rstrip("/")
 def installed(app): return emulator(app) is not None if SYS != "linux" else any(os.path.isdir(d + "/flatpak/app/" + app) for d in ("/var/lib", HOME + "/.local/share"))
 
@@ -1467,7 +1469,7 @@ def console_look(title):
     return name, colors, more | {"css": f"scrollbar slider {{ background: {colors.split()[4]}; }}" + (STEAM_LOOK if title == "Steam" else "")}
 THEMES["steam"] = console_look("Steam")
 
-SMALL = CACHE + "/covers"
+SMALL = HOME + "/.cache/game-launcher/covers" if SYS == "linux" else CACHE + "/covers"
 def small(f, most):
     """A cover at most this large, and its real size. Reading and shrinking the full picture takes 30 to 100 ms, so the small one is kept on disk."""
     st = os.stat(f); at = f"{SMALL}/{hashlib.sha1(f'{f}|{st.st_mtime_ns}|{st.st_size}|{most}'.encode()).hexdigest()}"
@@ -3263,7 +3265,7 @@ def day_clock():
     except (OSError, subprocess.SubprocessError): return False
 # --- achievements. Steam's are read from what Steam itself keeps on the disk, without a login. RetroAchievements' come from its web API, with the user's own name and key, and only if those were given.
 RA_SITE = "https://retroachievements.org"; RA_PICTURES = "https://media.retroachievements.org/Badge"; STEAM_PICTURES = "https://cdn.steamstatic.com/steamcommunity/public/images/apps"
-RA_LOGIN = DATA + "/retroachievements.json"; FEATS = DATA + "/achievements"; BADGES = CACHE + "/badges"; RA_AGE = 4 * 3600      # that long an answer is good, unless a game was played since
+RA_LOGIN = DATA + "/retroachievements.json"; FEATS = DATA + "/achievements"; BADGES = HOME + "/.cache/game-launcher/badges" if SYS == "linux" else CACHE + "/badges"; RA_AGE = 4 * 3600      # that long an answer is good, unless a game was played since
 RA_SYSTEMS = dict(gc=16, wii=19, n64=2, n3ds=62, ps2=21, nes=7, famicom=7, fds=81, snes=3, sfc=3, gb=4, gbc=6, gba=5, vb=28, nds=18, ps1=12, ps3=82, psp=41, sg1000=33, sms=11, genesis=1, gg=15, segacd=9, sega32x=10, saturn=39, dreamcast=40, atari2600=25, atari7800=51, lynx=13, jaguar=17,
     pce=8, pcecd=76, neogeo=27, neogeocd=56, ngp=14, ngpc=14, wonderswan=53, intv=45, coleco=44, vectrex=46, odyssey2=23, channelf=57, msx=29, arcade=27, **{"3do": 43})      # its numbers for the consoles
 def tidy(t, most=400):
@@ -3706,7 +3708,7 @@ class Achievements:
         self.say("The key can't be deleted: " + brief(RA_LOGIN) if bad else "Signed out. The key is deleted", 9 if bad else 4)
 
 # --- which controls an emulator game uses: the emulators' own way to say that for one game, with the profiles that they have already
-GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
+APPS = HOME + "/.var/app/"; GEAR_FILE = DATA + "/controllers.json"; GEAR_LOCK = threading.RLock()
 GEAR = {**dict.fromkeys((DOLPHIN, PRIMEHACK), "In {0}, open Controllers, press Configure, and save what is there under a name, at Profile."), "net.pcsx2.PCSX2": "In {0}, open Settings, then Controllers, and press New Profile.",
         "info.cemu.Cemu": "In {0}, open Options, then Input settings, type a name at Profile and press Save.", "com.github.Rosalie241.RMG": "In {0}, open the settings of its input plugin and add a profile there."}
 RMG_PAD = "Rosalie's Mupen GUI - Input Plugin "
@@ -4250,9 +4252,10 @@ TRAILERS = "https://video.akamai.steamstatic.com/store_trailers/"
 def player():
     """GStreamer, if it is here with everything that a trailer needs, or None."""
     try:
+        if SYS == "win": os.makedirs(CACHE, exist_ok=True); os.environ.update(GST_REGISTRY=CACHE + "/gstreamer.bin", GST_REGISTRY_FORK="no")      # its list of parts goes with the rest, and is made without a helper that would show a black window
         gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.init(None); has = Gst.ElementFactory.find
         return Gst if all(any(map(has, l.split())) for l in ("playbin", "gtksink", "souphttpsrc", "hlsdemux hlsdemux2", "avdec_h264 openh264dec vah264dec vaapih264dec nvh264dec v4l2h264dec", "avdec_aac faad fdkaacdec")) else None
-    except (ImportError, ValueError, GLib.Error): return None
+    except (ImportError, OSError, ValueError, GLib.Error): return None
 class Film:
     """A trailer in a panel, with what a video player has. The film can fill the window's whole screen; its controls then lie over it and go away by themselves."""
     KEYS = {"space": "play", "comma": "back", "period": "on", "f": "full", "F11": "full", "m": "mute", "minus": "softer", "plus": "louder", "equal": "louder", "0": "start", "Home": "start"}
