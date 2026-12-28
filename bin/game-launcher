@@ -4691,7 +4691,8 @@ class Film:
             self.waiting and self.landed()
             if not self.begun: self.begun = True; self.app.panel.tell("")
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.p.set_state(self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}                              # after this long a game is asked about again, sooner if nothing was found
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
