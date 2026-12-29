@@ -2067,10 +2067,10 @@ GAME_PARTS = {"assets", "data", "levels", "maps", "sprites", "sfx", "gfx", "musi
 GAME_LIBS = re.compile(r"(sdl[23]?(_\w+)?|raylib|openal32|soft_oal|fmod\w*|sfml-\w+(-\d)?|allegro[-\w.]*|love|glfw3?|irrklang|bass|steam_api(64)?|physfs|d3dx9_\d+)\.dll$|^lime\.ndll$|^save[\w -]*\.(ini|dat|sav|json)$|\.sav$", re.I)      # what such games are built on
 NOT_PLAIN = re.compile(r"(mgba|dolphin|pcsx2|retroarch|citra|cemu|ryujinx|yuzu|rpcs3|ppsspp|duckstation|xemu|xenia|melonds|snes9x|desmume|project64|mupen|rmg|visualboyadvance|vba|dosbox|scummvm|flycast|azahar|primehack|vita3k|ffmpeg|ffplay|obs|vlc|mpv|blender|godot|unity|unrealeditor|launcher)", re.I)
 def plain_game(folder, x, dirs, files):
-    """Is this program, in its folder, a game that was made without one of the big engines? Told with care, since a wrong yes puts a tool among the games: GameMaker, Ren'Py, RPG Maker and LÖVE by their own files; otherwise the program has to be called like its folder and have two of a game's folders beside it, or one of them and a library games are built on."""
+    """Is this program, in its folder, a game that was made without one of the big engines? Told with care, since a wrong yes puts a tool among the games: GameMaker, Ren'Py, RPG Maker, LÖVE and Adobe AIR by their own files; otherwise the program has to be called like its folder and have two of a game's folders beside it, or one of them and a library games are built on."""
     stem = squash(os.path.splitext(x)[0]); low = {n.lower() for n in files}; d = {n.lower() for n in dirs}
     if NOT_PLAIN.match(stem) or "locales" in d or any(n.endswith(".asar") for n in low) or sum(n.endswith(".exe") for n in low) > 4: return False      # a program built on a web browser has a folder resources too, and a toolbox has many programs
-    if "data.win" in low or {"renpy", "game"} <= d or "love.dll" in low or stem == "game" and ("www" in d or any(".rgss" in n or n.endswith((".rvdata", ".rvdata2", ".rxdata")) for n in low)): return True
+    if "data.win" in low or "adobe air" in d and os.path.splitext(x)[0].lower() + ".swf" in low or {"renpy", "game"} <= d or "love.dll" in low or stem == "game" and ("www" in d or any(".rgss" in n or n.endswith((".rvdata", ".rvdata2", ".rxdata")) for n in low)): return True
     mine = squash(re.sub(r"[ _.-]*(v?\d+(\.\d+)+|dev|win(dows)?(32|64)?|x64|x86|\(\d+\)).*$", "", folder, flags=re.I)); parts = len(d & GAME_PARTS)
     return bool(stem) and (stem == mine or len(stem) > 3 and (mine.startswith(stem) or stem.startswith(mine) and mine)) and (parts >= 2 or parts == 1 and any(GAME_LIBS.match(n) for n in low))
 def zip_game(z):
@@ -2092,6 +2092,24 @@ def zip_game(z):
             stem = os.path.splitext(x)[0].casefold()
             if stem in data or stem in packs or unreal and (stem in unreal or len(exes) == 1) or plain_game(os.path.basename(at) or re.sub(r"\.zip$", "", os.path.basename(z), flags=re.I), x, dirs, files): return f"{at}/{x}" if at else x
     return None
+def set_up_folders():
+    """Windows: the folders of programs that a setup program installed, from the list Windows keeps of them. Among them are games no launcher knows of."""
+    if SYS != "win": return []
+    import winreg; out = {}
+    for root, view in ((winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY), (winreg.HKEY_CURRENT_USER, 0)):
+        try: top = winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall", 0, winreg.KEY_READ | view)
+        except OSError: continue
+        for i in range(winreg.QueryInfoKey(top)[0]):
+            try:
+                with winreg.OpenKey(top, winreg.EnumKey(top, i)) as k:
+                    def val(n):
+                        try: v = winreg.QueryValueEx(k, n)[0]; return v if isinstance(v, str) else ""
+                        except OSError: return ""
+                    if val("SystemComponent") or winreg.EnumKey(top, i).startswith("Steam App") or re.fullmatch(r"\{[-0-9A-Fa-f]+\}", winreg.EnumKey(top, i)): continue      # Steam's own, and what Windows' installer put there: programs, not games
+                    d = val("InstallLocation").strip('" ') or os.path.dirname((re.match(r'"([^"]+)"|(.+?\.exe)', val("UninstallString"), re.I) or [""])[0].strip('"'))
+                    if d and len(d) > 3: out[os.path.normcase(d.rstrip("\\/"))] = d.replace("\\", "/").rstrip("/")
+            except OSError: continue
+    return [d for d in out.values() if os.path.isdir(d)]
 def godot_whole(f):
     """Is this program a game made with Godot that carries its data in itself? Those end with Godot's mark. A file that a cloud service keeps only online isn't opened."""
     try:
@@ -2124,6 +2142,16 @@ def unpacked_search():
                     if k and real not in had: had.add(real); found.append(("Project 06" if squash(os.path.basename(at)) in ("project06", "sonicp06", "p06") else guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))      # that one's program is called like the game it remakes
             level = below[:300]
             if left < 0: break
+    for at in set_up_folders():                                             # installed by a setup program: the same signs, in the folder it was put in
+        dirs, files = look_in(at); data = {x[:-5].casefold() for x in dirs if x.lower().endswith("_data")}; packs = {os.path.splitext(x)[0].casefold() for x in files if x.lower().endswith(".pck")}
+        if any(x.casefold() == "steamapps" for x in dirs) or len(files) > 400: continue
+        unreal = {x.casefold() for x in dirs if x.casefold() != "engine" and os.path.isdir(f"{at}/{x}/Content/Paks")} if any(x.casefold() == "engine" for x in dirs) else set()
+        for x in files:
+            stem, end = os.path.splitext(x)
+            if end.lower() != ".exe" or NOT_A_PC_GAME.match(x): continue
+            if not (stem.casefold() in data or stem.casefold() in packs or plain_game(os.path.basename(at), x, dirs, files) or unreal and stem.casefold() in unreal): continue
+            k = pc_kind(f"{at}/{x}"); real = os.path.normcase(os.path.realpath(f"{at}/{x}"))
+            if k and real not in had: had.add(real); found.append((os.path.basename(at) if len(os.path.basename(at)) > len(stem) + 3 else guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))      # the folder a setup made has the game's whole name; its program is often short for it
     found.sort(key=lambda x: -size_when(x[1])); names = {squash(x[0]) for x in found}
     for z in sorted(set(zips), key=lambda z: -size_when(z))[:400]:          # still packed: listed too, and unpacked when it is first played. Not one that lies unpacked somewhere already
         inner = zip_game(z); name = inner and guess(z[:-4] + "/" + inner if "/" not in inner else inner)
