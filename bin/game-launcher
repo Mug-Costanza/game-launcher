@@ -4113,6 +4113,9 @@ class Extras:
         def after(): self.trying = False; done[0] or setattr(self, "accent", was); self.wear(self.theme, False)
         self.panel.open("Accent color", [*rows, [yes, no]], " ", after=after, wide=420); mix()
     # --- the rest of the view menu, and the settings: a sheet with sections. What is changed often is in the menu, everything else in the sheet
+    def pictured_switch(self, view, on, name):
+        """One line for one view, all inside the button: the view's small drawing as the view menu shows it, its name, and the switch at the end."""
+        v = Gtk.Box(spacing=12); i = view_icon(view, 1.4); i.set_valign(Gtk.Align.CENTER); v.add(i); l = Gtk.Label(label=name, xalign=0, width_chars=15); v.pack_start(l, True, True, 0); v.add(self.rocker(on)); return v
     def rocker(self, on):
         """A switch, in the theme's colors. on: whether it is on now."""
         def draw(w, c):
@@ -6423,12 +6426,34 @@ class Behind:
         if a < 1: c.pop_group_to_source(); c.paint_with_alpha(a)
 LINGER = (.2, "No wait"), (1.2, "1 s"), (3, "3 s"), (5, "5 s"), (10, "10 s")                                # how long a game has to be rested on until its trailer comes
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}; FILM_AGO = 30 * 86400                              # after this long a game is asked about again, sooner if nothing was found
+def page_facts(page):
+    """What a game's own page on itch.io or Game Jolt says about it: what it is, who made it, when it came out, and its description. {} where the page says nothing. Raises OSError when it can't be reached."""
+    import html, urllib.request
+    def web(u):
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20) as r: return r.read(600000).decode("utf-8", "replace")
+    kinds = lambda t: [k for k, r in GENRES if r.search(t.casefold())][:3]; o = {}
+    if re.fullmatch(r"https://[a-z0-9-]+\.itch\.io/[a-z0-9_-]+", page):
+        t = web(page); row = {k.strip(): v for k, v in re.findall(r"<tr><td>([^<]{1,40})</td><td>(.*?)</td></tr>", t, re.S)}; plain = lambda k: words(re.sub(r"</a>\s*,", "</a> , ", row.get(k, "")), 200)
+        g = kinds(plain("Genre")) or kinds(plain("Tags")); g and o.update(genres=g); a = plain("Author") or plain("Authors"); a and o.update(made=a)
+        y = re.search(r"\b(19[89]\d|20\d\d)\b", row.get("Release date") or row.get("Published") or ""); y and o.update(year=int(y[1]))
+        short = re.search(r'<meta content="([^"]{1,400})" property="og:description"', t); short = " ".join(html.unescape(short[1]).split()) if short else ""; m = re.search(r'<div class="formatted_description[^>]*>(.*?)<div class="(?:row|more_information|info_panel|game_info_panel)|<h2 id="download', t, re.S)
+        told = [words(re.sub(r"<[^>]*>", " ", p), 400) for p in re.findall(r"<p[^>]*>(.*?)</p>", m[1] or "", re.S)] if m and m[1] else []; told = [p for p in told if len(p) >= 60 and "http" not in p and "www." not in p and not re.match(r"(?i)credits|music|controls\b", p)][:2]      # what the page tells about the game; not its links, credits and pictures
+        text = " ".join(x if x[-1:] in ".!?" else x + "." for x in (short, *told) if x)[:900]; text and o.update(text=text, source="itch.io")
+    elif m := re.fullmatch(r"https://gamejolt\.com/games/[\w-]+/(\d{1,12})", page):
+        g = (json.loads(web("https://gamejolt.com/site-api/web/discover/games/" + m[1])).get("payload") or {}).get("game") or {}; d = g.get("developer") if isinstance(g.get("developer"), dict) else {}; a = d.get("display_name") or d.get("name"); isinstance(a, str) and a and o.update(made=a)
+        k = kinds(str(g.get("category") or "")); k and o.update(genres=k); t = g.get("published_on") or g.get("posted_on"); isinstance(t, (int, float)) and t > 0 and o.update(year=time.gmtime(t / 1000).tm_year)
+        def said(x): return " ".join(filter(None, (x.get("text") if isinstance(x.get("text"), str) else "", *(said(c) for c in x.get("content") or [] if isinstance(c, dict))))) if isinstance(x, dict) else ""
+        try: text = words(said(json.loads(g.get("description_content") or "{}")), 600)
+        except ValueError: text = ""
+        text and o.update(text=text, source="Game Jolt")
+    return o
 def fine(d):
     """What a file says about a game, without whatever makes no sense."""
     d = d if isinstance(d, dict) else {}; o = {k: d[k] for k in ("text", "made", "published", "players", "source", "page", "trailer") if isinstance(d.get(k), str) and 0 < len(d[k]) <= 1000}; known = {k for k, _ in GENRES}
     if isinstance(d.get("genres"), list): o["genres"] = [k for k in d["genres"] if isinstance(k, str) and k in known][:6]
     if type(d.get("year")) is int and 1950 < d["year"] < 2100: o["year"] = d["year"]
     if d.get("sure") is True: o["sure"] = True
+    if isinstance(d.get("paged"), str) and len(d["paged"]) < 300: o["paged"] = d["paged"]      # the page of its own that was read for it
     for k in ("at", "looked"):                                                 # when it was asked about, and when a trailer was looked for elsewhere than in Steam's store
         if type(d.get(k)) in (int, float): o[k] = d[k]
     if isinstance(d.get("archive"), str) and re.fullmatch(r"[\w.-]{1,120}/[\w.%()!~'/-]{1,900}\.mp4", d["archive"], re.I) and ".." not in d["archive"].split("/"): o["archive"] = d["archive"]
@@ -6496,6 +6521,13 @@ class Details:
                         if not here(): return
                         some = look(l[k:k + n], late); half = bool(late) and look is look_shop; old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if half else k in ("trailer", "archive", "looked") and look is look_up)}
                         web = {**web, **{g["id"]: fine({**old(g["id"]), **some.get(g["id"], {}), **({} if half else {"at": int(time.time())})}) for g in l[k:k + n]}}; keep(web, disk); reel()
+                for g in games:                                              # a game from itch.io's or Game Jolt's website: its own page knows it best, and nobody else knows it at all
+                    i = g["id"]; p = str(g.get("page") or "")
+                    if not i.startswith(("itch:", "gamejolt:")) or not p or web.get(i, {}).get("paged") == p: continue
+                    if not here(): return
+                    try: f = page_facts(p)
+                    except (OSError, ValueError) as e: print("page:", repr(e)[:120], file=sys.stderr); continue
+                    web = {**web, i: {**fine({**web.get(i, {}), **f}), "paged": p}}; keep(web, disk); time.sleep(1)
                 l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
                 for k in range(0, len(l), 5):
                     if not here(): return
@@ -6632,7 +6664,7 @@ class Details:
     def screens_panel(self, at=None):
         """One switch for each view that has room for a trailer."""
         def line(k, n):
-            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: k in self.screens)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text, b.about = n, FILMABLE[k]; name = lambda: told(b, f"{n}: {'on' if k in self.screens else 'off'}"); name(); b.connect("clicked", lambda *_: (self.switch_screen(k), name(), b.queue_draw())); return [b]
+            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.pictured_switch(k, lambda: k in self.screens, n)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.set_tooltip_text(FILMABLE[k]); name = lambda: told(b, f"{n}: {'on' if k in self.screens else 'off'}"); name(); b.connect("clicked", lambda *_: (self.switch_screen(k), name(), b.queue_draw())); return [b]
         self.panel.open("Trailers play in", [[self.update_choice("Done", self.panel.close)], *(line(k, n) for k, n in VIEWS if k in FILMABLE)], "Rest on a game for a moment, and its trailer plays. In Grid, Wall and Infinite Wall the covers fill the window.", wide=460, fixed=1)
     def pad_panel(self, at=None):
         """Which controller button does what: one line for each button that can be changed."""
@@ -6648,14 +6680,14 @@ class Details:
     def tally_panel(self, at=None):
         """One switch for each view: how many of its achievements a game has, under its name."""
         def line(k, n):
-            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: k in self.tallies)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text = n; name = lambda: told(b, f"{n}: {'on' if k in self.tallies else 'off'}"); name()
+            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.pictured_switch(k, lambda: k in self.tallies, n)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); name = lambda: told(b, f"{n}: {'on' if k in self.tallies else 'off'}"); name()
             def flip(*_): self.tallies ^= {k}; self.save(); self.tell_feats(); name(); b.queue_draw()
             b.connect("clicked", flip); return [b]
         self.panel.open("Achievements show in", [[self.update_choice("Done", self.panel.close)], *(line(k, n) for k, n in VIEWS if k != "wheel")], "How many achievements the chosen game has, under its name. The three dots beside a game, and a right-click on it, have Achievements in every view.", wide=420, fixed=1)
     def backs_panel(self, at=None):
         """One switch for each view that has room behind its covers: the game's wide picture there, instead of its trailer."""
         def line(k, n):
-            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: k in self.backs)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text, b.about = n, FILMABLE[k]; name = lambda: told(b, f"{n}: {'on' if k in self.backs else 'off'}"); name()
+            b = Gtk.Button(halign=Gtk.Align.START); b.add(self.pictured_switch(k, lambda: k in self.backs, n)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.set_tooltip_text(FILMABLE[k]); name = lambda: told(b, f"{n}: {'on' if k in self.backs else 'off'}"); name()
             def flip(*_): self.backs ^= {k}; self.save(); self.behind.stop(); self.behind.key = None; self.behind.look(); name(); b.queue_draw()
             b.connect("clicked", flip); return [b]
         self.panel.open("The big picture shows in", [[self.update_choice("Done", self.panel.close)], *(line(k, n) for k, n in VIEWS if k in FILMABLE and k != "list")], "Rest on a game for a moment, and its wide picture fills the room behind the covers, as in List. Where trailers play too, the trailer comes over the picture after a while.", wide=460, fixed=1)
@@ -7585,9 +7617,9 @@ class Sounds:
     def there(self): return self.heard("ambience") and (self.afar or self.win.is_active())
     def switch_afar(self): self.afar = not self.afar; self.save(); self.lit(); self.weather()
     def weather(self):
-        """Is it time for the background? It leaves for a game, a trailer and the screensaver, and comes back by itself."""
+        """Is it time for the background? It leaves for a game and a trailer, and comes back by itself."""
         if not self.chimes: return False
-        front = self.there(); quick = bool(self.starting or self.film or not front); gain = 0. if quick or self.saver.on or self.saver.locked else self.gain("ambience")
+        front = self.there(); quick = bool(self.starting or self.film or not front); gain = 0. if quick else self.gain("ambience")      # it goes on under the screensaver
         if gain != self.aired: self.chimes.air(gain, .6 if quick else 3. if self.saver.on else .5 if self.aired else 2.5); self.aired = gain
         if front and not self.watching: self.watching = GLib.timeout_add(400, self.watched)
         return False
