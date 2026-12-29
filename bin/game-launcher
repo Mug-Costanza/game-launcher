@@ -2701,10 +2701,20 @@ class Covers(Gtk.Box):
     def furnish(self, app):
         """Spotlight's buttons."""
         self.behind = app.behind; self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
+        self.hand = h = Deeds(app, self.here); h.set_halign(Gtk.Align.CENTER); h.set_margin_bottom(8); d = h.all["about"] = Gtk.Button(label="Details", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, visible=True); d.get_style_context().add_class("do"); d.connect("clicked", lambda *_: self.here() and app.about_game(self.here())); h.pack_start(d, False, False, 0); h.reorder_child(d, 4); self.cap.pack_start(h, False, False, 0); self.deep = 0
+        def low(_w, a):                                                       # the Wheel: a name of several lines needs more height than the box says before it is laid out; its last row tells how much
+            need = a.y - self.cap.get_allocation().y + a.height + 8
+            if self.side and need != self.deep: self.deep = need; GLib.idle_add(lambda: self.over.queue_resize() and False)      # not from within the laying out itself: that is dropped
+        h.connect("size-allocate", low)      # the same buttons under the name in the other moving views; the star is beside the name there
     def tooled(self):
         """Its buttons for the chosen game, as many as fit."""
         g = self.here() if self.mode == "spotlight" and not self.spin else None; t = self.tools
         if not t: return
+        h = self.hand; mine = self.here() if self.mode not in ("spotlight", "grid") and not self.spin else None
+        if mine:
+            h.lead(mine); h.all["star"].hide(); busy = hasattr(h, "bar") and h.bar.get_visible(); tight = self.side and busy; h.all["trailer"].set_visible(bool(self.can_show(mine)) and not tight); h.all["about"].set_visible(not tight); h.set_halign(Gtk.Align.START if self.side else Gtk.Align.CENTER); h.set_margin_top(10 if self.side else 0); small = self.get_allocated_width() < 760 or self.side      # beside the Wheel's cover there is room for four: Cover and the store's page are behind the three dots
+            for k in ("cover", "page"): h.all[k].set_visible(not small and (k != "page" or bool(page_of(mine))))
+        h.set_visible(bool(mine))
         if g:
             t.mark(self.is_fav(g)); t.lead(g); self.tally.tell(g); w = self.over.get_allocated_width(); there = {k: self.can_show(g) if k == "trailer" else bool(page_of(g)) if k == "page" else True for k in t.all if k != "tally" or self.tally.get_visible()}; need = {k: t.all[k].get_preferred_width()[1] + 12 + 24 * (k == "tally") for k in there}; room = self.words_wide(w) + 12
             for k in ("page", "cover", "trailer", "tally"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
@@ -2713,7 +2723,7 @@ class Covers(Gtk.Box):
     def beside_at(self, over, w, at):
         if w is self.tools: a = over.get_allocation(); q = w.get_preferred_size()[1]; at.x, at.y, at.width, at.height = self.room(a.width, a.height)[0], self.room(a.width, a.height)[3] - q.height, min(q.width, a.width), q.height; return True
         if w is not self.beside: return False
-        a = over.get_allocation(); h = min(a.height, self.cap.get_preferred_height_for_width(max(1, a.width - sum(self.margins or (0, 0))))[1]); at.x, at.y, at.width, at.height = 0, (a.height - h) // 2, a.width, h; return True
+        a = over.get_allocation(); h = min(a.height, max(self.cap.get_preferred_height_for_width(max(1, a.width - sum(self.margins or (0, 0))))[1], self.deep)); at.x, at.y, at.width, at.height = 0, (a.height - h) // 2, a.width, h; return True
     def ready(self, a):
         a.make_current()
         try:
@@ -2734,7 +2744,7 @@ class Covers(Gtk.Box):
         side = self.mode == "wheel"
         if side != self.side:                                                # the wheel has its text beside the big cover, the others below
             self.side = side; self.margins = None; self.beside.set_visible(side);      # hidden where it is empty, else only as high as its text: GTK mixes all that lies under it into the picture itself, which took 20 ms each time
-            self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, False, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
+            self.cap.get_parent().remove(self.cap); (self.beside.pack_start(self.cap, True, True, 0) if side else self.pack_start(self.cap, False, False, 0)); self.line.set_halign(Gtk.Align.FILL if side else Gtk.Align.CENTER)
             self.title.set_ellipsize(Pango.EllipsizeMode.NONE if side else Pango.EllipsizeMode.END); self.title.set_line_wrap(side); self.title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); [(l.get_style_context().add_class if side else l.get_style_context().remove_class)("big") for l in (self.title, self.under)]; self.under.set_xalign(0 if side else .5); self.facts.set_halign(Gtk.Align.START if side else Gtk.Align.CENTER); self.facts.set_orientation(Gtk.Orientation.VERTICAL if side else Gtk.Orientation.HORIZONTAL)
         self.measure(); self.wish(); self.caption(); self.go()
     def measure(self): self.area and self.area.get_allocated_width() > 1 and self.frame()      # how many fit is known before the first pictures are asked for
@@ -3508,10 +3518,19 @@ def hero(g):
 class Deeds(Gtk.Box):
     """The buttons for the chosen game, who(): in List and in Spotlight."""
     def __init__(self, app, who):
-        super().__init__(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); self.all = {}
+        super().__init__(spacing=12, halign=Gtk.Align.START, valign=Gtk.Align.START, no_show_all=True); self.all = {}; self.app = app; self.who = who; Deeds.every.append(self)
         for k, name, do in (("play", "Play", app.start), ("star", "Favorite", lambda g: app.favorite()), ("cover", "Cover", app.artwork), ("trailer", "Trailer", app.trailer), ("page", "Page", app.open_page), ("more", "More", app.game_menu)):
             b = self.all[k] = Gtk.Button(can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, tooltip_text=None if k == "play" else name); worded(b, "play_arrow", name, 24) if k == "play" else drawn(b, {"star": "star_border", "cover": "image", "trailer": "movie", "page": "open_in_new", "more": "more_horiz"}[k], name); b.get_style_context().add_class("go" if k == "play" else "do"); b.set_visible(k not in ("trailer", "page")); b.connect("clicked", lambda _b, do=do: who() and do(who())); self.pack_start(b, False, False, 0)
-    def lead(self, g, room=True): p = room and page_of(g); b = self.all["page"]; b.set_visible(bool(p)); p and (b.set_tooltip_text(p[0] + " page"), told(b, p[0] + " page"))
+    every = []                                                                # all of them, for news about a game that is being installed
+    def fetch(self, g=None):
+        """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
+        g = g or self.who()
+        if not g: return
+        b = self.all["play"]; new = g["id"].startswith("getsteam:"); on = new and int(g["id"][9:]) in self.app.coming; part = self.app.coming.get(int(g["id"][9:])) if on else None; word = "Pause in Steam" if on else "Install" if new else "Play"
+        if b.word.get_text() != word: b.word.set_text(word); told(b, word)
+        if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(110, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
+        if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%"))
+    def lead(self, g, room=True): self.fetch(g); p = room and page_of(g); b = self.all["page"]; b.set_visible(bool(p)); p and (b.set_tooltip_text(p[0] + " page"), told(b, p[0] + " page"))
     def mark(self, on): b = self.all["star"]; l = b.face; t = "star" if on else "star_border"; l.pic != t and (setattr(l, "pic", t), l.queue_draw(), b.set_tooltip_text("Take it off your favorites" if on else "Favorite"), told(b, "Favorite, on" if on else "Favorite"))
 class Page(Gtk.Box):
     """The right side of the list, as in Steam's library: a wide picture, the cover, the name, and what is known about the chosen game."""
@@ -4442,15 +4461,23 @@ class Updates:
     def install(self, g):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = int(g["id"][9:])
+        if a in self.coming:                                                  # it is on its way: Steam has no word that pauses it from outside, so its own page with the button
+            try: spawn(steam_link("steam://open/downloads")); self.say("Steam's Downloads page opens. The pause button is there", 6)
+            except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
+            return
         try: spawn(g["cmd"])
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
         self.say(f"Steam asks where to put {g['name']}. How far it is shows down here", 8); me = self.fetching = object(); began = time.monotonic()
         def watch():
             if self.fetching is not me or not self.win: return False
-            coming, whole = steam_state(); x = next((c for c in coming if c[0] == a), None)
-            if a in whole: self.say(f"{g['name']} is installed", 6); self.refresh(); return False
+            coming, whole = steam_state(); x = next((c for c in coming if c[0] == a), None); self.coming = {c[0]: c[2] for c in coming}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
+            if a in whole: self.say(f"{g['name']} is installed", 6); self.refresh(); self.coming or setattr(self, "fetching", None); return bool(self.coming) and (GLib.timeout_add(2000, rest), False)[1]
             if x: self.say(f"Installing {x[1]}: " + ("waiting" if x[2] is None else f"{int(x[2] * 100)}% of {room(x[3])}"))
             return bool(x) or time.monotonic() - began < 180                  # nobody said yes to Steam: that's the end of it
+        def rest():
+            """Others are still on their way: their bars go on."""
+            if self.fetching is not me or not self.win: return False
+            self.coming = {c[0]: c[2] for c in steam_state()[0]}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled(); return bool(self.coming)
         GLib.timeout_add(2000, watch)
     def shut_tab(self, n):
         """A right-click on a tab at the top: put it away. All stays."""
@@ -7716,7 +7743,7 @@ class Welcome:
 
 class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
