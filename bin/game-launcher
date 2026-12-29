@@ -2073,6 +2073,25 @@ def plain_game(folder, x, dirs, files):
     if "data.win" in low or {"renpy", "game"} <= d or "love.dll" in low or stem == "game" and ("www" in d or any(".rgss" in n or n.endswith((".rvdata", ".rvdata2", ".rxdata")) for n in low)): return True
     mine = squash(re.sub(r"[ _.-]*(v?\d+(\.\d+)+|dev|win(dows)?(32|64)?|x64|x86|\(\d+\)).*$", "", folder, flags=re.I)); parts = len(d & GAME_PARTS)
     return bool(stem) and (stem == mine or len(stem) > 3 and (mine.startswith(stem) or stem.startswith(mine) and mine)) and (parts >= 2 or parts == 1 and any(GAME_LIBS.match(n) for n in low))
+def zip_game(z):
+    """The program of a game inside a zip file, as it is called in there, or None: told by the same layouts as an unpacked one, from the list of what is in the zip alone."""
+    import zipfile
+    try:
+        with zipfile.ZipFile(z) as q: names = [n for n in q.namelist() if not n.startswith(("/", "__MACOSX")) and ".." not in n][:20000]
+    except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError): return None
+    tree = {}
+    for n in names:
+        parts = n.rstrip("/").split("/")
+        for i in range(len(parts) - (not n.endswith("/"))): tree.setdefault("/".join(parts[:i]), (set(), set()))[0].add(parts[i])
+        if not n.endswith("/"): tree.setdefault("/".join(parts[:-1]), (set(), set()))[1].add(parts[-1])
+    for at in sorted(tree, key=lambda d: (d.count("/") + bool(d), d)):
+        if at.count("/") > 2: break
+        dirs, files = tree[at]; data = {x[:-5].casefold() for x in dirs if x.lower().endswith("_data")}; packs = {os.path.splitext(x)[0].casefold() for x in files if x.lower().endswith(".pck")}; exes = [x for x in sorted(files) if x.lower().endswith(".exe") and not NOT_A_PC_GAME.match(x) and not x.lower().endswith(".console.exe")]
+        unreal = {x.casefold() for x in dirs if x.casefold() != "engine" and (f"{at}/{x}/Content/Paks" if at else f"{x}/Content/Paks") in tree} if any(x.casefold() == "engine" for x in dirs) else set()
+        for x in exes:
+            stem = os.path.splitext(x)[0].casefold()
+            if stem in data or stem in packs or unreal and (stem in unreal or len(exes) == 1) or plain_game(os.path.basename(at) or re.sub(r"\.zip$", "", os.path.basename(z), flags=re.I), x, dirs, files): return f"{at}/{x}" if at else x
+    return None
 def godot_whole(f):
     """Is this program a game made with Godot that carries its data in itself? Those end with Godot's mark. A file that a cloud service keeps only online isn't opened."""
     try:
@@ -2082,7 +2101,7 @@ def godot_whole(f):
     except OSError: return False
 def unpacked_search():
     """[(name, file, kind, its folder)] for games that were only unpacked somewhere: in Downloads, on the desktop, in Documents, in a cloud folder, or a few folders down on a drive. Told by how the engine lays a game out: Unity, Unreal and Godot. Slow the first time after the PC started, so it never runs where the window waits."""
-    had = set(); found = []; mine = {os.path.normcase(os.path.realpath(r)) for r in roms()}
+    had = set(); found = []; zips = []; mine = {os.path.normcase(os.path.realpath(r)) for r in roms()}
     def size_when(f):
         try: return os.path.getmtime(f)
         except OSError: return 0
@@ -2095,6 +2114,7 @@ def unpacked_search():
                 if any(x.casefold() == "steamapps" for x in dirs) or os.path.normcase(os.path.realpath(at)) in mine: continue      # Steam's games are Steam's, and the ROMs folder was looked through already
                 below += [f"{at}/{x}" for x in dirs if squash(x) not in NOT_IN_THERE and not x.startswith((".", "$")) and not x.lower().endswith("_data") and not (drive and depth == 0 and squash(x) in NOT_ON_A_DRIVE)]
                 packs = {os.path.splitext(x)[0].casefold() for x in files if x.lower().endswith(".pck")}; unreal = {x.casefold() for x in dirs if x.casefold() != "engine" and os.path.isdir(f"{at}/{x}/Content/Paks")} if any(x.casefold() == "engine" for x in dirs) else set()      # Godot: the program beside a .pck of its name. Unreal: beside a folder Engine and the game's own, which has Content/Paks
+                if SYS == "win" and depth <= deep and not drive: zips += [f"{at}/{x}" for x in files if x.lower().endswith(".zip")]      # a game that is still packed, where downloads land
                 few = sum(x.lower().endswith(".exe") for x in files) <= 2 and len(files) <= 12      # a Godot game that is one file is alone in its folder, or nearly: no program is opened to see in a folder full of them
                 for x in files if depth else ():                             # in a folder of its own, not loose among other things
                     stem, end = os.path.splitext(x)
@@ -2104,7 +2124,34 @@ def unpacked_search():
                     if k and real not in had: had.add(real); found.append(("Project 06" if squash(os.path.basename(at)) in ("project06", "sonicp06", "p06") else guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))      # that one's program is called like the game it remakes
             level = below[:300]
             if left < 0: break
-    return sorted(found, key=lambda x: -size_when(x[1]))      # unpacked more than once: the newest copy is the one that counts
+    found.sort(key=lambda x: -size_when(x[1])); names = {squash(x[0]) for x in found}
+    for z in sorted(set(zips), key=lambda z: -size_when(z))[:400]:          # still packed: listed too, and unpacked when it is first played. Not one that lies unpacked somewhere already
+        inner = zip_game(z); name = inner and guess(z[:-4] + "/" + inner if "/" not in inner else inner)
+        if inner and squash(name) not in names and not os.path.isdir(f"{pc_home()}/{tidy_name(name)}"): names.add(squash(name)); found.append((name, z, "zip", inner))
+    return found      # unpacked more than once: the newest copy is the one that counts
+def pc_home():
+    """The folder for a computer's own games, in the ROMs folder: where a packed game is unpacked to, so that they are all in one place."""
+    top = rom_folder(); return next((f"{top}/{d}" for d in look_in(top)[0] if squash(d) in PC_NAMES), f"{top}/PC")
+def tidy_name(n): return " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", n).split()).strip(" .") or "Game"      # a folder's name, from a game's
+def unpack_game(z, inner, name, tell=lambda part: None):
+    """Unpack a game's zip into a folder of its name in the PC games folder and return its program there. The zip stays where it is. Raises OSError with words for the user."""
+    import zipfile
+    to = f"{pc_home()}/{tidy_name(name)}"; top = inner.split("/")[0] + "/" if "/" in inner else ""; tmp = to + ".unpacking"
+    try:
+        with zipfile.ZipFile(z) as q:
+            l = [i for i in q.infolist() if not i.is_dir()]; whole = sum(i.file_size for i in l) or 1; os.makedirs(pc_home(), exist_ok=True)
+            if shutil.disk_usage(pc_home()).free < whole + (200 << 20): raise OSError(0, f"There isn't enough room on {pc_home()[:2] if SYS == 'win' else 'the disk'} to unpack {name}")
+            if all(i.filename.startswith(top) for i in l) is False: top = ""          # more beside the game's folder: all of it, as it is
+            shutil.rmtree(tmp, ignore_errors=True); done = 0
+            for i in l:
+                rel = os.path.normpath(i.filename[len(top):]).replace("\\", "/")
+                if rel.startswith(("..", "/")) or ":" in rel: continue          # a name that leads out of the folder is left out
+                out = f"{tmp}/{rel}"; os.makedirs(os.path.dirname(out), exist_ok=True)
+                with q.open(i) as a, open(out, "wb") as b: shutil.copyfileobj(a, b, 1 << 20)
+                done += i.file_size; tell(done / whole)
+        os.path.isdir(to) and shutil.rmtree(to); os.rename(tmp, to); return f"{to}/{inner[len(top):]}"
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError) as e: shutil.rmtree(tmp, ignore_errors=True); raise OSError(0, f"{name}'s zip file can't be read")
+    except OSError: shutil.rmtree(tmp, ignore_errors=True); raise
 UNPACKED = DATA + "/unpacked.json"; UNPACKED_NEWS = []                        # what that search found last, and who wants to hear that it found something else
 def unpacked():
     """What the search found last time, at once. The search itself runs beside this, at most every two minutes, and tells UNPACKED_NEWS when the answer changed: then the games are looked for again."""
@@ -2143,6 +2190,7 @@ def pc_folder_games():
         k = squash(name) or hashlib.sha1(name.encode()).hexdigest()[:10]
         if kind == "dos" or k in had or any(x.startswith(same(place)) for x in mine): continue      # another program of it was chosen with Add game
         had.add(k)
+        if kind == "zip": yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f)], file=f, stray=True, zipped=place); continue      # still packed: unpacked when it is played
         if SYS != "linux":                                                     # as with a double-click. A game in a folder of its own is open as long as anything in there is
             yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))] if SYS == "win" else ["open", f], file=f, **({"stray": True} if f in pc_folder.strays else {}), **({"folder": place.rstrip("/"), "alone": True} if place.endswith("/") and not f.endswith(".lnk") or SYS == "mac" else {})); continue
         yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f), **({"stray": True} if f in pc_folder.strays else {}))
@@ -5185,6 +5233,20 @@ class Updates:
             if not st["seen"] and time.monotonic() - began > 180: self.removing = None; return False      # nobody said yes to Steam
             return True
         threading.Thread(target=weigh, daemon=True).start(); GLib.timeout_add(700, watch)
+    def unzip(self, g):
+        """A game that is still in its zip: unpacked into the PC games folder, shown as it goes, then started."""
+        if getattr(self, "unzipping", None): self.say(f"{self.unzipping} is still being unpacked"); return
+        self.unzipping = g["name"]; self.say(f"Unpacking {g['name']}\u2026"); last = [0.]
+        def tell(part):
+            if time.monotonic() - last[0] > .25: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Unpacking {g['name']} \u00b7 {int(part * 100)}%")
+        def ready(exe, why):
+            self.unzipping = None
+            if why: self.say(why + ".", 8); return
+            g.pop("zipped"); g.pop("stray", None); g.update(file=exe, cmd=["open", os.path.normpath(exe), "", os.path.normpath(os.path.dirname(exe))], folder=os.path.dirname(exe), alone=True); pc_folder.at = -99.; unpacked.at = -999.; self.start(g)
+        def work():
+            try: exe = unpack_game(g["file"], g["zipped"], g["name"], tell); GLib.idle_add(ready, exe, "")
+            except OSError as e: GLib.idle_add(ready, None, e.strerror or f"{g['name']} couldn't be unpacked")
+        threading.Thread(target=work, daemon=True).start()
     def unpacked_news(self):
         """The search for unpacked games found something else than last time: the games are looked for again, once nothing is in the way."""
         if not self.win: return False
@@ -9776,6 +9838,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
         if g["id"].startswith("offer:web:"): self.visit(g["page"]); self.say(f"{g['name']} opens in your web browser", 6); return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
+        if g.get("zipped"): self.unzip(g); return
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
