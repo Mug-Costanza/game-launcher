@@ -5860,9 +5860,10 @@ class Film:
         SYS == "linux" and GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
 class Reel(threading.Thread):
     """One trailer without sound, going round, from its opening to its closing. In a thread of its own, as either can take half a second; there is never more than one, the next waits for the last to be gone.
-    got(this, (width, height, colors, picture)) is called there for each picture: NV12 for OpenGL, otherwise a cairo surface. lost(this): it can't be played."""
+    got(this, (width, height, colors, picture)) is called there for each picture: NV12 for OpenGL, otherwise a cairo surface. lost(this): it can't be played.
+    fit: (width, height) that each picture is made to here, whole, with black beside it. For the screensaver, where doing that while drawing took 35 ms a picture."""
     one = threading.Lock()
-    def __init__(self, G, uri, gl, high, got, lost): super().__init__(daemon=True); self.G, self.uri, self.gl, self.high, self.got, self.lost = G, uri, gl, high, got, lost; self.gone = False; self.bus = None; self.last = 0.; self.many = 0; self.start()
+    def __init__(self, G, uri, gl, high, got, lost, fit=None): super().__init__(daemon=True); self.G, self.uri, self.gl, self.high, self.got, self.lost = G, uri, gl, high, got, lost; self.fit = fit; self.gone = False; self.bus = None; self.last = 0.; self.many = 0; self.start()
     def quit(self): self.gone = True; b = self.bus; b and b.post(self.G.Message.new_application(None, self.G.Structure.new_empty("quit")))
     def run(self):
         far = self.uri.startswith(ARCHIVE)
@@ -5877,9 +5878,10 @@ class Reel(threading.Thread):
     def play(self):
         G, make = self.G, self.G.ElementFactory.make; p = G.Pipeline.new(None); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
         if not (d and v and s): return False
+        size = make("videoscale") if self.fit and not self.gl else None
         for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 720 lines, or 480 in a small window
-                (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}")), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
-        [p.add(x) for x in (d, v, s)]; v.link(s); ears = (d, d.connect("pad-added", lambda _d, q: joined(q))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
+                (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}" + (f",width={self.fit[0]},height={self.fit[1]},pixel-aspect-ratio=1/1" if size else ""))), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
+        [p.add(x) for x in (d, v, s)]; (p.add(size), v.link(size), size.link(s)) if size else v.link(s); ears = (d, d.connect("pad-added", lambda _d, q: joined(q))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
         def joined(q):
             to = v.get_static_pad("sink")
             if to.is_linked(): return
@@ -6262,10 +6264,10 @@ class Saver(Gtk.EventBox):
     """The screensaver: after a while without input the games drift by on black, over the whole window, until there is any input. Nothing below it changes; it only isn't drawn meanwhile.
     Two scenes: the wall seen from the side, from which a game comes forward now and then, and wide pictures. Everything keeps moving, also the names, and nothing is quite bright: for OLED screens.
     It has an OpenGL area of its own, only while it runs. Lengths are in window heights, from the window's middle."""
-    MINUTE = 60; NEAR = 2.; LEAN = .68; RISE = 1.4; STAY = 10.; SHOW = 14.; MIX = 2.2; DRIFT = .045
+    MINUTE = 60; NEAR = 2.; LEAN = .68; RISE = 1.4; STAY = 10.; SHOW = 14.; MIX = 2.2; DRIFT = .045; FILM = 40.
     PAST = "uniform sampler2D pic; in vec2 p; out vec4 o; void main() { o = vec4(texture(pic, vec2(p.x, 1. - p.y)).rgb, 1.); }"
     def __init__(self, app, below):
-        super().__init__(no_show_all=True, visible_window=False, above_child=True); self.app = app; self.below = below; self.past = self.part = None; self.ticks = 0; self.each = 1; self.beats = collections.deque(maxlen=41); self.on = self.leaving = self.eat = self.locked = self.hidden = self.dark = False; self.fade = 0.; self.area = self.gl = None; self.tex = {}; self.last = time.monotonic(); self.code = self.timer = self.run = 0; self.games = []; self.front = None; self.scenes = []; self.recent = collections.deque(); self.todo = collections.deque(); self.lined = threading.Lock(); self.readers = 0
+        super().__init__(no_show_all=True, visible_window=False, above_child=True); self.app = app; self.below = below; self.past = self.part = None; self.ticks = 0; self.each = 1; self.beats = collections.deque(maxlen=41); self.on = self.leaving = self.eat = self.locked = self.hidden = self.dark = False; self.fade = 0.; self.area = self.gl = None; self.tex = {}; self.last = time.monotonic(); self.code = self.timer = self.run = 0; self.games = []; self.front = None; self.scenes = []; self.recent = collections.deque(); self.todo = collections.deque(); self.lined = threading.Lock(); self.readers = 0; self.film = False; self.reel = self.shot = self.old = self.new = self.lost = self.showing = None
         self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK | Gdk.EventMask.TOUCH_MASK)
         for what in ("button-press-event", "scroll-event", "touch-event"): self.connect(what, lambda *_: self.wake() or True)
         self.connect("button-release-event", lambda *_: True); self.connect("motion-notify-event", self.moved); below.connect("draw", lambda *_: self.on and self.fade >= 1)      # what can't be seen isn't drawn
@@ -6295,7 +6297,11 @@ class Saver(Gtk.EventBox):
     def start(self, asked=False):
         if self.on or not self.may(asked): return False
         self.drop(); self.on = True; self.run += 1; self.games = random.sample(self.pool(), len(self.pool())); N = len(self.games); self.t = 0.; self.fade = 0.; self.before = 0; self.looked = self.kept_at = -9.; self.front = None; self.next = 3.; self.scenes = []; self.turn = 0; self.recent = collections.deque(maxlen=max(0, min(12, N // 2)))
-        self.wall = self.app.scene == "wall" and N >= 7; self.rows = 0 if N >= 42 else 3 if N >= 33 else 2 if N >= 17 else 1; self.stride = self.rows or self.app.shelf.spread(N); self.tex, self.pics, self.shape, self.born, self.asked = {}, {}, {}, {}, set(); self.at = self.app.mouse.place(); self.began = time.monotonic(); self.hid = not self.app.mouse.gone; self.app.mouse.hide(); self.glass(not with_gl()); return True
+        self.wall = self.app.scene == "wall" and N >= 7; self.rows = 0 if N >= 42 else 3 if N >= 33 else 2 if N >= 17 else 1; self.stride = self.rows or self.app.shelf.spread(N); self.tex, self.pics, self.shape, self.born, self.asked = {}, {}, {}, {}, set(); self.at = self.app.mouse.place(); self.began = time.monotonic(); self.hid = not self.app.mouse.gone; self.app.mouse.hide()
+        if self.app.scene == "films" and self.app.films is None: self.app.films = player() or False      # nothing has played a video yet
+        shows = [g for g in self.games if self.app.has_trailer(g)] if self.app.scene == "films" else []; self.film = bool(shows); self.shot = self.old = self.new = self.lost = self.showing = None; self.seen_at = self.cut = 0.; self.fails = 0
+        if shows: self.games = shows; self.wall = False
+        self.glass(self.film or not with_gl()); return True
     def glass(self, plain):
         self.area and self.area.destroy(); a = self.area = Gtk.DrawingArea() if plain else Gtk.GLArea()
         if plain: self.wall = False; a.connect("draw", self.paint)
@@ -6319,7 +6325,7 @@ class Saver(Gtk.EventBox):
     def wake(self):
         """Back to the games. Whatever else this input would do is left out, also while it is held."""
         if not self.on: return
-        self.on = False; self.leaving = True; self.eat = True; self.stir(); self.hid and self.app.mouse.show(); self.set_above_child(False); self.app.win.queue_draw()
+        self.on = False; self.leaving = True; self.eat = True; self.stir(); self.hid and self.app.mouse.show(); self.set_above_child(False); self.app.win.queue_draw(); self.reel and self.reel.quit()
         self.woke = began = time.monotonic()
         def calm():
             now = time.monotonic()
@@ -6328,7 +6334,7 @@ class Saver(Gtk.EventBox):
         GLib.timeout_add(250, calm)                                            # and the same button can come twice, from a Deck and from Steam
     def drop(self):
         """At once, and give everything back."""
-        was, self.on, self.leaving, self.dark = self.on, False, False, False; self.run += 1; self.fade = 0.; self.hide(); self.set_above_child(True)
+        was, self.on, self.leaving, self.dark = self.on, False, False, False; self.run += 1; self.fade = 0.; self.hide(); self.set_above_child(True); r, self.reel = self.reel, None; r and r.quit(); self.shot = self.old = self.new = None
         if self.area: a, self.area = self.area, None; self.remove(a); a.destroy(); self.pics = {}; self.scenes = []; SYS == "linux" and ctypes.CDLL(None).malloc_trim(0)
         if was: self.stir(); self.hid and self.app.mouse.show(); self.app.unglass()
         return False
@@ -6370,6 +6376,7 @@ class Saver(Gtk.EventBox):
         games = a.shelf.games if a.view in MOVING else [c.g for c in a.flat()]; i = next((i for i, x in enumerate(games) if x["id"] == g["id"]), None); i is None or a.number(i)
     def shown(self):
         """The game whose name can be read now."""
+        if self.film: return self.showing if self.shot else None
         if not self.wall: return self.scenes[-1]["g"] if self.scenes else None
         return self.front["g"] if self.front and self.front["p"] > .86 else None
     # --- pictures: "" small ones, "big:", "wide:" and "name:"
@@ -6428,10 +6435,47 @@ class Saver(Gtk.EventBox):
             self.looked = now; self.dark = self.asleep()
         if self.dark and self.on: return True
         if not self.on or self.loaded(): self.t += dt; self.on and self.fade < 1 and setattr(self, "fade", min(1., self.fade + dt / 1.8))
+        if self.film and not self.cast() and self.fade >= 1 and not self.leaving: return True      # a trailer has 30 pictures a second, and nothing else moves
         a = self.area; a.queue_render() if isinstance(a, Gtk.GLArea) else a.queue_draw(); return True
     def loaded(self):
         """The first picture waits for its covers, but not long."""
-        return self.fade > 0 or time.monotonic() - self.began > (3. if self.wall else 6.) or self.tex and not self.asked and not self.pics
+        return self.film or self.fade > 0 or time.monotonic() - self.began > (3. if self.wall else 6.) or self.tex and not self.asked and not self.pics
+    # --- trailers: one at a time over the whole window, without sound, each for a while
+    def cast(self):
+        """Look after the trailer that plays and begin the next one when it is time. Says whether there is something new to draw."""
+        now = time.monotonic(); a = self.app; new, self.new = self.new, None; again = now - self.cut < 1.2 or bool(self.seen_at) and now - self.seen_at < 1.
+        if new and new[0] is self.reel:
+            if not self.seen_at: self.seen_at = now; self.fails = 0
+            self.shot = new[1][3]; again = True
+        lost = self.lost is not None and self.lost is self.reel; self.lost = None; self.fails += lost
+        if lost and self.fails >= min(len(self.games), 5):                     # no internet, perhaps: the covers instead
+            self.reel.quit(); self.reel = self.shot = self.old = None; self.film = False; self.began = now; return True
+        if self.on and (not self.reel or lost or self.seen_at and now - self.seen_at > self.FILM and len(self.games) > 1):
+            self.reel and self.reel.quit(); self.old = self.shot or self.old; self.shot = None; self.cut = now; self.seen_at = 0.; g = self.showing = self.games[self.turn % len(self.games)]; self.turn += 1
+            uri = a.film_of(g); own = saved_film(uri) if a.hoard and uri else None; own and a.seen_film(uri); z = self.get_scale_factor(); box = self.below.get_allocation(); wide, k = (max(64, v * z) // 2 * 2 for v in (box.width, box.height))      # the drawing area is new and has no size yet; it gets that of what it covers
+            self.reel = Reel(a.films, own or uri, False, k, lambda r, f: setattr(self, "new", (r, f)), lambda r: setattr(self, "lost", r), (wide, k)) if uri else None; self.lost = None if uri else self.reel; again = True
+        return again
+    def screen(self, w, h, c):
+        """The trailer whole, as large as fits, never stretched or cropped; the one before stays, darker, until the next has begun. The game's name below, in a corner that changes with each trailer."""
+        now = time.monotonic(); f = max(0., min(1., self.fade)); c.set_source_rgb(0, 0, 0); c.paint(); mix = min(1., (now - self.seen_at) / .8) if self.shot and self.seen_at else 0.
+        def put(p, alpha):
+            if alpha <= 0: return
+            k = min(w / p.get_width(), h / p.get_height()); c.save(); c.translate((w - p.get_width() * k) / 2, (h - p.get_height() * k) / 2); c.scale(k, k); c.set_source_surface(p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR if abs(k * self.area.get_scale_factor() - 1) > .01 else cairo.FILTER_NEAREST); c.paint_with_alpha(alpha); c.restore()      # it comes in the window's size, unless that changed meanwhile
+        if self.old and mix < 1: put(self.old, .9 * f * max(.3, 1 - (now - self.cut)) * (1 - mix))
+        if self.shot: put(self.shot, .9 * f * mix)
+        g = self.showing
+        if g:
+            a = self.app; font = Pango.FontDescription(a.shelf.title.get_pango_context().get_font_description().get_family() or "Sans"); rise = mix * f      # the words come with the trailer, not before it
+            def line(text, size, bold):
+                t = PangoCairo.create_layout(c); d = font.copy(); d.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); d.set_absolute_size(size * h * Pango.SCALE); t.set_font_description(d); t.set_width(int(.6 * w * Pango.SCALE)); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(text, -1); return t, *t.get_pixel_size()
+            def ink(shade, alpha, x, y, draw):
+                for dx, sh, al in ((.0022 * h, 0., .7), (0, shade, alpha)): c.set_source_rgba(sh, sh, sh + .02 * bool(sh), al * rise); draw(x + dx, y + dx)
+            name, nw, nh = line(g["name"], .034, True); mark = logo(g["group"], max(8, round(.03 * h))); facts = " \u00b7 ".join(a.short(g)); low, lw, lh = line(facts if mark else " \u00b7 ".join(filter(None, (g["group"], facts))), .021, False)      # below the name: the logo of the console or store, or its name, then the year and the kind of game
+            mw, mh = (mark.get_width(), mark.get_height()) if mark else (0, 0); gap = .012 * h * bool(mark and facts); row = max(mh, lh); wide = max(nw, mw + gap + lw); x = .04 * w if self.turn % 2 else w - .04 * w - wide; y = h - .06 * h - nh - .012 * h - row
+            ink(.93, .8, x, y, lambda px, py: (c.move_to(px, py), PangoCairo.show_layout(c, name))); y += nh + .012 * h
+            if mark: m = Gdk.cairo_surface_create_from_pixbuf(mark, 1, None); ink(.8, .8, x, y + (row - mh) / 2, lambda px, py: c.mask_surface(m, px, py))
+            ink(.8, .75, x + mw + gap, y + (row - lh) / 2, lambda px, py: (c.move_to(px, py), PangoCairo.show_layout(c, low)))
+        return True
     def item(self, k, x, y, high, z=0., turn=0., light=1., alpha=1., kind=0, s=None, rad=.022, seen=1., glow=0.):
         """y: its middle. high: how high a whole cover is."""
         n = self.NEAR; s = s or self.shape.get(k, (2 / 3, 1., 1., 1.)); return dict(k=k, x=x * n, y=(y - s[1] * high / 2) * n, z=z * n, turn=turn, scale=high * n, light=light, alpha=alpha, kind=kind, s=s, rad=rad, seen=seen, roll=0., glow=glow, mirror=False)
@@ -6497,6 +6541,7 @@ class Saver(Gtk.EventBox):
         return True
     def paint(self, _w, c):
         """Without OpenGL: only the covers and names, on black."""
+        if self.film: return self.screen(_w.get_allocated_width(), _w.get_allocated_height(), c)
         while self.pics: k, p = self.pics.popitem(); self.tex[k] = p
         w, h = _w.get_allocated_width(), _w.get_allocated_height(); items, _ = self.frame(w, h); c.push_group(); c.set_source_rgb(0, 0, 0); c.paint(); n = self.NEAR
         for q in items:
@@ -6506,7 +6551,7 @@ class Saver(Gtk.EventBox):
         c.pop_group_to_source(); c.paint_with_alpha(max(0., min(1., self.fade))); return True
 
 SHEETS = {"looks": "Looks", "sound": "Sound", "games": "Games", "more": "General"}
-RESTS = (0, "Off"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"); SCENES = ("wall", "Wall"), ("wide", "Wide pictures")
+RESTS = (0, "Off"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"); SCENES = ("wall", "Wall"), ("wide", "Wide pictures"), ("films", "Trailers")
 class Night:
     """Part of the launcher: the screensaver's settings, and the full screen."""
     def recall(self):
@@ -6537,7 +6582,8 @@ class Night:
         self.saver.start(True) or self.say("The screensaver can't start right now", 2); return True
     def saver_panel(self):
         rows = []
-        for text, name, choices in (("Starts after", "rest", RESTS), ("Shows", "scene", SCENES))[:2 if with_gl() or SYS == "linux" else 1]:
+        kinds = ([x for x in SCENES if x[0] != "films"] if with_gl() or SYS == "linux" else [("wall", "Covers")]) + ([x for x in SCENES if x[0] == "films"] if self.films is not False and not self.trailless() else [])      # without OpenGL the covers pass by, whatever is chosen
+        for text, name, choices in (("Starts after", "rest", RESTS), ("Shows", "scene", kinds))[:2 if len(kinds) > 1 else 1]:
             row = []; rows.append(row)
             def pick(v, name=name, row=row): setattr(self, name, v); [getattr(b.get_style_context(), "add_class" if b.value == v else "remove_class")("on") for b in row]
             for v, t in choices: b = Gtk.Button(label=t); b.value = v; b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, v=v, pick=pick: (pick(v), self.lit(), self.save(), self.saver.stir(), self.saver.plan())); row.append(b)
