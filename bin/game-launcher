@@ -2734,6 +2734,7 @@ class Covers(Gtk.Box):
     def whirl(self, i):
         """Go to a game with a short spin; its name shows when it stops."""
         if not self.games: return
+        if self.mode == "grid": self.head(i); return                          # Grid has no spin: the mark goes there and the rows scroll to it. Without this line the dice failed half way here, and the name below stayed the old one for seconds
         old = self.pos if self.mode in self.LINE else self.cam; self.base = i; self.aim = float(i); self.pop = {}
         if self.mode in self.LINE: self.pos = float(i); end, far, top = float(i), 16, len(self.games) - 1
         elif self.mode in self.ENDLESS: self.cell = self.closest(i); self.pos = float(i); end = self.cam_aim(); far, top = 9, math.inf if self.loops else end
