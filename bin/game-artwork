@@ -48,11 +48,12 @@ def shortcuts():
         try: b = open(f, "rb").read()
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0", b, re.S | re.I): yield struct.unpack("<I", m[1])[0], re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), os.path.dirname(f) + "/grid"
+SOURCES = 3                                                                  # one more whenever a place to look is added
 def entries():
     """Every game once: {id, name, system, cover, grid (folder and number in Steam) and missing (parts)}."""
     out = {}
     for g in L.scan():
-        if g["group"] == "Emulators": continue
+        if g["group"] == "Emulators" and g["cover"]: continue               # those have Steam's picture, where Steam has one
         e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
@@ -150,10 +151,18 @@ def wikipedia(e):
         u = str((p.get("original") or {}).get("source") or ""); about = str(p.get("description") or "").lower()
         if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and re.search(r"\bgame\b", about) and "genre" not in about and "series" not in about and "franchise" not in about and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
     return []
+def emulator_art(e):
+    """An emulator's own mark, from Wikipedia's article about it: no store has a box for an emulator."""
+    d = json.loads(fetch("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrsearch": e["name"] + " emulator", "gsrlimit": 4, "prop": "pageimages|description", "piprop": "original", "pilicense": "any"})) or "{}")
+    for p in sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 9)):
+        u = str((p.get("original") or {}).get("source") or "")
+        if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and "emulat" in str(p.get("description") or "").lower() and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
+    return []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
 def find(e):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
     out, broken, own = [], None, []
+    if e["group"] == "Emulators": return emulator_art(e)
     try: own = itch_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
@@ -253,6 +262,7 @@ def widen(say, force, state, key_time, step=lambda: None):
     tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
     for e in entries():
         if not force and not L.may_fetch(): break
+        if e["group"] == "Emulators": continue
         to = L.wide_file(e["id"]); due, small = lacks_wide(e, force, state, key_time)
         if not due: continue
         say(f"Looking for a wide picture of {e['name']}\u2026"); step()
@@ -295,7 +305,9 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
     except OSError: return [], [], None
     go = lambda: force or L.may_fetch()                                      # it can be switched off in All Games, also while this runs
     if not go(): return [], [], None
-    state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0; soft = state.setdefault("small", {})
+    state = load_state()
+    if state.get("sources") != SOURCES: state["tried"] = {}; state["sources"] = SOURCES      # this version knows places to look that the last one didn't: what found nothing then is looked for again now, not in a few days
+    tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0; soft = state.setdefault("small", {})
     lately = lambda e: not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time; blurry = lambda e: small(e) and not (not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time)
     at = [0, 0]                                                              # how many games were looked at, and how many it will be: covers, then sharper ones, then wide pictures. Counted again before each part, as one changes the next
     def ahead(*parts): at[1] = max(at[1], at[0] + sum(parts)); far(*at)
