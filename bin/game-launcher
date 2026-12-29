@@ -2076,8 +2076,26 @@ def pc_folder():
             for n in files:
                 k = not NOT_A_PC_GAME.match(n) and n.lower().endswith(tuple(e for e in PC_ENDS if e not in (".bat", ".cmd"))) and pc_kind(f"{top}/{d}/{n}")
                 if k: out.append((guess(f"{top}/{d}/{n}"), f"{top}/{d}/{n}", k, f"{top}/{d}/{n}"))
+    had = {os.path.normcase(os.path.realpath(x[1])) for x in out}; left = 1500; found = []
+    def size_when(f):
+        try: return os.path.getmtime(f)
+        except OSError: return 0
+    for top, deep in stray_places():                                         # a game that was only unpacked, in Downloads, on the desktop, in Documents or a folder or two below: one made with Unity is known by its program beside a folder of the same name that ends in _Data
+        level = [top.rstrip("/")]
+        for depth in range(deep + 2):
+            below = []
+            for at in level:
+                dirs, files = look_in(at); left -= 1 + len(dirs); data = {x[:-5].casefold() for x in dirs if x.lower().endswith("_data")}; below += [f"{at}/{x}" for x in dirs if squash(x) not in NOT_IN_THERE and not x.startswith((".", "$")) and not x.lower().endswith("_data")]
+                for x in files if data and depth else ():                    # in a folder of its own, not loose among other things
+                    stem, end = os.path.splitext(x)
+                    if stem.casefold() not in data or end.lower() not in ((".exe",) if SYS == "win" else (".exe", ".x86_64", ".x86", "")) or NOT_A_PC_GAME.match(x): continue
+                    k = pc_kind(f"{at}/{x}"); real = os.path.normcase(os.path.realpath(f"{at}/{x}"))
+                    if k and real not in had: had.add(real); found.append((guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))
+            level = below[:300]
+            if left < 0: break
+    out += sorted(found, key=lambda x: -size_when(x[1])); pc_folder.strays = {x[1] for x in found}      # unpacked more than once: the newest copy is the one that counts
     pc_folder.at, pc_folder.last = time.monotonic(), out; return out
-pc_folder.at = -99.; pc_folder.last = []
+pc_folder.at = -99.; pc_folder.last = []; pc_folder.strays = set()
 def pc_folder_games():
     """Those, without the ones that were also added by hand. A DOS game in there is one of DOS."""
     same = lambda f: f if SYS == "linux" else f.replace("\\", "/").casefold(); mine = tuple(same(str(o.get("file") or "")) for o in own_list().values()); had = set()
@@ -2086,8 +2104,8 @@ def pc_folder_games():
         if kind == "dos" or k in had or any(x.startswith(same(place)) for x in mine): continue      # another program of it was chosen with Add game
         had.add(k)
         if SYS != "linux":                                                     # as with a double-click. A game in a folder of its own is open as long as anything in there is
-            yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))] if SYS == "win" else ["open", f], file=f, **({"folder": place.rstrip("/"), "alone": True} if place.endswith("/") and not f.endswith(".lnk") or SYS == "mac" else {})); continue
-        yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f))
+            yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))] if SYS == "win" else ["open", f], file=f, **({"stray": True} if f in pc_folder.strays else {}), **({"folder": place.rstrip("/"), "alone": True} if place.endswith("/") and not f.endswith(".lnk") or SYS == "mac" else {})); continue
+        yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f), **({"stray": True} if f in pc_folder.strays else {}))
 APP_PLACES = ["/usr/share/applications", "/usr/local/share/applications", "/usr/share/games/applications", "/var/lib/flatpak/exports/share/applications", HOME + "/.local/share/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"]
 NO_GAMES = {"Emulator", "PackageManager", "Network", "RemoteAccess", "FileTransfer", "Utility", "Settings", "System", "Development", "Graphics", "AudioVideo", "Education", "Office"}
 def installed_games():
@@ -2144,6 +2162,7 @@ def scan(far=None):
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
         far and far(n + 1, len(places) + 2)
     if SYS != "linux": out = once(out)
+    plain = lambda g: re.sub(r"[\W_]+", "", g["name"].casefold()); known = {plain(g) for g in out if not g.get("stray")}; out = [g for g in out if not g.get("stray") or plain(g) not in known]      # a game that was found unpacked somewhere and is also known from a launcher: the launcher's
     try: out += list(steam_uninstalled())
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
     try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
@@ -5089,12 +5108,20 @@ class Updates:
         if short: return fast + "/s"
         left = (1 - part) * all_ / v if part is not None and all_ else 0; m = round(left / 60)
         return fast + " a second" + ("" if not left else "  \u00b7  less than a minute left" if left < 50 else f"  \u00b7  about {m} minute{'s' * (m != 1)} left" if m < 90 else f"  \u00b7  about {round(m / 60)} hours left")
-    def uninstall(self, g):
+    def uninstall_ask(self, g):
+        n = 0
+        for d, _, files in os.walk(folder_of(g) or ""):
+            for x in files[:2000]: n += size(d + "/" + x)
+            if n > 4e11: break
+        no = self.update_choice("Keep it", self.panel.close); rows = [[self.update_choice("Remove", lambda: (self.panel.close(), self.uninstall(g, True))), no]]
+        self.panel.open(f"Remove {g['name']}?", rows, (f"That frees {room(n)}. " if n else "") + "It stays in your Steam library and can be installed again. Saves that Steam keeps online stay too.", wide=520, first=no)
+    def uninstall(self, g, sure=False):
         """A Steam game is removed: Steam asks if that is meant and does it. How far it is shows in the bar over the games, from how much of the game's folder is left, and at the end a line says that it is gone."""
-        a = g["id"][6:]; folder = folder_of(g); note = f"{g.get('lib')}/steamapps/appmanifest_{a}.acf"; name = g["name"]
+        if SYS == "win" and not sure: self.uninstall_ask(g); return
+        a = g["id"][6:]; folder = folder_of(g); note = f"{g.get('lib')}/steamapps/appmanifest_{a}.acf"; name = g["name"]; before = steam_tops() if sure else {}
         try: spawn(steam_link("steam://uninstall/" + a))
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
-        self.say(f"Steam asks if you are sure about {name}", 7); me = self.removing = object(); began = time.monotonic(); st = {"all": 0, "left": None, "same": 0, "seen": False}
+        asks = f"Steam asks if you are sure about {name}"; self.say(f"Removing {name}\u2026" if sure else asks, 7); sure and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, name) else GLib.idle_add(self.say, asks, 7), daemon=True).start(); me = self.removing = object(); began = time.monotonic(); st = {"all": 0, "left": None, "same": 0, "seen": False}
         def weigh():
             """The folder's bytes, again and again, beside the window: a big game has a hundred thousand files."""
             while self.removing is me and self.win:
@@ -5116,16 +5143,46 @@ class Updates:
             if not st["seen"] and time.monotonic() - began > 180: self.removing = None; return False      # nobody said yes to Steam
             return True
         threading.Thread(target=weigh, daemon=True).start(); GLib.timeout_add(700, watch)
-    def install(self, g):
+    def front_again(self):
+        """Steam's window had its answer: All Games is in front again, in a window as in full screen."""
+        try: self.win and (self.win.present(), SYS == "win" and to_front(window_id(self.win.get_window())))
+        except Exception: pass
+        return False
+    def install_ask(self, g):
+        """What Steam would ask before it installs: which drive, and the shortcuts. Asked here, in All Games' own window, and remembered for the next game."""
+        f = DATA + "/install.json"; kept = read_json(f); disks = []
+        for l in libraries():
+            try: d = os.path.splitdrive(l)[0].upper(); u = shutil.disk_usage(l)
+            except OSError: continue
+            d and d not in [x[0] for x in disks] and disks.append((d, u.free))
+        plan = {"drive": kept.get("drive") if kept.get("drive") in [d for d, _ in disks] else disks[0][0] if disks else "", "desk": kept.get("desk") is True, "menu": kept.get("menu") is not False}
+        def lit(b, on): c = b.get_style_context(); c.add_class("on") if on else c.remove_class("on")
+        def go():
+            try: os.makedirs(DATA, exist_ok=True); json.dump(plan, open(f, "w"))
+            except OSError: pass
+            self.panel.close(); self.install(g, dict(plan))
+        rows = []; line = []
+        for d, free in disks:
+            b = Gtk.Button(label=f"Drive {d}   {room(free)} free"); b.get_style_context().add_class("do"); lit(b, d == plan["drive"]); b.connect("clicked", lambda _b, d=d: (plan.update(drive=d), [lit(x, x.d == d) for x in line])); b.d = d; line.append(b)
+        if len(line) > 1: line[0].head = "Put it on"; rows.append(line)
+        short = []
+        for k, text in (("desk", "On the desktop"), ("menu", "In the Start menu")):
+            b = Gtk.Button(label=text); b.get_style_context().add_class("do"); lit(b, plan[k]); b.connect("clicked", lambda b, k=k: (plan.update({k: not plan[k]}), lit(b, plan[k]))); short.append(b)
+        short[0].head = "Shortcuts"; rows.append(short); yes = self.update_choice("Install", go); rows.append([yes, self.update_choice("Cancel", self.panel.close)]); [b.set_margin_top(12) for b in rows[-1]]
+        self.panel.open(f"Install {g['name']}", rows, "Steam installs it. What is lit is chosen.", wide=520, first=yes)
+    def install(self, g, plan=None):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = g["get"]
         if a in self.coming:                                                  # it is on its way: Steam has no word that pauses it from outside, so its own page with the button
             try: spawn(steam_link("steam://open/downloads")); self.say("Steam's Downloads page opens. The pause button is there", 6)
             except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
             return
+        if SYS == "win" and plan is None and str(g.get("cmd", [""])[-1]).startswith("steam://install/"): self.install_ask(g); return
+        before = steam_tops() if plan else {}
         try: spawn(g["cmd"])
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
-        self.say(f"Steam asks where to put {g['name']}. How far it is shows down here", 8); me = self.fetching = object(); began = time.monotonic()
+        asks = f"Steam asks where to put {g['name']}. How far it is shows down here"; self.say(f"Getting {g['name']} ready\u2026" if plan else asks, 8); me = self.fetching = object(); began = time.monotonic()
+        plan and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, g["name"], plan) else GLib.idle_add(self.say, asks, 8), daemon=True).start()      # Steam's window with the same questions: answered as chosen here. If it looks different from what is known, it stays for the user
         def back():
             if self.win and not self.win.is_active():
                 try: self.win.present(); SYS == "win" and to_front(window_id(self.win.get_window()))
@@ -8565,11 +8622,11 @@ class Welcome:
         """The third and last sheet: whether there is any sound. All Games is silent until someone says so, here or in the settings. What is switched on is heard at once, so that one knows what it is."""
         if not self.win: return False
         if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.sound_ask); return False
-        p = self.panel; lines = {}; about = {"ambience": ("Background sound", "A calm sound while you look around."), "sounds": ("Menu sounds", "Soft sounds when you move, choose or go back.")}; on = lambda k: self.noises[k]["on"]
+        p = self.panel; lines = {}; about = {"ambience": ("Background sound", "A calm sound while you look around."), "sounds": ("Menu sounds", "Soft sounds when you move, choose or go back."), **({"murmur": ("Trailer sound", "The sound of a game's trailer while it plays behind the games.")} if self.trails and self.films is not False else {})}; on = lambda k: self.murmur is not None if k == "murmur" else self.noises[k]["on"]
         def lit():
             for k, b in lines.items(): b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
         def turn(k):
-            if time.monotonic() >= p.still: self.switch(k, on=not on(k)); lit()
+            if time.monotonic() >= p.still: self.switch_murmur(None if on(k) else 1) if k == "murmur" else self.switch(k, on=not on(k)); lit()
         for k, (name, note) in about.items():
             b = lines[k] = Gtk.Button(can_focus=False); b.get_style_context().add_class("wide-choice"); b.get_style_context().add_class("ask"); q = Gtk.Box(spacing=18); b.add(q); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER); q.pack_start(v, True, True, 0); q.pack_start(self.rocker(lambda k=k: on(k)), False, False, 0); b.connect("clicked", lambda _b, k=k: turn(k))
             l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); l = Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=60); l.get_style_context().add_class("note"); v.add(l)
@@ -9724,7 +9781,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         card = job["card"]; there = still_on(kind, ident) if SYS != "linux" else lambda: running(kind, ident)
         def watch():
             if not self.win or self.job is not job: return False
-            if self.canceled(job): self.starting = False; self.job = None; self.say(f"Canceled {g['name']}"); return False
+            if self.canceled(job): self.starting = False; self.job = None; self.say(f"Canceled {g['name']}", 4); return False
             if card and card.poll() is None or not job["sure"]: return True
             game = opened(before)
             if not game and not there(): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); self.chime("cant"); return False
@@ -9763,6 +9820,71 @@ def title(x):
     if SYS == "win": b = ctypes.create_unicode_buffer(300); ctypes.windll.user32.GetWindowTextW(ctypes.c_void_p(x), b, 300); return b.value
     return run_quiet("xprop", "-id", str(x), "-f", "_NET_WM_NAME", "8u", " $0", "_NET_WM_NAME")
 def close_window(x): ctypes.windll.user32.PostMessageW(ctypes.c_void_p(x), 0x10, None, None) if SYS == "win" else run_quiet("wmctrl", "-ic", hex(x))
+# --- Steam's question before it installs or removes a game, answered for the user (Windows): All Games asks the same things itself first, in its own words and with the controller, and then presses what was chosen in Steam's window.
+# Steam's windows are web pages; what is in them is read the way a screen reader does (MSAA), so nothing depends on where a button is on the screen or on Steam's language: the boxes and buttons are told by their order.
+class Variant(ctypes.Structure): _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort), ("v", ctypes.c_void_p), ("more", ctypes.c_void_p)]
+class Guid(ctypes.Structure): _fields_ = [("a", ctypes.c_ulong), ("b", ctypes.c_ushort), ("c", ctypes.c_ushort), ("d", ctypes.c_ubyte * 8)]
+def com_call(p, n, res, *types): return ctypes.WINFUNCTYPE(res, ctypes.c_void_p, *types)(ctypes.cast(ctypes.cast(p, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))[n])
+def com_free(p): p and com_call(p, 2, ctypes.c_ulong)(p)
+def com_self(): v = Variant(); v.vt = 3; v.v = 0; return v
+import ctypes.wintypes
+def steam_tops():
+    """Steam's windows on the screen now: {window: (width, height)}."""
+    u = ctypes.windll.user32; k = ctypes.windll.kernel32; out = {}; W = ctypes.wintypes
+    def each(h, _):
+        if not u.IsWindowVisible(h): return True
+        pid = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); p = k.OpenProcess(0x1000, False, pid.value)
+        if not p: return True
+        b = ctypes.create_unicode_buffer(520); n = W.DWORD(520); ok = k.QueryFullProcessImageNameW(p, 0, b, ctypes.byref(n)); k.CloseHandle(p)
+        if ok and b.value.rsplit("\\", 1)[-1].lower() == "steamwebhelper.exe": r = W.RECT(); u.GetWindowRect(h, ctypes.byref(r)); out[h] = (r.right - r.left, r.bottom - r.top)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)(each), 0); return out
+def page_parts(hwnd):
+    """What is in one of Steam's windows: (its buttons and boxes in order, as (name, the object, is it a box, is it ticked), all its words). The objects have to be given back with com_free."""
+    u = ctypes.windll.user32; ole = ctypes.windll.oleacc; oa = ctypes.windll.oleaut32; oa.SysFreeString.argtypes = [ctypes.c_void_p]; out = []; words = []; inner = []; W = ctypes.wintypes; iid = Guid(0x618736E0, 0x3C3D, 0x11CF, (ctypes.c_ubyte * 8)(0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71))
+    def each(h, _):
+        c = ctypes.create_unicode_buffer(80); u.GetClassNameW(h, c, 80); c.value == "Chrome_WidgetWin_1" and inner.append(h); return True
+    u.EnumChildWindows(W.HWND(hwnd), ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)(each), 0); top = ctypes.c_void_p()
+    if not inner or ole.AccessibleObjectFromWindow(W.HWND(inner[0]), ctypes.c_ulong(0xFFFFFFFC), ctypes.byref(iid), ctypes.byref(top)) or not top: return out, ""
+    def walk(p, d):
+        b = ctypes.c_void_p(); com_call(p, 10, ctypes.c_long, Variant, ctypes.POINTER(ctypes.c_void_p))(p, com_self(), ctypes.byref(b)); name = ctypes.wstring_at(b.value) if b.value else ""; b.value and oa.SysFreeString(b); name and words.append(name); role = Variant()
+        if com_call(p, 13, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(role)) == 0 and role.vt == 3 and (role.v or 0) & 0xFFFFFFFF in (43, 44):
+            st = Variant(); com_call(p, 14, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(st)); out.append((name, p, (role.v or 0) & 0xFFFFFFFF == 44, bool((st.v or 0) & 0x10))); return True
+        n = ctypes.c_long()
+        if d <= 0 or len(words) > 400 or com_call(p, 8, ctypes.c_long, ctypes.POINTER(ctypes.c_long))(p, ctypes.byref(n)) or not 0 < n.value < 200: return False
+        kids = (Variant * n.value)(); got = ctypes.c_long(); ole.AccessibleChildren(p, 0, n.value, kids, ctypes.byref(got))
+        for k in kids[:got.value]:
+            if k.vt != 9 or not k.v: continue
+            c = ctypes.c_void_p(); ok = com_call(k.v, 0, ctypes.c_long, ctypes.POINTER(Guid), ctypes.POINTER(ctypes.c_void_p))(k.v, ctypes.byref(iid), ctypes.byref(c)) == 0 and c; com_free(k.v)
+            if ok and not walk(c, d - 1): com_free(c)
+        return False
+    walk(top, 40) or com_free(top); return out, " ".join(words)
+def steam_reply(before, name, plan=None, wait=30):
+    """Wait for the question Steam asks about this game in a new window, and answer it. plan: for installing, {"drive": "D:" or "", "desk": a shortcut on the desktop, "menu": one in the Start menu}; None: removing. True once the answer was pressed.
+    Only a small new window that names the game and is built as that question is (installing: two boxes, the drives, then the two buttons; removing: just the two buttons) is touched: anything else is left for the user."""
+    if SYS != "win": return False
+    end = time.monotonic() + wait; ctypes.windll.ole32.CoInitialize(None); press = lambda p: com_call(p, 25, ctypes.c_long, Variant)(p, com_self()) == 0
+    def read(h):
+        parts, words = page_parts(h); boxes = [x for x in parts if x[2]]; buttons = [x for x in parts if not x[2]]
+        fits = name.casefold() in words.casefold() and (len(boxes) == 2 and 3 <= len(buttons) <= 14 if plan is not None else not boxes and len(buttons) == 2)
+        return parts, boxes, buttons, fits
+    try:
+        while time.monotonic() < end:
+            for h, (w, high) in steam_tops().items():
+                if h in before or w > 1000 or high > 900: continue
+                parts, boxes, buttons, fits = read(h); changed = False
+                if fits and plan is not None:
+                    for box, want in zip(boxes, (plan.get("desk"), plan.get("menu"))):
+                        if box[3] != bool(want): press(box[1]); changed = True
+                    disk = plan.get("drive") and next((b for b in buttons[:-2] if f"({plan['drive'].upper()})" in b[0].upper()), None)
+                    if disk: press(disk[1]); changed = True
+                    if changed: [com_free(x[1]) for x in parts]; time.sleep(.5); parts, boxes, buttons, fits = read(h)      # Steam builds the page anew: what was read is stale
+                ok = fits and press(buttons[-2][1]); [com_free(x[1]) for x in parts]      # the first of the two at the bottom says yes, the last one Cancel
+                if ok: return True
+            time.sleep(.4)
+    except Exception as e: print("answering Steam:", repr(e), file=sys.stderr)
+    finally: ctypes.windll.ole32.CoUninitialize()
+    return False
 def to_front(x): ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(x)) if SYS == "win" else run_quiet("wmctrl", "-ia", hex(x))
 def in_front():
     """The id of the window that is used now, or 0."""
