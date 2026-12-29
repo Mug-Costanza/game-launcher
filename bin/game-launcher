@@ -5010,7 +5010,7 @@ class Updates:
         """A game's speed in words, with the time left where that can be told: "12 MB a second  \u00b7  about 4 minutes left". Nothing while it stands still."""
         v = getattr(self, "flowing", {}).get(a)
         if not v or v < 1e4: return ""
-        fast = f"{v / 1e6:.1f}".rstrip("0").rstrip(".") + " MB" if v >= 1e5 else f"{round(v / 1e3)} KB"
+        fast = (f"{round(v / 1e6)}" if v >= 9.95e6 else f"{v / 1e6:.1f}".rstrip("0").rstrip(".")) + " MB" if v >= 1e5 else f"{round(v / 1e3)} KB"
         if short: return fast + "/s"
         left = (1 - part) * all_ / v if part is not None and all_ else 0; m = round(left / 60)
         return fast + " a second" + ("" if not left else "  \u00b7  less than a minute left" if left < 50 else f"  \u00b7  about {m} minute{'s' * (m != 1)} left" if m < 90 else f"  \u00b7  about {round(m / 60)} hours left")
