@@ -314,7 +314,7 @@ if SYS == "win": PF, PF86 = (os.environ.get(k, d).replace("\\", "/") for k, d in
 def stamp(form, *when):
     """strftime; Windows writes "no leading zero" in another way."""
     return time.strftime(form.replace("%-", "%#") if SYS == "win" else form, *when)
-def steam_link(url): return {"linux": ["steam", url], "mac": ["open", url], "win": [STEAM + "/steam.exe", url]}[SYS]
+def steam_link(url): quiet = ["-silent"] if url.startswith("steam://install/") else []; return {"linux": ["steam", *quiet, url], "mac": ["open", url], "win": [STEAM + "/steam.exe", *quiet, url]}[SYS]      # -silent: if Steam isn't open yet it starts in the corner of the screen, and only its question about where to install comes up, not all of Steam
 W, H = 140, 210
 VERSION = "1.1.3"                                                           # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|blender$|wallpaper engine)", re.I)
@@ -2252,16 +2252,22 @@ class Reader:
             GLib.idle_add(lambda done=done, p=p: done(p) and False)
 READER = Reader()
 class Mouse:
-    """Hides the mouse over the window when keys or a gamepad are used, and shows it again as soon as it moves. A resting mouse stays."""
+    """Hides the mouse over the window when keys or a gamepad are used, or when it has rested for REST seconds, and shows it again as soon as it moves."""
+    REST = 4
     def __init__(self, win):
-        self.win = win; self.gone = []; self.at = None; self.motions = []; self.watch(win); self.used = lambda: None; self.moved = lambda at: None; win.connect("button-press-event", lambda *_: (self.used(), self.show()) and False); win.connect("scroll-event", lambda *_: (self.used(), self.show()) and False)
+        self.win = win; self.gone = []; self.at = None; self.motions = []; self.watch(win); self.used = lambda: None; self.moved = lambda at: None; win.connect("button-press-event", lambda *_: (self.used(), self.show(), self.rest()) and False); win.connect("scroll-event", lambda *_: (self.used(), self.show(), self.rest()) and False)
     def watch(self, w):
         """Also for a menu: its movements don't reach the window."""
         w.add_events(Gdk.EventMask.POINTER_MOTION_MASK); m = Gtk.EventControllerMotion(widget=w, propagation_phase=Gtk.PropagationPhase.CAPTURE); m.connect("motion", lambda *_: self.move()); m.connect("enter", lambda *_: self.move()); self.motions.append(m)
     def place(self): p = Gdk.Display.get_default().get_default_seat().get_pointer().get_position(); return p.x, p.y
     def move(self):
         at = self.place()
-        if at != self.at: known, self.at = self.at, at; self.show(); known and self.used(); self.moved(at)                # covers that slide under a resting mouse don't count
+        if at != self.at: known, self.at = self.at, at; self.show(); known and self.used(); self.moved(at); self.rest()                # covers that slide under a resting mouse don't count
+    def rest(self):
+        """It moved: from now it has REST seconds until it goes away by itself."""
+        t = getattr(self, "timer", 0); t and GLib.source_remove(t)
+        def over(): self.timer = 0; self.win.get_window() and self.hide(); return False
+        self.timer = GLib.timeout_add(self.REST * 1000, over)
     def show(self):
         gone, self.gone = self.gone, []
         for w, c in gone: w.is_destroyed() or w.set_cursor(c)
@@ -4624,11 +4630,18 @@ class Updates:
         try: spawn(g["cmd"])
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
         self.say(f"Steam asks where to put {g['name']}. How far it is shows down here", 8); me = self.fetching = object(); began = time.monotonic()
+        def gauge(x):
+            """How far it is, as a bar over the games: the one that artwork and Refresh use. False while one of those has it."""
+            q = self.seek
+            if getattr(self, "seeking", False) or getattr(self, "gauged", False): return False
+            if not x: q.hide(); return True
+            q.word.set_text(f"Installing {x[1]}" + (f"  \u00b7  {room(x[3])}" if x[3] else "") + ("  \u00b7  waiting" if x[2] is None else "")); q.bar.set_fraction(x[2] or 0); q.show(); self.say(""); return True
         def watch():
             if self.fetching is not me or not self.win: return False
             coming, whole = steam_state(); x = next((c for c in coming if c[0] == a), None); self.coming = {c[0]: c[2] for c in coming}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
-            if a in whole: self.say(f"{g['name']} is installed", 6); self.refresh(); self.coming or setattr(self, "fetching", None); return bool(self.coming) and (GLib.timeout_add(2000, rest), False)[1]
-            if x: self.say(f"Installing {x[1]}: " + ("waiting" if x[2] is None else f"{int(x[2] * 100)}% of {room(x[3])}"))
+            if a in whole: gauge(None); self.say(f"{g['name']} is installed", 6); self.refresh(); self.coming or setattr(self, "fetching", None); return bool(self.coming) and (GLib.timeout_add(2000, rest), False)[1]
+            if x: gauge(x) or self.say(f"Installing {x[1]}: " + ("waiting" if x[2] is None else f"{int(x[2] * 100)}% of {room(x[3])}"))
+            else: gauge(None)
             return bool(x) or time.monotonic() - began < 180                  # nobody said yes to Steam: that's the end of it
         def rest():
             """Others are still on their way: their bars go on."""
@@ -8802,7 +8815,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if not typing: self.normal()
             (self.lscroll if self.view == "list" else self.scroll).get_vadjustment().set_value(0)      # from the top, as far as needed: the places from before don't count
         self.cur = None; self.unglass()
-        n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
+        n = sum(g["group"] != "Emulators" and g["group"] not in ASIDE for g in seen); self.lit(); self.hint()      # the games that are here to play: not what could be installed or got, not the programs that play them, not the hidden ones
         text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{len(hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
         self.drives()
         self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if SYS == "linux" and os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
