@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """Game Artwork: finds missing covers for All Games (game-launcher) and for Steam, and lets you swap any picture.
 "game-artwork" opens the window, "game-artwork --game ID" at once for that game; "game-artwork --auto" fills in what is missing without a window (game-artwork.timer and All Games run that; not if it is switched off in All Games),
-and "--now" does so at once for everything (the Find artwork button in All Games).
+and "--now" does so at once for everything (the Find artwork button in All Games). All Games adds "--progress" to either, to show how far it is.
 Pictures come from the libretro box art collection (ROMs) and Steam's store (PC games); no account needed. With a free SteamGridDB key
 (the Key button) it also finds the rest. Automatic runs fill gaps and swap a small, blurry cover for a larger one of the same game; a picture you
 chose yourself and Steam's own library are left alone, and the old cover is kept in the "replaced" folder."""
@@ -179,15 +179,18 @@ def scene(e):
         high = min(h, w * 9 // 16); p = p.new_subpixbuf(0, (h - high) // 2, w, high)
         while p.get_width() < 1280: w = min(1280, p.get_width() * 2); p = p.scale_simple(w, max(1, round(p.get_height() * w / p.get_width())), GdkPixbuf.InterpType.BILINEAR)
         return p
-def widen(say, force, state, key_time):
+def lacks_wide(e, force, state, key_time):
+    """Whether a wide picture is looked for now, and whether there is only a screenshot so far: then a new key may find something better."""
+    tried = state.setdefault("wide", {}); to = L.wide_file(e["id"]); small = os.path.exists(to) and state.setdefault("scenes", {}).get(e["id"]) == os.path.getmtime(to)
+    return not (e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time), small
+def widen(say, force, state, key_time, step=lambda: None):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
     tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
     for e in entries():
         if not force and not L.may_fetch(): break
-        to = L.wide_file(e["id"])
-        small = os.path.exists(to) and scenes.get(e["id"]) == os.path.getmtime(to)      # only a screenshot so far: a new key may find something better
-        if e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time: continue
-        say(f"Looking for a wide picture of {e['name']}\u2026")
+        to = L.wide_file(e["id"]); due, small = lacks_wide(e, force, state, key_time)
+        if not due: continue
+        say(f"Looking for a wide picture of {e['name']}\u2026"); step()
         try:
             for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
@@ -219,40 +222,46 @@ def sharpen(e):
         if pic and max(pic.get_width(), pic.get_height()) >= 1.3 * max(w, h):
             to = f"{L.COVERS}/{e['system']}/{e['file']}.png" if e["system"] else L.own_file(e["id"]); keep_old(to); save(pic, to, (600, 900)); return True
     return False
-def auto(say=lambda text: None, force=False, wait=False):
-    """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached)."""
+def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: None):
+    """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached). far: is told how many games were looked at, and of how many."""
     os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
     try: L.hold(lock, wait)
     except OSError: return [], [], None
     go = lambda: force or L.may_fetch()                                      # it can be switched off in All Games, also while this runs
     if not go(): return [], [], None
-    state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0
-    for e in entries():
+    state = load_state(); tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0; soft = state.setdefault("small", {})
+    lately = lambda e: not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time; blurry = lambda e: small(e) and not (not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time)
+    at = [0, 0]                                                              # how many games were looked at, and how many it will be: covers, then sharper ones, then wide pictures. Counted again before each part, as one changes the next
+    def ahead(*parts): at[1] = max(at[1], at[0] + sum(parts)); far(*at)
+    def step(): at[0] += 1; at[1] = max(at); far(*at)
+    all_ = entries(); ahead(sum(1 for e in all_ if e["missing"] and not lately(e)), sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    for e in all_:
         if not go(): break
         if not e["missing"]: continue
-        if not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time: left.append(e["name"]); continue
-        say(f"Looking for {e['name']}\u2026")
+        if lately(e): left.append(e["name"]); continue
+        say(f"Looking for {e['name']}\u2026"); step()
         try: ok = any(put(e, m) for m in find(e)[:3])                       # stops at the first one that works
         except Offline as x: broken = x; left.append(e["name"]); continue
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); tried.pop(e["id"], None)
         else: left.append(e["name"])
         if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
-    added += tidy(say); soft = state.setdefault("small", {})
-    for e in entries():
+    added += tidy(say); all_ = entries(); ahead(sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    for e in all_:
         if broken or not go(): break
-        if not small(e) or not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time: continue
-        say(f"Looking for a sharper {e['name']}\u2026")
+        if not blurry(e): continue
+        say(f"Looking for a sharper {e['name']}\u2026"); step()
         try: ok = sharpen(e)
         except Offline as x: broken = x; break
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); soft.pop(e["id"], None)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
-    if not broken and go(): widen(say, force, state, key_time)
-    write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
+    if not broken and go(): ahead(sum(lacks_wide(e, force, state, key_time)[0] for e in entries())); widen(say, force, state, key_time, step)
+    far(max(at), max(at)); write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; } button:checked { background: #dfe2e7; } button:checked label { color: #111316; font-weight: bold; } stackswitcher button { margin: 0 4px; }
-.name { color: #c9ccd1; font-size: 9pt; } .note { color: #8b9099; font-size: 9pt; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; }"""
+.name { color: #c9ccd1; font-size: 9pt; } progressbar trough { background: #34373d; border: none; min-height: 6px; border-radius: 9px; } progressbar progress { background: #8fc7ff; border: none; min-height: 6px; border-radius: 9px; }
+.note { color: #8b9099; font-size: 9pt; } .head { color: #8b9099; font-weight: bold; font-size: 9pt; } entry { background: #232529; border: 1px solid #34373d; border-radius: 8px; padding: 6px 10px; box-shadow: none; }"""
 def window():
     gi.require_version("Gtk", "3.0"); gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, Gtk, Pango
@@ -278,7 +287,7 @@ def window():
             w = self.win = Gtk.ApplicationWindow(application=self, title="Game Artwork"); w.set_default_size(980, 720); L.SYS == "mac" or w.set_icon_from_file(L.OWNICONS + "game-artwork.svg")
             v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=12); self.status = Gtk.Label(xalign=0, wrap=True); top.pack_start(self.status, True, True, 0)
             for name, cb in (("Find missing now", self.run_auto), ("Key", self.ask_key)): b = Gtk.Button(label=name); b.connect("clicked", cb); top.pack_start(b, False, False, 0)
-            v.pack_start(top, False, False, 0)
+            v.pack_start(top, False, False, 0); self.bar = Gtk.ProgressBar(margin_start=12, margin_end=12, margin_bottom=10, no_show_all=True, pulse_step=.08); v.pack_start(self.bar, False, False, 0)
             row = Gtk.Box(spacing=10, margin_start=12, margin_end=12, margin_bottom=8); self.search = Gtk.SearchEntry(placeholder_text="Search by name, console or store"); self.kind = Gtk.ComboBoxText(); row.pack_start(self.search, True, True, 0); row.pack_start(self.kind, False, False, 0); v.pack_start(row, False, False, 0)
             self.none = Gtk.Label(label="No game matches.", margin=30, no_show_all=True); v.pack_start(self.none, False, False, 0); self.search.connect("search-changed", self.sift); self.search.connect("activate", self.first); self.search.connect("stop-search", lambda *_: self.search.set_text("")); self.kind.connect("changed", self.sift); w.connect("key-press-event", self.key)
             s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); s.add(self.body); v.pack_start(s, True, True, 0); w.add(v); w.show_all(); self.show("Click a game to change its picture.")
@@ -320,11 +329,13 @@ def window():
             self.search.grab_focus_without_selecting(); return self.search.handle_event(e)
         def run_auto(self, *_):
             if self.busy: return
-            self.busy = True
+            self.busy = True; self.status.set_text("Looking for artwork\u2026"); self.bar.set_fraction(0); self.bar.show(); sure = []
+            GLib.timeout_add(120, lambda: self.busy and (sure or self.bar.pulse(), True)[1])      # it goes to and fro until it is known how many games there are
+            def far(n, of): sure.append(1); self.bar.set_fraction(n / of if of else 1); return False
             def work():
-                got = auto(lambda t: GLib.idle_add(self.status.set_text, t), True); GLib.idle_add(done, *got)
+                got = auto(lambda t: GLib.idle_add(self.status.set_text, t), True, far=lambda n, of: GLib.idle_add(far, n, of)); GLib.idle_add(done, *got)
             def done(added, left, broken):
-                self.busy = False; self.show((f"Added pictures for {', '.join(added)}. " if added else "Nothing new found. ") + (f"Still incomplete: {', '.join(left)}. " if left else "") + ("Some sites couldn't be reached." if broken else "" if os.path.exists(KEY) or not left else "A free SteamGridDB key (the Key button) finds more."))
+                self.busy = False; self.bar.hide(); self.show((f"Added pictures for {', '.join(added)}. " if added else "Nothing new found. ") + (f"Still incomplete: {', '.join(left)}. " if left else "") + ("Some sites couldn't be reached." if broken else "" if os.path.exists(KEY) or not left else "A free SteamGridDB key (the Key button) finds more."))
             threading.Thread(target=work, daemon=True).start()
         def choose(self, e):
             """Two pages: the cover, and the wide picture for List and Spotlight. Each has what was found, and a button for a picture of one's own."""
@@ -377,8 +388,14 @@ def window():
                 self.status.set_text("Key saved. Press \u201cFind missing now\u201d." if k else "Key removed.")
             d.destroy()
     return App()
+def told(force):
+    """For All Games, which shows a bar: a line for each step, {"say": what, "at": how many games so far, "of": how many}, and the answer as the last line."""
+    now = {"say": "", "at": 0, "of": 0}
+    def tell(**new): now.update(new); print(json.dumps(now), flush=True)
+    added, _, broken = auto(lambda t: tell(say=t), force, force, lambda done, of: tell(at=done, of=of)); print(json.dumps({"added": added, "without": [e["name"] for e in entries() if "p" in e["missing"]], "offline": bool(broken)}), flush=True)
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--auto"]:
+    if sys.argv[1:] in (["--auto", "--progress"], ["--now", "--progress"]): told(sys.argv[1] == "--now")
+    elif sys.argv[1:] == ["--auto"]:
         added, left, broken = auto(); print("added:", added, "| still incomplete:", left, "| unreachable:", broken)
         if added and LINUX and "ARTWORK_DATA" not in os.environ: subprocess.run(["notify-send", "-i", L.OWNICONS + "game-artwork.svg", "Game Artwork", "New pictures for " + ", ".join(added[:5]) + (f" and {len(added) - 5} more" if len(added) > 5 else "")])
     elif sys.argv[1:] == ["--now"]:                                        # the button in All Games: also what was looked for lately; the answer is the last line

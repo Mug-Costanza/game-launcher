@@ -293,6 +293,7 @@ def saved():
 def may_fetch():
     """Whether covers may be looked for without anyone asking for it: not before the first start's question is answered."""
     s = saved(); return s is not None and s.get("new") is not True and s.get("fetch") is not False
+def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")      # a few names, for a line that says what was found
 def own_file(id): return f"{DATA}/covers/{re.sub(r'[^A-Za-z0-9.-]+', '_', id)}.png"      # pictures chosen in Game Artwork
 def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
     mine = own_file(id); cover = mine if os.path.exists(mine) else cover
@@ -7013,14 +7014,42 @@ class Welcome:
         self.first = False; badge.wait = 0.; self.save(); self.lit(); self.behind.look(); self.offer(self.remembered() if self.updates else None); self.fill_art(); self.learn(); self.look_feats(); self.ours() and self.check_updates()
     # --- covers and pictures without being asked
     def fill_art(self):
-        """Look for what is missing, once, if that is wanted."""
-        if self.first or not self.fetch or self.arted or not any(not x["cover"] and x["group"] != "Emulators" for x in self.games): return
-        self.arted = True
+        """Look for what is missing, once, if that is wanted. Linux has a timer that looks every day, so there only if a cover is missing; elsewhere this is the only time, so also for sharper and wide pictures."""
+        if self.first or not self.fetch or self.arted or not any(x["group"] != "Emulators" and (SYS != "linux" or not x["cover"]) for x in self.games): return
+        if self.seeking: return
+        self.arted = True; self.seek_art(False, lambda r: r and r["added"] and (self.say(f"New artwork for {some(r['added'])}.", 6), self.refresh()))
+    seeking = False
+    def seek_art(self, now, done):
+        """Game Artwork looks without its window, and a bar here shows how far it is. now: also for what was looked for lately. done(r): what came of it, or None if it didn't work. One at a time."""
+        self.seeking = True; self.finder.set_sensitive(False); q = self.seek; q.word.set_text("Looking for artwork\u2026"); q.bar.set_fraction(0); now and q.show(); sure = []; last = [time.monotonic(), None]      # by itself it shows only once there is something to look for. last: when it last said something, and the program
+        GLib.timeout_add(120, lambda: self.seeking and bool(self.win) and (sure or q.bar.pulse(), True)[1])      # to and fro until it says how many games there are
+        def far(d):
+            if not self.win or not self.seeking: return
+            d["say"] and q.word.set_text(d["say"])
+            if d["of"]: sure.append(1); q.show(); q.bar.set_fraction(max(q.bar.get_fraction() if len(sure) > 1 else 0, min(1, d["at"] / d["of"])))
         def work():
-            try: out = subprocess.run(program(ARTWORK, "--auto"), capture_output=True, text=True, timeout=180, **QUIET).stdout
-            except (OSError, subprocess.SubprocessError): return
-            if "added: [" in out and "added: []" not in out: GLib.idle_add(self.refresh)
-        threading.Thread(target=work, daemon=True).start()
+            r = None
+            try:
+                p = last[1] = subprocess.Popen(program(ARTWORK, "--now" if now else "--auto", "--progress"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", **QUIET)
+                for line in p.stdout:
+                    last[0] = time.monotonic()
+                    try: d = json.loads(line) if line.startswith("{") else None
+                    except ValueError: d = None
+                    if not isinstance(d, dict): line.strip() and print("artwork:", line.strip()[:300], file=sys.stderr)
+                    elif "added" in d: r = d if isinstance(d["added"], list) and isinstance(d.get("without"), list) else None
+                    elif type(d.get("at")) is int and type(d.get("of")) is int and isinstance(d.get("say"), str): self.soon(far, d)
+                p.wait()
+            except (OSError, ValueError) as e: print("artwork:", repr(e), file=sys.stderr)
+            self.soon(over, r)
+        def guard():
+            """Each question to a site ends by itself after 20 seconds, so minutes without a word mean that it hangs."""
+            while self.seeking:
+                time.sleep(5)
+                if last[1] and last[1].poll() is None and time.monotonic() - last[0] > 240: last[1].kill()
+        def over(r):
+            self.seeking = False
+            if self.win: q.hide(); self.finder.set_sensitive(True); done(r)
+        threading.Thread(target=work, daemon=True).start(); threading.Thread(target=guard, daemon=True).start()
     def switch_fetch(self): self.fetch = not self.fetch; self.save(); self.lit(); self.arted = False; self.fill_art(); self.say("Missing covers are looked for by themselves" if self.fetch else "Covers are only looked for when you press Find artwork", 3)
     # --- no games at all
     def void_page(self, over):
@@ -7181,7 +7210,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); self.gunder, self.lunder = Under(self.body, self.cell_at), Under(self.rows, lambda x, y: self.rows.get_row_at_y(int(y))); [r.a.connect("value-changed", lambda *_, u=u: u.on()) for r, u in ((self.roll, self.gunder), (self.lroll, self.lunder))]; lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.void_page(over)
-        self.note = Gtk.Label(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); over.add_overlay(self.note); over.set_overlay_pass_through(self.note, True)
+        self.note = Gtk.Label(halign=Gtk.Align.CENTER, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20)
+        self.seek = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7, halign=Gtk.Align.CENTER, no_show_all=True); self.seek.get_style_context().add_class("message"); self.seek.word = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, width_chars=44, max_width_chars=44); self.seek.bar = Gtk.ProgressBar(pulse_step=.08, margin_bottom=2)      # looking for artwork: what for, and how far it is. Above the line for everything else, so that both can be read
+        [(self.seek.add(w), w.show()) for w in (self.seek.word, self.seek.bar)]; low.add(self.seek); low.add(self.note); over.add_overlay(low); over.set_overlay_pass_through(low, True)
         self.guide = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); card = Gtk.Grid(column_spacing=14, row_spacing=5); card.get_style_context().add_class("guide"); self.guide.add(card); self.guide.connect("button-press-event", lambda *_: self.guide.hide() or True); over.add_overlay(self.guide)
         self.guide_cells = []; lines = self.guide_lines()
         for n, (k, what) in enumerate(lines): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c, wrap=True, max_width_chars=26 - 7 * c); l.get_style_context().add_class("key"); t = Gtk.Label(label=what, xalign=0); card.attach(l, c * 2, y, 1, 1); card.attach(t, c * 2 + 1, y, 1, 1); self.guide_cells.append((l, t))
@@ -7384,12 +7415,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         threading.Thread(target=work, daemon=True).start()
     def find_art(self):
         """The button: look for every missing or blurry cover now, also those that were looked for lately, and say what came of it."""
-        self.finder.set_sensitive(False); self.say("Looking for artwork…")
-        def work():
-            try: p = subprocess.run(program(ARTWORK, "--now"), capture_output=True, text=True, timeout=900, **QUIET); r = json.loads(p.stdout.strip().splitlines()[-1])
-            except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e: print("artwork:", repr(e), file=sys.stderr); r = None
-            GLib.idle_add(done, r)
-        def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+        if self.seeking: return
         def done(r):
             if r is None: self.say("Looking for artwork didn't work. Try again later.", 7); return
             t = [f"New artwork for {some(r['added'])}."] if r["added"] else []
@@ -7414,7 +7440,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if new: self.shelf.caption() if self.view in MOVING else self.tell_game()
             self.saves_told()
             GLib.timeout_add_seconds(4 if self.sync.moving else 20, lambda: self.win and self.watch_saves() and False)
-        threading.Thread(target=work, daemon=True).start()
+        self.seek_art(True, done)
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
         g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
