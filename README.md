@@ -54,7 +54,7 @@ No games yet? The window shows what to do. Games for old consoles are single fil
 <td width="50%" valign="top">
 <img src="docs/grid.webp" alt="Covers of recently played and favorite games, with tabs for Steam and each console">
 <h3>All your games together</h3>
-Steam, Epic, GOG and your console games, side by side.
+Steam, Epic, GOG, itch.io, Game Jolt and your console games, side by side.
 </td>
 <td width="50%" valign="top">
 <img src="docs/tilted.webp" alt="A tilted wall of game covers that goes on past the edges">
@@ -87,6 +87,22 @@ Works with your controller: Xbox, PlayStation, Nintendo or Steam Deck.
 </td>
 </tr>
 </table>
+
+## More that it does
+
+- **Finds games by itself.** Games from Steam, Epic Games, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, Humble, itch.io, Game Jolt and the Microsoft Store, and games you only unpacked somewhere or that are still in their zip file. No folders to set up.
+- **Install and remove without leaving.** Steam and Epic games are installed, paused and removed from inside All Games, and a Downloads tab shows how far they are. Game Jolt's free games download with one press. (Windows)
+- **Free games, demos and sales.** Lists from many stores with prices, screenshots, ratings and how much room a game needs. Filter by store, by age rating, or hide what you don't want.
+- **Web games.** Well-known ones such as Wordle and 2048, Xbox Cloud Gaming, GeForce NOW and Amazon Luna, and any website you add. They open alone and fill the screen.
+- **Covers and trailers on their own.** Covers come from each game's own store first, and a new game gets its cover right away.
+- **Accounts are optional.** Sign in to GOG or paste an itch.io key to also see the games you own there but haven't installed. Nothing needs an account to work.
+- **Emulators with your controller.** PCSX2, Dolphin, Cemu and RPCS3 are set up for the controller in your hands.
+
+The newest features are in the Windows version first. The Linux version follows.
+
+## Made with AI
+
+All Games is written with a lot of help from an AI assistant: Claude, by Anthropic, through Claude Code. Much of the code, the tests and this page were written by the AI at the author's direction, and the author decides what goes in and tries it on real computers. If something doesn't work, please [open an issue](https://github.com/Mug-Costanza/game-launcher/issues).
 
 <div align="center">
 
