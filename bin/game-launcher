@@ -706,6 +706,21 @@ BLIZZARD = {k: (code, name) for k, code, name in (x.split(" ", 2) for x in """wo
 hs_beta WTCG Hearthstone|heroes Hero Heroes of the Storm|prometheus Pro Overwatch|w1 W1 Warcraft: Orcs & Humans|w2 W2 Warcraft II: Battle.net Edition|w1r W1R Warcraft: Remastered|w2r W2R Warcraft II: Remastered|w3 W3 Warcraft III: Reforged|gryphon GRY Warcraft Rumble|rtro RTRO Blizzard Arcade Collection
 wlby WLBY Crash Bandicoot 4: It's About Time|viper VIPR Call of Duty: Black Ops 4|odin ODIN Call of Duty: Modern Warfare|lazarus LAZR Call of Duty: Modern Warfare 2 Campaign Remastered|zeus ZEUS Call of Duty: Black Ops Cold War|fore FORE Call of Duty: Vanguard|auks AUKS Call of Duty: Modern Warfare II|pinta PNTA Call of Duty: Modern Warfare III
 aris ARIS Doom: The Dark Ages|scorpio SCOR Sea of Thieves|arkansas ARK The Outer Worlds 2|libra LBRA Tony Hawk's Pro Skater 3 + 4|aqua AQUA Avowed""".replace("\n", "|").split("|"))}      # Battle.net's word for a game, the one it starts with, its name
+def battlenet_uninstalled(have=()):
+    """Windows: Battle.net's games that were played on this computer before and aren't installed now, for "Not installed". Battle.net keeps no list of all that an account has; it does remember these. Choosing one opens Battle.net at the game."""
+    if SYS != "win" or not opens("battlenet"): return
+    try: used = json_in(roaming() + "/Battle.net/Battle.net.config")["Games"]
+    except (OSError, ValueError, KeyError, TypeError): return
+    for k in used if isinstance(used, dict) else ():
+        if k in BLIZZARD and "battlenet:" + k not in have: yield game("getbattlenet:" + k, BLIZZARD[k][1], WAITING, ["open", "battlenet://" + BLIZZARD[k][0]], fetch="Battle.net", row="In Battle.net")
+def ea_uninstalled(folders=()):
+    """Windows: EA's games that were once put on this computer and aren't installed now (or never finished downloading), for "Not installed": the EA app keeps a note of each, with the number it installs the game by. folders: where the installed ones are."""
+    if SYS != "win" or not opens("origin2"): return
+    here = {os.path.basename(clean_path(d)).casefold() for d in folders if d}; seen = set()
+    for d in sorted(glob.glob(glob.escape(for_all()) + "/EA Desktop/InstallData/*/base-*")):
+        d = d.replace("\\", "/"); offer = os.path.basename(d)[5:]; name = os.path.basename(os.path.dirname(d))
+        if not re.fullmatch(r"[\w.:-]+", offer) or name.casefold() in here or offer in seen: continue
+        seen.add(offer); yield game("getea:" + offer, re.sub(r"^PVZ ", "Plants vs. Zombies: ", name), WAITING, ["open", f"origin2://game/launch?offerIds={urllib.parse.quote(offer, safe=':')}&autoDownload=1"], fetch="EA", row="In EA")
 def message(b):
     """The parts of a protobuf message, by number; the first of each."""
     out = {}; i = 0
@@ -1928,6 +1943,8 @@ def scan(far=None):
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
     try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
     except Exception as e: print("epic_uninstalled", repr(e), file=sys.stderr)
+    try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")]))
+    except Exception as e: print("uninstalled", repr(e), file=sys.stderr)
     far and far(len(places) + 1, len(places) + 2)
     try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names]      # what is here already isn't offered
     except Exception as e: print("offers", repr(e), file=sys.stderr)
@@ -8959,7 +8976,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
-        elif self.group == WAITING and len({g.get("row") for g in hits}) > 1: hits.sort(key=lambda g: g.get("row") != "In Steam"); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # a heading for each launcher, once there is more than one
+        elif self.group == WAITING and len({g.get("row") for g in hits}) > 1: hits.sort(key=lambda g: (g.get("row") != "In Steam", str(g.get("row")))); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # a heading for each launcher, once there is more than one
         elif self.group in (FREE, DEMOS): self.seek_offers(); hits.sort(key=lambda g: g.get("rank", 0)); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # as a store's page: a heading for each list, in the store's own order
         elif self.group != "All": parts = [("", hits)]
         else:
