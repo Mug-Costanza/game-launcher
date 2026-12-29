@@ -5002,8 +5002,8 @@ class Updates:
         now = time.monotonic(); was = getattr(self, "flow_was", {}); self.flow_was = {}; self.flowing = {}
         for a, _, part, all_ in coming:
             if part is None or not all_: continue
-            h = self.flow_was[a] = [*(x for x in was.get(a, ()) if x[2] == all_), (now, part * all_, all_)][-6:];      # another size: Steam has counted anew span = h[-1][0] - h[0][0]; got = h[-1][1] - h[0][1]
-            if got < 0: self.flow_was[a] = h[-1:]
+            h = self.flow_was[a] = [*(x for x in was.get(a, ()) if x[2] == all_), (now, part * all_, all_)][-6:]; span = h[-1][0] - h[0][0]; got = h[-1][1] - h[0][1]
+            if got < 0: self.flow_was[a] = h[-1:]      # (readings of another size are left out above: Steam has counted anew)
             elif span >= 1.5 and got > 0: self.flowing[a] = got / span
         return coming
     def flow_of(self, a, part=None, all_=0, short=False):
