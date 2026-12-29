@@ -48,7 +48,7 @@ def shortcuts():
         try: b = open(f, "rb").read()
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0", b, re.S | re.I): yield struct.unpack("<I", m[1])[0], re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), os.path.dirname(f) + "/grid"
-SOURCES = 3                                                                  # one more whenever a place to look is added
+SOURCES = 4                                                                  # one more whenever a place to look is added
 def entries():
     """Every game once: {id, name, system, cover, grid (folder and number in Steam) and missing (parts)}."""
     out = {}
@@ -99,6 +99,22 @@ def steamgriddb(e):
     if not hit: return []
     first = lambda path: next((x["url"] for x in ask(path)), None); i = hit["id"]; rest = {"": first(f"grids/game/{i}?dimensions=460x215,920x430"), "_hero": first(f"heroes/game/{i}"), "_logo": first(f"logos/game/{i}")}
     return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
+def microsoft_store(e):
+    """Microsoft's store also lists many PC games that came from another store, each with a wide picture: the game of exactly this name. Nothing for a game from itch.io's website, where small games share names with large ones."""
+    if e["system"] or e["id"].startswith(("itch:", "offer:")) and not e.get("on_steam"): return []
+    bare = lambda t: re.sub(r"[\W_]+", "", re.sub(r"\(Game Preview\)|\s-\sXbox$|[\u2122\u00ae\ufffd]", "", str(t)).casefold()); name = bare(e["name"])
+    if len(name) < 3: return []
+    d = json.loads(fetch("https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?" + urllib.parse.urlencode({"market": "US", "languages": "en-US", "query": e["name"], "productFamilyNames": "games"})) or "{}")
+    i = next((p["ProductId"] for r in d.get("Results") or [] for p in r.get("Products") or [] if isinstance(p, dict) and p.get("Type") == "Game" and name in (bare(p.get("Title")), bare(str(p.get("Title")).split(":")[0])) and re.fullmatch(r"[0-9A-Z]{12}", str(p.get("ProductId")))), None)
+    if not i: return []
+    d = json.loads(fetch("https://displaycatalog.mp.microsoft.com/v7.0/products?" + urllib.parse.urlencode({"bigIds": i, "market": "US", "languages": "en-us"})) or "{}")
+    pics = [x for p in d.get("Products") or [] for l in p.get("LocalizedProperties") or [] for x in l.get("Images") or [] if isinstance(x, dict) and str(x.get("Uri", "")).startswith("//store-images.s-microsoft.com/")]
+    return [{"source": "Microsoft Store", "title": e["name"], "_hero": "https:" + x["Uri"]} for kind in ("SuperHeroArt", "TitledHeroArt") for x in pics if x.get("ImagePurpose") == kind][:2]      # the first has no lettering on it
+def epic_store(e):
+    """Epic's own page for one of its games: its large pictures."""
+    if not e["id"].startswith("epic:"): return []
+    slug = re.sub(r"[^a-z0-9]+", "-", e["name"].lower()).strip("-"); t = (fetch("https://store-content-ipv4.ak.epicgames.com/api/en-US/content/products/" + slug) or b"").decode("utf-8", "replace") if slug else ""
+    return [{"source": "Epic Games", "title": e["name"], "_hero": u} for u in dict.fromkeys(re.findall(r'https://cdn[12]\.(?:unrealengine|epicgames)\.com/[\w./%-]+?\.(?:jpg|jpeg|png)', t))][:4]
 def gog_store(e):
     """What GOG's own games database shows for one of its games: the upright cover, the wide picture and the logo."""
     if not re.fullmatch(r"gog:\d{1,12}", e["id"]): return []
@@ -269,7 +285,7 @@ def widen(say, force, state, key_time, step=lambda: None):
         say(f"Looking for a wide picture of {e['name']}\u2026"); step()
         try:
             mine = itch_page(e) if e.get("page") else []; mine = [{"_hero": x, "small": True} for m in mine for x in m.get("_heroes") or []]      # a game from itch.io's website: its own screenshots, which are smaller than a store's wide picture
-            for m in steamgriddb(e)[:1] + ([] if e["system"] else gog_store(e) + steam_store(e) + mine):      # Steam often has the remake of a console game
+            for m in (x for look in ((lambda: steamgriddb(e)[:1]), *(() if e["system"] else (lambda: gog_store(e), lambda: steam_store(e), lambda: mine, lambda: epic_store(e), lambda: microsoft_store(e)))) for x in look()):      # one place after the other, and the next only if this one had nothing      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
                 if pic and pic.get_width() >= (800 if m.get("small") else 1200) and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
@@ -307,7 +323,7 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
     go = lambda: force or L.may_fetch()                                      # it can be switched off in All Games, also while this runs
     if not go(): return [], [], None
     state = load_state()
-    if state.get("sources") != SOURCES: state["tried"] = {}; state["sources"] = SOURCES      # this version knows places to look that the last one didn't: what found nothing then is looked for again now, not in a few days
+    if state.get("sources") != SOURCES: state["tried"] = {}; state["wide"] = {}; state["sources"] = SOURCES      # this version knows places to look that the last one didn't: what found nothing then is looked for again now, not in a few days
     tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0; soft = state.setdefault("small", {})
     lately = lambda e: not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time; blurry = lambda e: small(e) and not (not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time)
     at = [0, 0]                                                              # how many games were looked at, and how many it will be: covers, then sharper ones, then wide pictures. Counted again before each part, as one changes the next
