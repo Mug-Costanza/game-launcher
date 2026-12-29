@@ -1801,7 +1801,7 @@ def scan():
 # --- an emulator that is missing. Only those in the tables above, from Flathub, and RetroArch's cores from its own site, as its Core Downloader gets them.
 SITES = {**dict.fromkeys((None, "xenia"), "https://xenia.jp/"), "org.DolphinEmu.dolphin-emu": "https://dolphin-emu.org/download/", "info.cemu.Cemu": "https://cemu.info/", "com.github.Rosalie241.RMG": "https://github.com/Rosalie241/RMG", "org.azahar_emu.Azahar": "https://azahar-emu.org/", "net.pcsx2.PCSX2": "https://pcsx2.net/downloads/", RETRO: "https://www.retroarch.com/?page=platforms", "org.ppsspp.PPSSPP": "https://www.ppsspp.org/download/",
          "net.kuribo64.melonDS": "https://melonds.kuribo64.net/", "org.flycast.Flycast": "https://github.com/flyinghead/flycast", "net.rpcs3.RPCS3": "https://rpcs3.net/download", "app.xemu.xemu": "https://xemu.app/", "io.github.ryubing.Ryujinx": "https://ryujinx.app/"}
-CORE_SITE = "https://buildbot.libretro.com/nightly/linux/x86_64/latest/"; FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+CORE_SITE = f"https://buildbot.libretro.com/nightly/{'windows' if SYS == 'win' else 'linux'}/x86_64/latest/"; FLATHUB = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 BIOS = "the console's own start-up file, called a BIOS", "your own console"
 THEIRS = {**dict.fromkeys("ps2 xbox ps1 saturn segacd pcecd 3do neogeocd fds cdi intv coleco channelf odyssey2 atari5200".split(), BIOS), "ps3": ("the PlayStation 3's system software", "Sony's website"), "switch": ("the console's keys and system software", "your own Switch"), "neogeo": ("the console's own start-up file, neogeo.zip", "your own Neo Geo")}      # what only the user can have
 RETRO_SYSTEM = f"{HOME}/.var/app/{RETRO}/config/retroarch/system"            # where RetroArch looks for those
@@ -1822,7 +1822,7 @@ def lacking(g):
     s = g.get("system"); app = g.get("app"); FOUND.clear()
     if s not in SYSTEMS or app != SYSTEMS[s][2] or not os.path.exists(g.get("file") or ""): return None
     if not app: return None if os.path.exists(XENIA) else ("Xenia", [])
-    cores = MORE[s][4] if app == RETRO and not core(s) and SYS == "linux" and os.uname().machine == "x86_64" else []; name = "" if installed(app) else g["emulator"]
+    import platform; cores = MORE[s][4] if app == RETRO and not core(s) and SYS in ("linux", "win") and platform.machine().lower() in ("x86_64", "amd64") else []; name = "" if installed(app) else g["emulator"]
     return (name, cores) if name or cores else None
 def flatpak(stop, tell, *a):
     """Run it, and tell each line. It ends when stop is set."""
@@ -1841,10 +1841,12 @@ def get_core(names, stop):
     import io, urllib.error, urllib.request, zipfile
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a): raise Trouble("RetroArch's site sent the download somewhere else, so it was stopped.")
+    FOUND.clear(); to = cores()                                               # Windows: RetroArch may have been installed a moment ago, and its parts go beside it
+    if SYS == "win" and not emulator(RETRO): raise Trouble("RetroArch isn't installed yet, so its part has nowhere to go.")
     for n in names:
         b = bytearray()
         try:
-            with urllib.request.build_opener(Stay).open(urllib.request.Request(f"{CORE_SITE}{n}_libretro.so.zip", headers={"User-Agent": "game-launcher"}), timeout=20) as r:
+            with urllib.request.build_opener(Stay).open(urllib.request.Request(f"{CORE_SITE}{n}_libretro{LIB}.zip", headers={"User-Agent": "game-launcher"}), timeout=20) as r:
                 while not stop.is_set() and (x := r.read(1 << 16)):
                     b += x
                     if len(b) > 300 << 20: raise Trouble("The download is larger than it can be.")
@@ -1852,12 +1854,12 @@ def get_core(names, stop):
             if e.code == 404: continue
             raise Trouble(f"RetroArch's site answered with error {e.code}. Try again later.") from e
         if stop.is_set(): return
-        f = f"{n}_libretro.so"
+        f = f"{n}_libretro{LIB}"
         try:
             with zipfile.ZipFile(io.BytesIO(b)) as z: d = z.read(f) if z.namelist() == [f] and z.getinfo(f).file_size < 800 << 20 else b""
         except (zipfile.BadZipFile, EOFError, ValueError): d = b""
-        if d[:5] != b"\x7fELF\2" or d[18:20] != b"\x3e\0": raise Trouble("The download was damaged. Try again.")
-        os.makedirs(CORES, exist_ok=True); open(f"{CORES}{f}.new", "wb").write(d); os.replace(f"{CORES}{f}.new", CORES + f); return
+        if (d[:2] != b"MZ" or len(d) < 4096) if SYS == "win" else (d[:5] != b"\x7fELF\2" or d[18:20] != b"\x3e\0"): raise Trouble("The download was damaged. Try again.")
+        os.makedirs(to, exist_ok=True); open(f"{to}{f}.new", "wb").write(d); os.replace(f"{to}{f}.new", to + f); return
     raise Trouble("RetroArch's site doesn't have the part for these games now. Try again later.")
 def away(p):
     """Whether this place is on a drive that isn't connected."""
@@ -7939,9 +7941,10 @@ class Welcome:
         if not need: return False
         name, cores = need; app = g["app"]; close = ("Not now", self.panel.close); s = g["system"]; site = lambda n: (f"Open {n}'s website", lambda: (self.panel.close(), self.visit(SITES[app]))); self.settle()
         what, source = THEIRS.get(s, ("", "")); then = " Then " + (f"{name or 'RetroArch'} opens, and you give it one file that only you have." if app != RETRO else "All Games shows you where to put one file that only you have.") if what else " Then the game starts by itself."; own = f"{g['group']} games also need {what}. It comes from {source}; All Games can't get it." if what else ""
+        plus = f" All Games then adds the small part for {g['group']} games from RetroArch's own website." if cores else ""
         if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
         elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
-        elif SYS == "win" and app in WINGET and winget(): self.big_sheet(f"This game needs {name}. Get it?", f"{name} plays {g['group']} games. It's free. Windows' own installer gets it from the people who make it; Windows may ask once whether to allow that.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), site(name), close)
+        elif SYS == "win" and app in WINGET and winget(): self.big_sheet(f"This game needs {name}. Get it?", f"{name} plays {g['group']} games. It's free. Windows' own installer gets it from the people who make it; Windows may ask once whether to allow that.{plus}{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), site(name), close)
         elif SYS != "linux":
             top = EMUS[-1]; zipped = f"If the download is a zip file, open it and drag what is in it into the Emulators folder ({brief(top)}). All Games finds it there." if SYS == "win" else ""      # most of them have no installer for Windows
             def folder():
