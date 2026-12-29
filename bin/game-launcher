@@ -1080,7 +1080,8 @@ def disc_kind(f, _changed):
             if h[1:6] == b"CD001" and h[8:19] == b"PLAYSTATION": return "ps2" if os.path.getsize(f) > 9e8 else None      # a CD can be for either
             o.seek(0x10000); return "xbox" if o.read(20) == b"MICROSOFT*XBOX*MEDIA" else None
     except OSError: return None
-def loose_games(top):
+STRAY = "Downloads", "Desktop"; VAGUE = ".smd", ".gen", ".68k", ".wad", ".rom", ".bin", ".prg", ".tap", ".int", ".col", ".vec", ".sg", ".ws", ".md"      # where a game's file lies when nobody sorted it anywhere; and endings that other things have too (a 3D model, a Doom level): those count only in a ROMs folder
+def loose_games(top, most=3):
     """(console, name, file, which disc) for games that aren't in a console's folder: beside those folders, or in one with another name. The ending says the console, or the disc itself."""
     left = [4000]
     def look(d, deep):
@@ -1092,10 +1093,11 @@ def loose_games(top):
                 except OSError: pass
             if s: yield s, n, f"{d}/{n}", disc(n)
         for n in dirs:
-            if left[0] > 0 and deep < 3 and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
+            if left[0] > 0 and deep < most and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
     yield from look(top, 0)
 def rom_games():
     places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]
+    loose += [x for d in STRAY if os.path.isdir(f"{HOME}/{d}") and not any((r + "/").startswith(f"{HOME}/{d}/") for r in roms()) for x in loose_games(f"{HOME}/{d}", 1) if not x[2].lower().endswith(VAGUE)]      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
         for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)] + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
@@ -5848,16 +5850,19 @@ def look_films(games, web):
     if pages: q = ask("wiki", prop="pageprops", ppprop="wikibase_item", titles="|".join(dict.fromkeys(pages.values()))).get("query") or {}; at = {p.get("title"): (p.get("pageprops") or {}).get("wikibase_item") for p in q.get("pages") or []}; known = items(list(dict.fromkeys(filter(None, at.values()))))
     mine = {i: known.get(at.get(p), {}) for i, p in pages.items()}; n = sorted({int(s) for x in mine.values() for s in x.get("steam", ()) if re.fullmatch(r"[1-9]\d{0,9}", s)}); films = {}
     for x in ((ask_store(n).get("response") or {}).get("store_items") or []) if n else []: films[str(x.get("appid"))] = store_film(x)
-    named = {}                                                                # a PC game from another store, itch.io or a folder, which Wikipedia doesn't know or doesn't tie to Steam: the game of exactly that name in Steam's store
+    named = {}; theirs = {}                                                   # a PC game from another store, itch.io or a folder, which Wikipedia doesn't know or doesn't tie to Steam: the game of exactly that name in Steam's store
     for g in games:
         if g.get("system") or any(films.get(s) for s in mine.get(g["id"], {}).get("steam", ())) or len(same(searched(g))) < 3: continue
         if g["id"].startswith(("itch:", "gamejolt:")) and g.get("page"):                  # from itch.io's website: many small games there share a name with one on Steam. Only the number that the artwork program found to be by the same people
-            if g.get("on_steam"): named[g["id"]] = g["on_steam"]
-            continue
+            if g.get("on_steam"): named[g["id"]] = g["on_steam"]; continue
+            by = {same(x) for x in (re.sub(r"^https://(?:([\w-]+)\.itch\.io/.*|.*)$", r"\1", g["page"]), web.get(g["id"], {}).get("made") or "")} - {""}      # or, where that program never looked (it only does for a game without a cover): Steam's game of that name, if its makers are the page's
+            if not by: continue
         hit = next((x for x in ask("shop", term=searched(g), l="english", cc="US").get("items") or [] if isinstance(x, dict) and x.get("type") == "app" and isinstance(x.get("id"), int) and same(str(x.get("name") or "").replace("\u2122", "").replace("\u00ae", "")) == same(searched(g))), None)
-        if hit: named[g["id"]] = hit["id"]
+        if hit: named[g["id"]] = hit["id"]; g.get("page") and g["id"].startswith(("itch:", "gamejolt:")) and theirs.update({g["id"]: by})
     for x in ((ask_store(sorted(set(named.values()))).get("response") or {}).get("store_items") or []) if named else []:
+        b = x.get("basic_info") or {}; made = {same(str(m.get("name") or "")) for k in ("developers", "publishers") for m in b.get(k) or [] if isinstance(m, dict)} - {""}
         for i in (i for i, a in named.items() if a == x.get("appid")):
+            if i in theirs and not any(a == c or len(a) > 3 and len(c) > 3 and (a in c or c in a) for a in made for c in theirs[i]): continue
             t = store_film(x); t and out[i].update(trailer=t); t = words((x.get("basic_info") or {}).get("short_description"), 700); t and not web.get(i, {}).get("text") and out[i].update(text=t, source="Steam")
     for g in games:
         i = g["id"]; x = mine.get(i, {}); f = out[i].get("trailer") or next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
@@ -6508,7 +6513,7 @@ class Details:
             text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); swap_in(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
         def work():
             web, disk = dict(self.web), dict(self.disk)
-            wrong = [g["id"] for g in games if g["id"].startswith("itch:") and g.get("page") and not g.get("on_steam") and web.get(g["id"], {}).get("source") == "Steam" and web[g["id"]].get("trailer")]      # an earlier version gave a game from itch.io's website the text and trailer of a Steam game that only has the same name
+            wrong = [g["id"] for g in games if g["id"].startswith("itch:") and g.get("page") and not g.get("on_steam") and web.get(g["id"], {}).get("source") == "Steam" and web[g["id"]].get("trailer") and not web[g["id"]].get("paged")]      # an earlier version gave a game from itch.io's website the text and trailer of a Steam game that only has the same name
             for i in wrong: web[i] = {k: v for k, v in web[i].items() if k not in ("trailer", "text", "source")}
             if wrong: keep(web, disk)
             def reel():
