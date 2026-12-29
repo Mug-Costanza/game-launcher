@@ -398,7 +398,7 @@ def steam_shortcuts():
             exe = re.search(rb'\x01exe\0"?(/[^"\0]+)' if SYS != "win" else rb'\x01exe\0"([a-z]:[^"\0]+)', m[0], re.I); exe = os.fsdecode(exe[1]).rstrip() if exe else ""
             if exe and not os.path.exists(exe) and not os.path.exists(exe.split(" ")[0]): continue      # uninstalled, and Steam doesn't know
             if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", steam_link(f"steam://rungameid/{i << 32 | 0x02000000}"), art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0, **({"about": m[0].decode("utf-8", "replace").replace("\\", "/").casefold()} if SYS != "linux" else {}))
-STORES = {"legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
+STORES = {"microsoft": "Microsoft Store", "legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
           "itchio": "itch.io", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
 def starter(program, app):
     """How to run a program: from the system, or as a flatpak; None if it isn't here."""
@@ -616,7 +616,26 @@ def itch_downloads():
         if not got: return None
         had.add(page); f = got[0]; return installed_game(f"itch:{m[2].lower()}.{m[3].lower()}", name, "itch.io", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))], d, alone=True, page=page, file=f)
     yield from each(sorted(z.replace("\\", "/") for top in (HOME + "/Downloads", HOME + "/Desktop") for z in glob.glob(glob.escape(top) + "/*.zip")), make)
-SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games, itch_downloads) if SYS != "linux" else ()
+def microsoft_games():
+    """Games from the Microsoft Store and the Xbox app (Game Pass): Windows keeps a list of what is installed, and a game has a MicrosoftGame.config in its folder. Started as from the Start menu.
+    A launcher among them is left out: what it starts is found on its own."""
+    if SYS != "win" or not winreg: return
+    def make(name):
+        try:
+            with winreg.OpenKey(top, name) as k: root = clean_path(winreg.QueryValueEx(k, "PackageRootFolder")[0])
+        except OSError: return None                                          # a part of Windows that has no folder of its own
+        try: note = open(root + "/MicrosoftGame.config", encoding="utf-8-sig", errors="replace").read(200000); app = open(root + "/AppxManifest.xml", encoding="utf-8-sig", errors="replace").read(400000)
+        except OSError: return None
+        m = re.fullmatch(r"([\w.-]+?)_[\d.]+_[^_]*_[^_]*_(\w+)", name); title = re.search(r'<ShellVisuals[^>]*\bDefaultDisplayName="([^"]+)"', note); run = re.search(r'<Application[^>]*\bId="([\w.-]+)"', app)
+        if not (m and title and run) or m[1] in seen: return None
+        import html; title = html.unescape(title[1]).strip()
+        if title.startswith(("ms-resource:", "@")) or re.search(r"\blauncher\b", title, re.I): return None
+        seen.add(m[1]); return installed_game("microsoft:" + m[1], title, "Microsoft Store", ["open", f"shell:AppsFolder\\{m[1]}_{m[2]}!{run[1]}"], root)
+    seen = set()
+    try: top = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
+    except OSError: return
+    with top: yield from each(sorted((winreg.EnumKey(top, i) for i in range(winreg.QueryInfoKey(top)[0])), reverse=True), make)      # the newest version of each first
+SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games, itch_downloads, microsoft_games) if SYS != "linux" else ()
 def once(games):
     """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
     title = lambda g: re.sub(r"[\W_]+", "", re.sub("[™®©]", "", g["name"]).casefold()) or g["name"]; ours = {f.__name__[:-6] for f in (*SHOPS, heroic_games)}; store = lambda g: g["id"].split(":")[0] in ours
