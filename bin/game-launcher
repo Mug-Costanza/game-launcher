@@ -3894,8 +3894,10 @@ class Extras:
         kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
-        if SYS != "linux": return keys + [("Version " + VERSION, "What went wrong, for whoever helps you", [*([button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))] if self.ours() else []), button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *(news if self.ours() else []), *kept]      # a copy from the zip is a new download
-        return keys + [("Version " + VERSION, "Asks GitHub for a newer one", [button("Check now", "", lambda: self.beyond(lambda: self.check_updates(True)))]),
+        check = [button("Update", f"Shows what is new in {self.newer['version']}. Nothing is installed until you say so", lambda: self.beyond(self.update_panel))] if self.newer and not self.updating else [button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))]      # once a newer version is known the button is for that: after "Check now" it was only at the top, behind this sheet
+        fresh = f"All Games {self.newer['version']} is here" if self.newer and not self.updating else ""
+        if SYS != "linux": return keys + [("Version " + VERSION, fresh or "What went wrong, for whoever helps you", [*(check if self.ours() else []), button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *(news if self.ours() else []), *kept]      # a copy from the zip is a new download
+        return keys + [("Version " + VERSION, fresh or "Asks GitHub for a newer one", check),
             *news, *kept]
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
@@ -4324,6 +4326,7 @@ class Updates:
             if not now: return
             if e: self.say(reason(e), 7)
             elif not self.newer: self.say(f"You have the newest version, {VERSION}", 4)
+            elif self.panel.get_visible() and getattr(self.panel, "home", None) and self.chosen_part == "more": self.settings("more"); self.say(f"All Games {self.newer['version']} is here. Choose Update", 6)      # asked from the settings: the button there becomes Update
             else: self.note.hide(); self.panel.get_visible() or self.win.get_focus() is self.search or self.starting or (self.menu.popdown(), self.update_panel())
         threading.Thread(target=work, daemon=True).start()
     def update_choice(self, text, do): b = Gtk.Button(label=text); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: do()); return b
