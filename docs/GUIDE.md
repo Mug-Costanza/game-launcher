@@ -267,12 +267,12 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 
 After the welcome, All Games asks once what it may get from the internet. Until you answer, it asks no website for anything. Press **Show my games** to take it as it is, or switch off what you don't want:
 
-- **Covers and pictures** (on): about 1 MB of disk space per game.
 - **Descriptions, genres and years** (on): next to no space.
-- **Trailers** (off): nothing is saved, but they use your internet connection each time one plays. They need the descriptions.
+- **Big pictures behind the games** (on): a wide picture of the chosen game fills the background.
+- **Trailers** (on): each one is fetched once and then kept on this computer, 2 GB at most. They need the descriptions.
 - **Look for updates** (on): once a day. Nothing is installed until you say so.
 
-All of it can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
+Covers and pictures are always looked for, about 1 MB of disk space per game. All of it, covers and saving trailers included, can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
 
 ## Storage
 
