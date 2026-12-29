@@ -2070,9 +2070,14 @@ PC_NAMES = {"pc", "pcgames", "windows", "windowsgames", "linux", "linuxgames", "
 NOT_A_PC_GAME = re.compile(r"(set-?up|install|unins|config|settings|redist|vc_?redist|dxsetup|directx|dotnet|oalinst|physx|ue\dprereq|ueprereq|crash|unitycrash|bugreport|report|cef|subprocess|notification_helper|touchup|cleanup|update|patch|language|editor|server|dedicated|benchmark|python|java|node|7z|unzip|ffmpeg|xdelta|readme|register|eula|activation)", re.I)
 NOT_IN_THERE = {"redist", "commonredist", "directx", "support", "installer", "installers", "prerequisites", "tools", "jre", "jdk", "mono", "monobleedingedge", "dotnet", "crashreporter", "extras", "docs", "lib", "lib64", "libs", "plugins"}
 LINUXES = NATIVE if SYS == "linux" else (".appimage", ".sh", ".x86_64", ".x86", ".run"); PC_ENDS = {"linux": (".exe", ".bat", ".com", *NATIVE), "mac": (".app", ".exe", ".com"), "win": (".exe", ".bat", ".cmd", ".com", ".lnk")}[SYS]
+def only_online(f):
+    """Windows: is this a file that a cloud service (OneDrive, Google Drive, Dropbox) keeps only online for now? Opening it would download all of it, so nothing here does."""
+    try: return bool(getattr(os.stat(f), "st_file_attributes", 0) & 0x441000)
+    except OSError: return False
 def file_kind(f):
-    """What a program is for: "windows", "linux", "mac", "dos", or None if it is none."""
+    """What a program is for: "windows", "linux", "mac", "dos", or None if it is none. A file that is only online isn't opened to see."""
     low = f.lower()
+    if only_online(f): return None
     if low.endswith(".app"): return "mac"
     if low.endswith(LINUXES): return "linux"
     if low.endswith((".bat", ".cmd", ".lnk")): return "windows"
@@ -2120,6 +2125,7 @@ def plain_game(folder, x, dirs, files):
 def zip_game(z):
     """The program of a game inside a zip file, as it is called in there, or None: told by the same layouts as an unpacked one, from the list of what is in the zip alone."""
     import zipfile
+    if only_online(z): return None
     try:
         with zipfile.ZipFile(z) as q: names = [n for n in q.namelist() if not n.startswith(("/", "__MACOSX")) and ".." not in n][:20000]
     except (OSError, ValueError, zipfile.BadZipFile, NotImplementedError): return None
