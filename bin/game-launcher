@@ -40,6 +40,12 @@ def opens(scheme):
     """Windows: whether a program is there for addresses that start with this word."""
     try: winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, scheme + r"\shell\open\command")); return True
     except (OSError, AttributeError): return False
+def hush_windows(on=True):
+    """Windows: no message boxes from the system about files it can't load into this program. Sound software on some PCs (ASUS Sonic Studio, Nahimic) pushes a file of its own into every program that plays a sound; where that file is broken, Windows showed "pythonw.exe - Bad Image" at every menu sound. Without it the sound plays as it is.
+    on=False: as Windows has it by default, while a game is started, which takes this over and should show its own."""
+    try: ctypes.WinDLL("kernel32").SetErrorMode(0x8001 if on else 0)          # SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX
+    except (OSError, AttributeError): pass
+SYS == "win" and hush_windows()
 QUIET = {"creationflags": 0x08000000} if SYS == "win" else {}                 # Windows: no black console window for small helpers
 COPY = os.environ.get("ALL_GAMES_COPY", "") if SYS != "linux" else ""         # a test build has settings and a window of its own, beside the normal one
 DATA = {"linux": lambda: os.path.expanduser("~/.local/share/game-launcher"), "mac": lambda: os.path.expanduser("~/Library/Application Support/All Games") + COPY,
@@ -1693,7 +1699,10 @@ class Handed:
         class Info(ctypes.Structure): _fields_ = [(n, ctypes.c_uint if n in ("size", "mask", "hot") else ctypes.c_int if n == "show" else ctypes.c_wchar_p if n in ("verb", "file", "words", "at") else ctypes.c_void_p) for n in ("size", "mask", "window", "verb", "file", "words", "at", "show", "module", "list", "kind", "key", "hot", "icon", "process")]
         ctypes.WinDLL("ole32").CoInitializeEx(None, 2); s = ctypes.WinDLL("shell32", use_last_error=True); self.k = k = ctypes.WinDLL("kernel32"); k.GetProcessId.argtypes = (ctypes.c_void_p,); k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint)
         i = Info(size=ctypes.sizeof(Info), mask=0x540, verb="open", file=what, words=words or None, at=at or None, show=1)      # keep its process, wait until it is on its way, show no messages
-        if not s.ShellExecuteExW(ctypes.byref(i)): e = ctypes.WinError(ctypes.get_last_error()); e.strerror = e.strerror.rstrip(".") if e.strerror else "Windows refused"; raise e
+        hush_windows(False)
+        try: ok = s.ShellExecuteExW(ctypes.byref(i))
+        finally: hush_windows()
+        if not ok: e = ctypes.WinError(ctypes.get_last_error()); e.strerror = e.strerror.rstrip(".") if e.strerror else "Windows refused"; raise e
         self.h = i.process; self.pid = k.GetProcessId(self.h) if self.h else 0
     def wait(self, seconds=None):
         if seconds is None and self.h: self.k.WaitForSingleObject(self.h, 0xffffffff)
@@ -1739,7 +1748,7 @@ def spawn(cmd, at=None):
     try: os.path.getsize(LOG) > 1 << 20 and os.remove(LOG)
     except OSError: pass                                                      # not there yet, or (Windows) a game still writes to it
     log = open(LOG, "ab"); log.write(f"\n{stamp('%F %T')} {cmd}\n".encode()); log.flush()
-    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=at or (os.path.dirname(cmd[0]) if SYS == "win" else "") or HOME)      # Windows emulators may keep their settings where they are started
+    return subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=at or (os.path.dirname(cmd[0]) if SYS == "win" else "") or HOME, **({"creationflags": 0x04000000} if SYS == "win" else {}))      # 0x04000000: the game shows Windows' messages as usual, see hush_windows      # Windows emulators may keep their settings where they are started
 
 CSS = b"""
 .grid { padding: 4px 8px 8px 8px; }
@@ -3077,7 +3086,7 @@ class Covers(Gtk.Box):
         if not N or was != (key[:2], self.loops, self.stride) or self.game(*self.cell) != i:
             self.cell, self.off = ((0, 0), i) if self.free() else (divmod(i, self.stride), 0); self.pop = {self.cell: 1. if was and was[0] == key[:2] else 0.}; self.cam, self.sink = self.cam_aim(), self.sink_aim()
     def fill(self, key):
-        _, N, w, h, _ = key; full = 3 if self.mode == "stadium" else 7 if self.tilted else 5; self.loops = N >= (18 if self.mode == "stadium" else 42); tall = 3.05 if self.mode == "stadium" else full * self.LINES + 2 * self.PEEK; lean = float(self.tilted); self.rows = full; self.columns = max(1, math.ceil(N / full))
+        _, N, w, h, _ = key; full = 3 if self.mode == "stadium" else 7 if self.tilted else 5; self.loops = N >= (18 if self.mode == "stadium" else 1); tall = 3.05 if self.mode == "stadium" else full * self.LINES + 2 * self.PEEK; lean = float(self.tilted); self.rows = full; self.columns = max(1, math.ceil(N / full))
         U = w / h * tall / 2; self.pace, self.turned, self.aside = self.STEP, .55, 0.                  # U: half the window's width
         if self.loops and self.tilted:                                       # the chosen one right of the middle, and turned less in a wide window, so that the far end leaves it after about 16 columns
             self.aside = .22 * U
@@ -3936,7 +3945,7 @@ class Extras:
         for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text), (self.waits, self.linger), (self.paces, self.fps)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
-        self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and x.set_visible(self.full); x and self.bar is x and not self.full and self.aim(None)
+        self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and (x.get_accessible().set_name("Leave full screen" if self.full else "Full screen"), x.queue_draw())
         q = self.painter.get_style_context(); self.other.set_text("On. The theme below is for the other tabs" if self.by_console else "Off. Give each console\u2019s tab, and Steam\u2019s, its own colors"); self.painter.get_accessible().set_name("Console colors: " + ("on" if self.by_console else "off")); self.painter.queue_draw(); q.add_class("on") if self.by_console else q.remove_class("on"); self.trail_lit()
     def menu_rows(self): v = [self.picks[k] for k in dict(VIEWS)]; t = [self.picks[k] for k in THEMES if k in self.picks]; return [v[n:n + 4] for n in range(0, len(v), 4)] + [[self.painter]] + [[b] for b in (self.runner,) if b.get_visible() and b.get_sensitive()] + [t[n:n + 3] for n in range(0, len(t), 3)] + [[self.filler, self.setter]]
     def set_clock(self, k): self.hours = k; self.lit(); self.tell(); self.save()
@@ -7084,10 +7093,10 @@ class Sounds:
             if self.hushed: c.move_to(11.5, 5.5); c.line_to(16.5, 10.5); c.move_to(16.5, 5.5); c.line_to(11.5, 10.5); c.stroke()
             else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
         b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
-        def out(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, "fullscreen_exit", 24)
-        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: "Leave full screen" + self.paren("full")); b.get_accessible().set_name("Leave full screen"); b.set_visible(self.full)      # there as long as there is no title bar
+        def out(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, "fullscreen_exit" if self.full else "fullscreen", 24)
+        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: ("Leave full screen" if self.full else "Full screen") + self.paren("full")); b.get_accessible().set_name("Leave full screen" if self.full else "Full screen"); b.show()      # always there: into full screen with one click, and out of it, where there is no title bar
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
-    def dated(self): return 960 + 56 * self.pals.get_visible() + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker, and the friends button takes some too
+    def dated(self): return 1016 + 56 * self.pals.get_visible() + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker, and the friends button takes some too
     def date_fits(self): hasattr(self, "date") and self.date.get_visible() and self.top.get_allocated_width() < self.dated() and self.date.hide()      # at once, or the window would grow first
     def mute_lit(self):
         """The speaker at the top is only there for who uses the sounds."""
