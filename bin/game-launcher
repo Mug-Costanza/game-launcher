@@ -23,16 +23,19 @@ def registry(key, name):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k: return winreg.QueryValueEx(k, name)[0]
     except (OSError, AttributeError): return None
-def registry_keys(key):
+def registry_keys(key, only=()):
     """The keys inside one of the Windows registry's, each as its name and its values. Programs of 32 and 64 bits keep theirs apart, and some keep them for one user."""
     out = []
+    def asked(k, n):
+        try: return [winreg.QueryValueEx(k, n)[0]]
+        except OSError: return []
     for root, view in ((winreg.HKEY_LOCAL_MACHINE, 0x200), (winreg.HKEY_LOCAL_MACHINE, 0x100), (winreg.HKEY_CURRENT_USER, 0)) if winreg else ():
         try:
             with winreg.OpenKey(root, key, 0, winreg.KEY_READ | view) as top:
                 for i in range(winreg.QueryInfoKey(top)[0]):
                     try:
                         name = winreg.EnumKey(top, i)
-                        with winreg.OpenKey(top, name, 0, winreg.KEY_READ | view) as k: out.append((name, {n.lower(): v for n, v, _ in (winreg.EnumValue(k, j) for j in range(winreg.QueryInfoKey(k)[1]))}))
+                        with winreg.OpenKey(top, name, 0, winreg.KEY_READ | view) as k: out.append((name, {n: v for n in only for v in asked(k, n)} if only else {n.lower(): v for n, v, _ in (winreg.EnumValue(k, j) for j in range(winreg.QueryInfoKey(k)[1]))}))      # only: just these values, in small letters. Windows' list of programs has 900 keys of 20 values each, and three are wanted
                     except OSError: pass
         except OSError: pass
     return out
@@ -343,12 +346,12 @@ def read(path, n=-1):
 def art(appid):
     p = glob.glob(f"{glob.escape(STEAM)}/userdata/*/config/grid/{appid}p.*"); return p[0] if p else None
 def capsule(appid):
-    top = f"{STEAM}/appcache/librarycache/{appid}"
-    for want in ("library_600x900", "library_capsule"):
-        for d, _, files in os.walk(top):
-            for f in files:
-                if f.startswith(want) and f.endswith((".jpg", ".png")): return os.path.join(d, f)
-    return art(appid)
+    top = f"{STEAM}/appcache/librarycache/{appid}"; second = None
+    for d, _, files in os.walk(top):                                         # one walk for both names: the first is the better picture
+        for f in files:
+            if f.startswith("library_600x900") and f.endswith((".jpg", ".png")): return os.path.join(d, f)
+            if second is None and f.startswith("library_capsule") and f.endswith((".jpg", ".png")): second = os.path.join(d, f)
+    return second or art(appid)
 def nice(name):
     """A readable title: no file ending, no (USA) or [ARKE0101], "Legend of Zelda, The - X" the right way round."""
     n = re.sub(r"(\.(xiso|nkit|p8))?\.(\w{2,4})$", "", name, flags=re.I); n = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", n).strip() or name
@@ -370,12 +373,24 @@ def may_fetch():
     s = saved(); return s is not None and s.get("new") is not True and s.get("fetch") is not False
 def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")      # a few names, for a line that says what was found
 def own_file(id): return f"{DATA}/covers/{re.sub(r'[^A-Za-z0-9.-]+', '_', id)}.png"      # pictures chosen in Game Artwork
+def own_pictures(folder):
+    """{name: when it changed} for the files in one of this program's own folders of pictures. Read once for a whole look, and again after two seconds: asking about each of 440 games one by one takes a tenth of a second."""
+    at, d = FOUND.get(("pictures", folder)) or (0., None)
+    if d is None or not 0 <= time.monotonic() - at < 2:
+        d = {}
+        try:
+            with os.scandir(folder) as l:
+                for e in l:
+                    try: d[e.name] = os.stat(e.path).st_mtime_ns if SYS != "win" else e.stat().st_mtime_ns
+                    except OSError: pass
+        except OSError: pass
+        FOUND["pictures", folder] = time.monotonic(), d
+    return d
 def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
-    mine = own_file(id); cover = mine if os.path.exists(mine) else cover
+    mine = own_file(id); cover = mine if os.path.basename(mine) in own_pictures(DATA + "/covers") else cover
     try: more["stamp"] = os.stat(cover).st_mtime_ns if cover else 0           # another picture in the same place is a change too
     except OSError: more["stamp"] = 0
-    try: more["wide"] = os.stat(wide_file(id)).st_mtime_ns
-    except OSError: more["wide"] = 0
+    more["wide"] = own_pictures(DATA + "/wide").get(os.path.basename(wide_file(id)), 0)
     return dict(id=id, name=name, group=group, cmd=cmd, cover=cover, icon=icon, played=played, **more)
 
 def steam_folders():
@@ -425,7 +440,7 @@ def steam_library():
             elif mark: at and at.pop(); key = None
             else: key = word if key is None else None
     here = {int(m[1]) for lib in steam_folders() for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf") if (m := re.search(r"_(\d+)\.acf$", f))}; me = {"win": "windows", "mac": "macos"}.get(SYS); out = []
-    for a, d in steam_infos(ids - here) if ids - here else ():
+    for a, d in steam_infos(ids - here, 0) if ids - here else ():
         c = d.get("common") if isinstance(d, dict) else None
         if not isinstance(c, dict) or str(c.get("type")).lower() != "game" or not isinstance(c.get("name"), str) or NOT_GAMES.search(c["name"]) or me and c.get("oslist") and me not in str(c["oslist"]).split(","): continue
         out.append((a, c["name"].strip().replace("™", "").replace("®", "")))
@@ -459,7 +474,7 @@ def offers():
             f = offer_art(o["id"]); get = o.get("get") if has_steam() else None; row = o.get("row") or "From " + (o.get("from") or "other stores"); t = o.get("until")
             if t and t < time.time(): continue                               # Epic's free game of last week
             if t: d = datetime.datetime.fromtimestamp(t); row += f" until {d:%A}, {d:%B} {d.day}"
-            yield game(o["id"], o["name"], DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.exists(f) else None, page=o["page"], get=get, source=o.get("from", ""), row=row, rank=n, banner=o.get("wide"), look=o.get("look") if isinstance(o.get("look"), int) else None)      # row: the heading it stands under, as on a store's page; rank: the store's own order
+            yield game(o["id"], o["name"], DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.basename(f) in own_pictures(OFFER_ART) else None, page=o["page"], get=get, source=o.get("from", ""), row=row, rank=n, banner=o.get("wide"), look=o.get("look") if isinstance(o.get("look"), int) else None)      # row: the heading it stands under, as on a store's page; rank: the store's own order
         except (KeyError, TypeError): continue
 def find_offers(owned=()):
     """Ask the three stores, save the list and its covers. owned: Steam's numbers that this user has already. One store that doesn't answer leaves the others' games."""
@@ -602,7 +617,11 @@ def json_in(path):
     with open(path, encoding="utf-8-sig", errors="replace") as f: d = json.load(f)
     if not isinstance(d, dict): raise ValueError("not what was expected in " + os.path.basename(path))
     return d
-def uninstallers(): return registry_keys(r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+def uninstallers():
+    """Windows' list of installed programs. Three stores ask for it in one look and reading it takes a sixth of a second, so one answer serves them all: until the next look, and no longer than a few seconds."""
+    at, l = FOUND.get("uninstall") or (0., None)
+    if l is None or not 0 <= time.monotonic() - at < 5: l = registry_keys(r"Software\Microsoft\Windows\CurrentVersion\Uninstall", ("installlocation", "displayname", "uninstallstring")); FOUND["uninstall"] = time.monotonic(), l
+    return l
 def epic_games():
     top = HOME + "/Library/Application Support/Epic" if SYS == "mac" else for_all() + "/Epic"
     if not (mac_app("Epic Games Launcher.app") if SYS == "mac" else opens("com.epicgames.launcher")): return
@@ -713,7 +732,7 @@ def ea_games():
 def ubisoft_games():
     if SYS != "win" or not opens("uplay"): return
     names = {k[14:]: v["displayname"] for k, v in uninstallers() if k.startswith("Uplay Install ") and isinstance(v.get("displayname"), str)}
-    yield from each(registry_keys(r"Software\Ubisoft\Launcher\Installs"), lambda e: installed_game("ubisoft:" + e[0], names.get(e[0]) or os.path.basename(clean_path(e[1]["installdir"])), "Ubisoft", ["open", f"uplay://launch/{int(e[0])}/0"], e[1]["installdir"]))
+    yield from each([e for e in registry_keys(r"Software\Ubisoft\Launcher\Installs") if e[1].get("installdir")], lambda e: installed_game("ubisoft:" + e[0], names.get(e[0]) or os.path.basename(clean_path(e[1]["installdir"])), "Ubisoft", ["open", f"uplay://launch/{int(e[0])}/0"], e[1]["installdir"]))
 BLIZZARD = {k: (code, name) for k, code, name in (x.split(" ", 2) for x in """wow WoW World of Warcraft|wow_classic WoW_wow_classic World of Warcraft Classic|diablo3 D3 Diablo III|fenris Fen Diablo IV|osi OSI Diablo II: Resurrected|d1 D1 Diablo|anbs ANBS Diablo Immortal|s1 S1 StarCraft|s2 S2 StarCraft II
 hs_beta WTCG Hearthstone|heroes Hero Heroes of the Storm|prometheus Pro Overwatch|w1 W1 Warcraft: Orcs & Humans|w2 W2 Warcraft II: Battle.net Edition|w1r W1R Warcraft: Remastered|w2r W2R Warcraft II: Remastered|w3 W3 Warcraft III: Reforged|gryphon GRY Warcraft Rumble|rtro RTRO Blizzard Arcade Collection
 wlby WLBY Crash Bandicoot 4: It's About Time|viper VIPR Call of Duty: Black Ops 4|odin ODIN Call of Duty: Modern Warfare|lazarus LAZR Call of Duty: Modern Warfare 2 Campaign Remastered|zeus ZEUS Call of Duty: Black Ops Cold War|fore FORE Call of Duty: Vanguard|auks AUKS Call of Duty: Modern Warfare II|pinta PNTA Call of Duty: Modern Warfare III
@@ -730,12 +749,18 @@ def ea_name(slug):
     """A game's name from the word EA's website knows it by: "apex-legends" is Apex Legends."""
     w = re.sub(r"^pvz-", "plants-vs-zombies-", slug).split("-"); t = " ".join(x if x in EA_SMALL and i else x.upper() if re.fullmatch(r"(fc|nhl|nfl|ufc|pga|f1|wrc|ii|iii|iv)", x) else x.capitalize() for i, x in enumerate(w))
     return t.replace("Plants vs Zombies", "Plants vs. Zombies:").replace("Fifa", "FIFA").replace("Skate", "skate.") if t else ""
+@functools.lru_cache(4)
+def ea_said(f, _changed, _size):
+    """What one of the EA app's diaries says about each game. They are several MB: read again only when the file has changed."""
+    return re.findall(r"set installInfo for softwareId=\[([\w.:-]+)\] baseSlug=\[([a-z0-9-]+)\] installedStatus=\[(\w+)\]", read(f, 16 << 20))
 def ea_uninstalled(folders=()):
     """Windows: EA's games that this account has but that aren't installed, for "Not installed". The EA app's list is encrypted, but its diary names each game of the library and whether it is installed, every time it starts; and it keeps a note of each game once put on this computer. folders: where the installed ones are."""
     if SYS != "win" or not opens("origin2"): return
     here = {os.path.basename(clean_path(d)).casefold() for d in folders if d}; found = {}; logs = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/Electronic Arts/EA Desktop/Logs"
     for f in (logs + "/EADesktop.bak", logs + "/EADesktop.log"):              # the older one first: the last word about each game counts
-        for i, slug, state in re.findall(r"set installInfo for softwareId=\[([\w.:-]+)\] baseSlug=\[([a-z0-9-]+)\] installedStatus=\[(\w+)\]", read(f, 16 << 20)): found[i] = (ea_name(slug), state == "NotInstalled")
+        try: st = os.stat(f)
+        except OSError: continue
+        for i, slug, state in ea_said(f, st.st_mtime_ns, st.st_size): found[i] = (ea_name(slug), state == "NotInstalled")
     for d in sorted(glob.glob(glob.escape(for_all()) + "/EA Desktop/InstallData/*/base-*")):
         d = d.replace("\\", "/"); offer = os.path.basename(d)[5:]; name = os.path.basename(os.path.dirname(d))
         if re.fullmatch(r"[\w.:-]+", offer) and offer not in found: found[offer] = (re.sub(r"^PVZ ", "Plants vs. Zombies: ", name), name.casefold() not in here)
@@ -938,19 +963,33 @@ def mac_app(name):
     return None
 def windows_app(dirs, exes):
     """An emulator's program: where its installer puts it, unpacked in one of the usual places or in the emulator folders, or on the PATH. Of several copies, one in the emulator folders wins, then the newest: an old one from years ago often still sits in Program Files beside a current one."""
-    import shutil
+    import fnmatch
     def age(f):
         try: return os.path.getmtime(f)
         except OSError: return 0
-    found = []; drive = os.environ.get("SystemDrive", "C:") + "/"
-    for top in (*EMUS, PF, PF86, LOCAL + "/Programs", LOCAL, LOCAL + "/Microsoft/WinGet/Packages", drive, HOME, HOME + "/scoop/apps", *(x + "/steamapps/common" for x in steam_folders())):
-        t = glob.escape(top.rstrip("/"))
-        for d in (*(f"{t}/{d}{deep}" for d in dirs.split() for deep in ("", "/*")), *([t] if top in EMUS else [])):
-            for e in exes.split():
-                f = sorted(glob.glob(f"{d}/{e}"))
-                if f and not (e == "Dolphin.exe" and "primehack" in f[0].lower() and "PrimeHack" not in dirs): found.append((top in EMUS, age(f[0]), -len(found), os.path.normpath(f[0])))
+    def folders_in(d):
+        """The folders straight in a folder. Asked once until the next look: fourteen emulators are looked for in the same dozen places."""
+        if ("in", d) not in FOUND:
+            try:
+                with os.scandir(d) as l: FOUND["in", d] = [e.name for e in l if e.is_dir()]
+            except OSError: FOUND["in", d] = []
+        return FOUND["in", d]
+    if "tops" not in FOUND: FOUND["tops"] = (*EMUS, PF, PF86, LOCAL + "/Programs", LOCAL, LOCAL + "/Microsoft/WinGet/Packages", os.environ.get("SystemDrive", "C:") + "/", HOME, HOME + "/scoop/apps", *(x + "/steamapps/common" for x in steam_folders()))
+    found = []
+    for top in FOUND["tops"]:
+        t = top.rstrip("/"); t += "/" * t.endswith(":")                        # "C:" alone would be the folder the program was started in
+        for pattern in dirs.split():
+            one = [os.path.join(t, n) for n in folders_in(t) if fnmatch.fnmatch(n, pattern)]
+            for places in (one, [f"{d}\\{n}" for d in one for n in folders_in(d) if not n.startswith(".")]):
+                for e in exes.split():
+                    f = min((x for d in places if os.path.lexists(x := f"{d}\\{e}")), default=None)
+                    if f and not (e == "Dolphin.exe" and "primehack" in f.lower() and "PrimeHack" not in dirs): found.append((top in EMUS, age(f), -len(found), os.path.normpath(f)))
+        for e in exes.split() if top in EMUS else ():
+            f = os.path.join(t, e).replace("\\", "/")
+            if os.path.lexists(f) and not (e == "Dolphin.exe" and "primehack" in f.lower() and "PrimeHack" not in dirs): found.append((True, age(f), -len(found), os.path.normpath(f)))
     if found: return max(found)[3]
-    return next((f for f in map(shutil.which, exes.split()) if f), None) if "PrimeHack" not in dirs else None
+    if "PrimeHack" in dirs: return None
+    return next((f for e in exes.split() for d in dict.fromkeys(os.environ.get("PATH", "").split(os.pathsep)) if d and os.path.isfile(f := os.path.join(d, e))), None)      # on the PATH: asked for by its whole name, not once more for each of Windows' dozen endings
 def emulator(app):
     if app not in FOUND: dirs, exes, bundle = EMULATORS[app]; FOUND[app] = windows_app(dirs, exes) if SYS == "win" else mac_app(bundle) if bundle else None
     return FOUND[app]
@@ -1178,11 +1217,31 @@ def disc_kind(f, _changed):
             o.seek(0x10000); return "xbox" if o.read(20) == b"MICROSOFT*XBOX*MEDIA" else None
     except OSError: return None
 STRAY = "Downloads", "Desktop", "Documents"; VAGUE = ".smd", ".gen", ".68k", ".wad", ".rom", ".bin", ".prg", ".tap", ".int", ".col", ".vec", ".sg", ".ws", ".md"      # where a game's file lies when nobody sorted it anywhere; and endings that other things have too (a 3D model, a Doom level): those count only in a ROMs folder
-@functools.lru_cache(4096)
-def zip_end(f, _changed, size):
+ZIPS = {}; ZIPS_USED = set(); ZIPS_FILE = CACHE + "/zips.json"                # "file|changed|size": what zip_end found; None: whether that is more than is written down. Kept on the disk as well: opening a hundred .zip files in Downloads takes half a second at each start
+def zip_end(f, changed, size):
+    """The ending of the one game packed in a .zip, or "": remembered for as long as the file stays as it is."""
+    if size > 300 << 20: return ""
+    if None not in ZIPS:
+        ZIPS[None] = False
+        try:
+            with open(ZIPS_FILE, encoding="utf-8") as o: d = json.load(o)
+            ZIPS.update({k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {})
+        except (OSError, ValueError): pass
+    k = f"{f}|{changed}|{size}"; ZIPS_USED.add(k)
+    if k not in ZIPS: ZIPS[k] = zip_look(f); ZIPS[None] = True
+    return ZIPS[k]
+def zips_keep():
+    """Write down what zip_end found, if there is anything new. What wasn't asked for this time (a file that is gone, or changed) is left out."""
+    try:
+        if ZIPS.get(None):
+            os.makedirs(CACHE, exist_ok=True)
+            with open(ZIPS_FILE + ".new", "w", encoding="utf-8") as o: json.dump({k: v for k, v in ZIPS.items() if k in ZIPS_USED}, o)
+            os.replace(ZIPS_FILE + ".new", ZIPS_FILE); ZIPS[None] = False
+    except OSError as e: print("zips.json:", repr(e), file=sys.stderr)
+    ZIPS_USED.clear()
+def zip_look(f):
     """The ending of the one game packed in a .zip, or "". Reads the list at the zip's end, not the game; a zip larger than any cartridge isn't opened."""
     import zipfile
-    if size > 300 << 20: return ""
     try:
         with zipfile.ZipFile(f) as z: l = [i.filename.lower() for i in z.infolist()[:40] if not i.is_dir()]
     except (OSError, zipfile.BadZipFile, ValueError, EOFError, NotImplementedError): return ""
@@ -1225,14 +1284,14 @@ def loose_games(top, most=3):
             if left[0] > 0 and deep < most and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
     yield from look(top, 0)
 def rom_games():
-    places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]; named = {s: [] for s in SYSTEMS}
-    for d, deep in stray_places():                                           # a folder named after a console, like "SNES Roms" on the desktop, is that console's folder
-        for n in look_in(d)[0] if deep and not any((r + "/").startswith(d + "/") for r in roms()) else ():
+    rs = roms(); strays = stray_places(); places = [rom_places(r) for r in rs]; loose = [x for r in rs for x in loose_games(r)]; named = {s: [] for s in SYSTEMS}
+    for d, deep in strays:                                                   # a folder named after a console, like "SNES Roms" on the desktop, is that console's folder
+        for n in look_in(d)[0] if deep and not any((r + "/").startswith(d + "/") for r in rs) else ():
             if console_of(n) and any(True for _ in games_in(f"{d}/{n}", console_of(n))): named[console_of(n)].append(f"{d}/{n}")
     places.append(named); per = {}
     for s, (_t, _e, _a, _ends, extra) in SYSTEMS.items():
         for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)]: per.setdefault(elsewhere(s, f) or s, []).append((n, f, number))
-    loose += [x for d, deep in stray_places() if not any((r + "/").startswith(d + "/") for r in roms()) for x in loose_games(d, deep) if not x[2].lower().endswith(VAGUE)]      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
+    loose += [x for d, deep in strays if not any((r + "/").startswith(d + "/") for r in rs) for x in loose_games(d, deep) if not x[2].lower().endswith(VAGUE)]; zips_keep()      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
         for n, f, number in per.get(s, []) + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
@@ -1252,8 +1311,8 @@ def rom_command(s, discs):
             "ps2": lambda: flat(app, "-batch", "-fullscreen", "--", f), "xbox360": lambda: [XENIA, f] if not app else flat(app, "--fullscreen=true", f)}[s]()
 def dolphin_says(app):
     """What Dolphin is told besides the game: close when the game ends, and fill the screen. Windows: a Dolphin from before 2017 (version 5.0 and older, still on many computers) knows no -C and closes at once when it gets one; it fills the screen if its own settings say so."""
-    e = emulator(app) if SYS == "win" else None; old = bool(e) and not glob.glob(glob.escape(os.path.dirname(e)) + "/Qt*Core*.dll") and not os.path.isdir(os.path.dirname(e) + "/QtPlugins")
-    return ("-b",) if old else ("-b", "-C", "Dolphin.Display.Fullscreen=True")
+    if ("says", app) not in FOUND: e = emulator(app) if SYS == "win" else None; old = bool(e) and not glob.glob(glob.escape(os.path.dirname(e)) + "/Qt*Core*.dll") and not os.path.isdir(os.path.dirname(e) + "/QtPlugins"); FOUND["says", app] = ("-b",) if old else ("-b", "-C", "Dolphin.Display.Fullscreen=True")      # once until the next look, not once for each GameCube and Wii game
+    return FOUND["says", app]
 def emulators():
     seen = set()
     for s, (_, name, app, _, _) in SYSTEMS.items():
@@ -5893,7 +5952,7 @@ def steam_tree(b, i, end, names):
         elif t in (7, 10): out[k] = struct.unpack_from("<Q", b, i)[0]; i += 8
         else: raise ValueError(f"kind {t}")
 def app_files(): return sorted(glob.glob(STEAM + "/appcache/appinfo/*.vdf")) or [f for f in [STEAM + "/appcache/appinfo.vdf"] if os.path.exists(f)]
-def steam_infos(want):
+def steam_infos(want, rest=.001):
     """(number, what Steam keeps on the disk about it) for these games: from one large file, or in newer Steams many small ones."""
     for f in app_files():
         try:
@@ -5910,7 +5969,7 @@ def steam_infos(want):
         for a, i, end in at:
             try: d = steam_tree(b, i, end, names)[0]; d = d.get("appinfo", d); yield a, d
             except (struct.error, ValueError, IndexError, KeyError, RecursionError, AttributeError) as e: print("details:", a, repr(e), file=sys.stderr)
-            time.sleep(.001)                                                 # the window comes first
+            rest and time.sleep(rest)                                        # the window comes first; not while looking for the games, where a hundred such pauses are a fifth of a second
 def year(t):
     try: y = time.gmtime(int(t)).tm_year; return y if 1970 < y < 2100 else 0
     except (TypeError, ValueError, OverflowError, OSError): return 0
