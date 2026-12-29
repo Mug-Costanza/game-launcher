@@ -923,6 +923,93 @@ def ea_name(slug):
 def ea_said(f, _changed, _size):
     """What one of the EA app's diaries says about each game. They are several MB: read again only when the file has changed."""
     return re.findall(r"set installInfo for softwareId=\[([\w.:-]+)\] baseSlug=\[([a-z0-9-]+)\] installedStatus=\[(\w+)\]", read(f, 16 << 20))
+# --- an account of the user's own, signed in to from All Games: GOG. Nobody has to; without it everything else works as before
+GOG_ID, GOG_KEY = "46899977096215655", "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"      # the name GOG Galaxy itself signs in under: GOG gives other programs none, and every launcher that shows a GOG library uses this one. It is no secret of the user's
+GOG_BACK = "https://embed.gog.com/on_login_success?origin=client"; GOG_SIGN = "https://auth.gog.com/auth?" + urllib.parse.urlencode({"client_id": GOG_ID, "redirect_uri": GOG_BACK, "response_type": "code", "layout": "client2"}); ACCOUNTS = DATA + "/accounts"; GOG_OWNED = DATA + "/gog-owned.json"
+def seal(data, undo=False):
+    """Windows keeps these bytes readable for this user of this computer only (the way web browsers keep passwords). Elsewhere they are as they are, in a file only the user may read."""
+    if SYS != "win": return data
+    class Blob(ctypes.Structure): _fields_ = [("n", ctypes.c_ulong), ("p", ctypes.POINTER(ctypes.c_char))]
+    a = Blob(len(data), ctypes.cast(ctypes.create_string_buffer(data, len(data)), ctypes.POINTER(ctypes.c_char))); b = Blob(); do = ctypes.windll.crypt32.CryptUnprotectData if undo else ctypes.windll.crypt32.CryptProtectData
+    if not do(ctypes.byref(a), None, None, None, None, 0, ctypes.byref(b)): raise OSError(0, "Windows couldn't keep the sign-in safe")
+    try: return ctypes.string_at(b.p, b.n)
+    finally: ctypes.windll.kernel32.LocalFree(b.p)
+def account(name, new=False):
+    """What is kept about a signed-in account: a dict, or None. new: a dict to keep, or None to forget it. Never a password: only the pass the store handed out, which signing out throws away."""
+    f = f"{ACCOUNTS}/{name}"
+    if new is None:
+        try: os.remove(f)
+        except OSError: pass
+        return None
+    if new is not False:
+        os.makedirs(ACCOUNTS, exist_ok=True)
+        with open(os.open(f + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as o: o.write(seal(json.dumps(new).encode()))
+        os.replace(f + ".part", f); return new
+    try: d = json.loads(seal(open(f, "rb").read(), True).decode()); return d if isinstance(d, dict) else None
+    except (OSError, ValueError): return None
+def gog_ask(url, token=None):
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-launcher/" + VERSION, **({"Authorization": "Bearer " + token} if token else {})}), timeout=20) as r: return json.loads(r.read(8 << 20).decode("utf-8", "replace"))
+def gog_pass(code=None):
+    """The pass GOG wants with each question, renewed when it has run out; None if nobody is signed in or GOG took the sign-in back. code: what GOG's sign-in page handed out just now."""
+    import urllib.request, urllib.error
+    a = None if code else account("gog")
+    if not code and not (a and isinstance(a.get("again"), str)): return None
+    if a and isinstance(a.get("pass"), str) and a.get("until", 0) > time.time() + 60: return a["pass"]
+    try: d = gog_ask("https://auth.gog.com/token?" + urllib.parse.urlencode({"client_id": GOG_ID, "client_secret": GOG_KEY, **({"grant_type": "authorization_code", "code": code, "redirect_uri": GOG_BACK} if code else {"grant_type": "refresh_token", "refresh_token": a["again"]})}))
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401) and not code: account("gog", None)                 # the sign-in was taken back, as when the password changed: signed out here too
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("access_token"), str) or not isinstance(d.get("refresh_token"), str): return None
+    account("gog", {"pass": d["access_token"], "again": d["refresh_token"], "until": time.time() + (d.get("expires_in") if isinstance(d.get("expires_in"), int) else 3600)}); return d["access_token"]
+def gog_sync(force=False):
+    """Ask GOG which games the signed-in account has, at most every six hours, and keep the list. True if the list changed. Slow: never where the window waits."""
+    try: was = json_in(GOG_OWNED)
+    except (OSError, ValueError): was = {}
+    was = was if isinstance(was, dict) else {}
+    if not force and time.time() - (was.get("at") or 0) < 6 * 3600: return False
+    t = gog_pass()
+    if not t: return False
+    out = []; page = pages = 1
+    while page <= min(pages, 60):
+        d = gog_ask(f"https://embed.gog.com/account/getFilteredProducts?mediaType=1&page={page}", t); pages = d.get("totalPages") if isinstance(d.get("totalPages"), int) else 1
+        for p in d.get("products") or []:
+            if isinstance(p, dict) and isinstance(p.get("id"), int) and isinstance(p.get("title"), str) and p.get("isGame") is not False and (not isinstance(p.get("worksOn"), dict) or p["worksOn"].get({"win": "Windows", "mac": "Mac", "linux": "Linux"}[SYS]) is not False): out.append({"id": p["id"], "name": " ".join(p["title"].split())[:160]})
+        page += 1; page <= pages and time.sleep(.5)
+    with open(GOG_OWNED + ".part", "w", encoding="utf-8") as o: json.dump({"at": time.time(), "games": out}, o)
+    os.replace(GOG_OWNED + ".part", GOG_OWNED); return out != was.get("games")
+def gog_owned(have=()):
+    """The signed-in GOG account's games that aren't installed, for "Not installed": from the kept list. have: the numbers of the installed ones. Choosing one opens it in GOG Galaxy, or its downloads at GOG where Galaxy isn't installed."""
+    try: l = json_in(GOG_OWNED).get("games") or []
+    except (OSError, ValueError, AttributeError): return
+    if not os.path.exists(ACCOUNTS + "/gog"): return
+    galaxy = opens("goggalaxy")
+    for p in l:
+        if isinstance(p, dict) and isinstance(p.get("id"), int) and isinstance(p.get("name"), str) and str(p["id"]) not in have: yield game(f"getgog:{p['id']}", p["name"], WAITING, ["open", f"goggalaxy://openGameView/{p['id']}" if galaxy else "https://www.gog.com/account"], fetch="GOG", row="In GOG")
+def sign_in_window(start, back, wait=900):
+    """Open a store's own sign-in page alone in a small window of the web browser, with nothing of the user's other browsing in it, and wait until the store sends it back to its "signed in" address; that address is returned, or None when the window was closed first. Only the window's address is read, never what is typed into the page."""
+    import urllib.request
+    b = app_browser()
+    if not b: return None
+    home = DATA + "/sign-in"; shutil.rmtree(home, ignore_errors=True); os.makedirs(home, exist_ok=True)
+    p = subprocess.Popen([b, "--app=" + start, "--user-data-dir=" + os.path.normpath(home), "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--window-size=560,780"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        port = None; end = time.time() + wait
+        while time.time() < end and p.poll() is None:
+            time.sleep(.7)
+            if not port:
+                try: port = int(open(home + "/DevToolsActivePort").read().split()[0])
+                except (OSError, ValueError, IndexError): continue
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=3) as r: tabs = json.loads(r.read(1 << 20).decode("utf-8", "replace"))
+            except (OSError, ValueError): continue
+            for t in tabs if isinstance(tabs, list) else ():
+                if isinstance(t, dict) and isinstance(t.get("url"), str) and t["url"].startswith(back): return t["url"]
+        return None
+    finally:
+        try: p.terminate(); p.wait(8)
+        except (OSError, subprocess.SubprocessError): pass
+        time.sleep(.5); shutil.rmtree(home, ignore_errors=True)       # what the page left behind to stay signed in goes with the window: All Games keeps its own pass
 def ea_uninstalled(folders=()):
     """Windows: EA's games that this account has but that aren't installed, for "Not installed". The EA app's list is encrypted, but its diary names each game of the library and whether it is installed, every time it starts; and it keeps a note of each game once put on this computer. folders: where the installed ones are."""
     if SYS != "win" or not opens("origin2"): return
@@ -2429,7 +2516,7 @@ def scan(far=None):
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
     try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
     except Exception as e: print("epic_uninstalled", repr(e), file=sys.stderr)
-    try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")]))
+    try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")])) + list(gog_owned({g["id"][4:] for g in out if g["id"].startswith("gog:")}))
     except Exception as e: print("uninstalled", repr(e), file=sys.stderr)
     far and far(len(places) + 1, len(places) + 2)
     try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; ids = {g["id"] for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names and not (o["id"].startswith("offer:battlenet:") and {"battlenet:" + o["id"][16:], "getbattlenet:" + o["id"][16:]} & ids)]      # what is here already isn't offered
@@ -6301,6 +6388,33 @@ class Achievements:
             u = w.a["icon"] if w.a["got"] else w.a["gray"] or w.a["icon"]; u and BADGE.ask(lambda u=u: badge(u, 0) if on() else None, lambda _: None, True)
         self.panel.keys.set_text("Page Up and Down for bigger steps, Esc to go back"); self.panel.pads.set([(("l2", "r2"), "Bigger steps"), (("back",), "Back")], self.kind); box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
     # --- the account
+    def gog_look(self, force=False, then=None):
+        """Signed in to GOG: ask for the account's games off the window's thread, and look again if the list changed."""
+        if not os.path.exists(ACCOUNTS + "/gog") or not may_fetch(): return
+        def work():
+            try: new = gog_sync(force)
+            except (OSError, ValueError) as e: print("gog:", repr(e)[:200], file=sys.stderr); new = False
+            GLib.idle_add(lambda: (then and then(), new and self.win and self.refresh()) and False)
+        threading.Thread(target=work, daemon=True).start()
+    def gog_sign_in(self):
+        """GOG's own sign-in page in a small window. The password is typed there, to GOG; All Games gets only the pass GOG hands out afterwards."""
+        if getattr(self, "signing", False): self.say("The sign-in window is open already"); return
+        if not app_browser(): self.say("Signing in needs Edge, Chrome or another web browser of that kind", 6); return
+        self.signing = True; self.say("GOG's sign-in page opens. Sign in there; the window closes by itself", 12)
+        def end(ok):
+            self.signing = False
+            if not ok: self.say("Not signed in to GOG. Nothing was changed", 5); return
+            self.say("Signed in to GOG. Looking up your games\u2026", 8); self.gog_look(True, lambda: (self.say("Your GOG games that aren't installed are under Not installed", 7), self.panel.get_visible() and self.chosen_part == "accounts" and self.settings("accounts")))
+        def work():
+            try: u = sign_in_window(GOG_SIGN, GOG_BACK.split("?")[0]); code = (urllib.parse.parse_qs(urllib.parse.urlsplit(u).query).get("code") or [""])[0] if u else ""; ok = bool(code and gog_pass(code))
+            except (OSError, ValueError) as e: print("gog sign-in:", repr(e)[:200], file=sys.stderr); ok = False
+            GLib.idle_add(end, ok)
+        threading.Thread(target=work, daemon=True).start()
+    def gog_sign_out(self):
+        account("gog", None)
+        try: os.remove(GOG_OWNED)
+        except OSError: pass
+        self.say("Signed out of GOG. Its games that aren't installed are off the list", 6); self.refresh(); self.settings("accounts")
     def account_lines(self, button, away):
         """Settings, Accounts: each game store's own program on this computer, with what All Games sees of it and a button that opens it to sign in. Nobody has to: All Games asks for no account itself and never sees a password; what a store's program knows once somebody is signed in to it shows up here."""
         lines = [("Signing in is up to you", "Sign in inside a store's own program and its games show up here. All Games never sees a password", [button("Look again", "Looks for games once more", self.refresh)])]; missing = []
@@ -6312,6 +6426,10 @@ class Achievements:
             here = sum(1 for g in self.games if g["group"] == n and not g.get("door")); more = sum(1 for g in self.games if g["group"] == WAITING and (g.get("fetch") == n or n == "Steam" and g.get("get")))
             if not door(n) and not here: missing.append(n); continue
             lines.append((n, " and ".join(x for x in (here and f"{here} game{'s' * (here != 1)} here", more and f"{more} not installed") if x) or "No games found yet", [button("Your purchases" if u.startswith("https://") else "Open", f"Opens {n}", lambda n=n, u=u: go(n, u))]))
+        if SYS == "win":
+            try: n = len(json_in(GOG_OWNED).get("games") or [])
+            except (OSError, ValueError, AttributeError): n = 0
+            on = os.path.exists(ACCOUNTS + "/gog"); lines.append(("Your GOG account", (f"Signed in \u00b7 {n} game{'s' * (n != 1)} in your library" if on else "Sign in to see the games you own there. The password goes to GOG, not to All Games"), [button("Sign out" if on else "Sign in\u2026", "", self.gog_sign_out if on else self.gog_sign_in)]))
         lines.append(("RetroAchievements", "Achievements for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)))
         if missing: lines.append(("Not on this computer", ", ".join(missing), [button("Look again", "Looks for games once more", self.refresh)]))
         return lines
@@ -9593,7 +9711,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             else: g = scan(far if shown else None); self.times()
             GLib.idle_add(done, g)
         def done(g):
-            self.busy = False; self.looked = True; getattr(self, "loads_on", False) or (setattr(self, "loads_on", True), self.watch_loads())
+            self.busy = False; self.looked = True; getattr(self, "loads_on", False) or (setattr(self, "loads_on", True), self.watch_loads(), self.gog_look())
             if self.more: self.refresh(); return
             if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
