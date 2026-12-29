@@ -473,7 +473,7 @@ def find_offers(owned=()):
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(6) as pool: list(pool.map(cover, list(out.values())))      # six at a time: one after another they take a minute
     [os.remove(f"{OFFER_ART}/{x}") for x in os.listdir(OFFER_ART) if x not in keep]
-    with open(OFFERS + ".part", "w", encoding="utf-8") as t: json.dump({"at": time.time(), "games": list(out.values())}, t)
+    with open(OFFERS + ".part", "w", encoding="utf-8") as t: json.dump({"at": time.time(), "made": 2, "games": list(out.values())}, t)
     os.replace(OFFERS + ".part", OFFERS); return len(out)
 def steam_shortcuts():
     """Games that were added to Steam by hand and that nothing else here covers. Steam wants a 64-bit number for these."""
@@ -4530,10 +4530,10 @@ class Updates:
         self.seek_offers(); return False
     def seek_offers(self, now=False):
         """When one of the two tabs is chosen, at most once a day, and only where looking things up was allowed: ask the stores for their free games and demos. Nothing is asked before somebody looks."""
-        try: age = time.time() - json.load(open(OFFERS, encoding="utf-8"))["at"]
-        except (OSError, ValueError, KeyError, TypeError): age = 1e9
+        try: d = json.load(open(OFFERS, encoding="utf-8")); age = time.time() - d["at"] if d.get("made") == 2 else 1e8      # a list from before the headings and wide pictures: asked again
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): age = 1e9
         if not self.win or getattr(self, "seeking", False) or not may_fetch() or age < 20 * 3600 and not now: return False
-        self.seeking = True; first = age > 1e8
+        self.seeking = True; first = age > 5e8
         owned = {int(g["id"].partition(":")[2]) for g in self.games if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}
         def done(n):
             self.seeking = False
