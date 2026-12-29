@@ -938,6 +938,21 @@ def rows(path, ask):
 def amazon_games():
     if SYS != "win" or not opens("amazon-games"): return
     yield from each(rows(LOCAL + "/Amazon Games/Data/Games/Sql/GameInstallInfo.sqlite", "SELECT Id, ProductTitle, InstallDirectory FROM DbSet WHERE Installed = 1"), lambda r: installed_game("amazon:" + r[0], r[1], "Amazon Games", ["open", "amazon-games://play/" + urllib.parse.quote(r[0], safe="")], r[2]))
+def humble_games(top=None):
+    """Windows: the games that the Humble app installed (Humble Choice's collection), from the app's own notes. Each is started by its own program: the app needn't run."""
+    if SYS != "win": return
+    try: d = json_in((top or os.environ.get("APPDATA", HOME + "/AppData/Roaming").replace("\\", "/") + "/Humble App") + "/config.json")
+    except (OSError, ValueError): return
+    for k, l in d.items() if isinstance(d, dict) else ():
+        if not k.startswith("game-collection") or not isinstance(l, list): continue
+        for x in l:
+            if not isinstance(x, dict) or x.get("status") not in ("installed", "downloaded"): continue
+            n, at, exe = x.get("gameName"), x.get("filePath"), x.get("executablePath")
+            if not all(isinstance(v, str) and v for v in (n, at, exe)): continue
+            at = clean_path(at); p = os.path.normpath(os.path.join(at, exe)).replace("\\", "/")
+            if not p.startswith(at.rstrip("/") + "/") or not os.path.isfile(p): continue      # only a program inside the game's own folder
+            g = installed_game("humble:" + re.sub(r"[^\w.-]", "", str(x.get("machineName") or n))[:80], n, "Humble", ["open", p.replace("/", "\\"), "", at.replace("/", "\\")], at)
+            if g: yield g
 def itch_games():
     """These start by themselves: the itch app would ask first. Games for the browser are left out."""
     def make(r):
@@ -1026,7 +1041,7 @@ def microsoft_games():
     try: top = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
     except OSError: return
     with top: yield from each(sorted((winreg.EnumKey(top, i) for i in range(winreg.QueryInfoKey(top)[0])), reverse=True), make)      # the newest version of each first
-SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, riot_games, rockstar_games, itch_games, itch_downloads, gamejolt_games, gamejolt_downloads, microsoft_games) if SYS != "linux" else (gamejolt_games,)
+SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, humble_games, riot_games, rockstar_games, itch_games, itch_downloads, gamejolt_games, gamejolt_downloads, microsoft_games) if SYS != "linux" else (gamejolt_games,)
 def once(games):
     """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
     title = lambda g: re.sub(r"[\W_]+", "", re.sub("[™®©]", "", g["name"]).casefold()) or g["name"]; ours = {f.__name__[:-6] for f in (*SHOPS, heroic_games)}; store = lambda g: g["id"].split(":")[0] in ours
