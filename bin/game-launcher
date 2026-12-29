@@ -3679,12 +3679,21 @@ class Page(Gtk.Box):
             self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
         now = time.monotonic(); fast = now - self.before < .3; self.before = now
         GLib.timeout_add(90 if fast else 1, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by; a single step needn't wait
+    TURN = .28                                                                 # seconds for one game's page to go over into the next
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
         key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g), self.app.text)
-        if not self.sheet or self.sheet[0] != key: sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet
-        c.set_source_surface(self.sheet[1]); c.paint(); b = self.app.behind
+        if not self.sheet or self.sheet[0] != key:
+            old, was = self.sheet, getattr(self, "was", None); sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet; self.was = None
+            if old and old[0][3:6] == key[3:6] and (old[0][2] != key[2] or old[0][:2] != key[:2]):      # another game, or its picture has arrived: the page goes over into it, as a trailer comes
+                x = min(1., (time.monotonic() - was[1]) / self.TURN) if was else 1.
+                if x < 1: mix = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); m = cairo.Context(mix); m.set_source_surface(was[0]); m.paint(); m.set_source_surface(old[1]); m.paint_with_alpha(x * x * (3 - 2 * x)); old = old[0], mix      # in the middle of one: from what is seen right now
+                self.was = old[1], time.monotonic()
+        was = getattr(self, "was", None); x = min(1., (time.monotonic() - was[1]) / self.TURN) if was else 1.
+        if x < 1: c.set_source_surface(was[0]); c.paint(); c.set_source_surface(self.sheet[1]); c.paint_with_alpha(x * x * (3 - 2 * x)); GLib.timeout_add(12, lambda: self.area.queue_draw() and False)
+        else: self.was = None; c.set_source_surface(self.sheet[1]); c.paint()
+        b = self.app.behind
         if not b.of(self.g): self.veil = None; return
         if not self.veil or self.veil[0] != key: v = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, key[3], key[4]); self.cloak(cairo.Context(v), key[3], key[4], key[5], film=True); self.veil = key, v      # all that lies over the trailer, drawn once
         b.paint(c, key[3], key[4], self.veil[1])
@@ -6304,8 +6313,12 @@ class Reel(threading.Thread):
         return self.G.FlowReturn.OK
 class Still(Reel):
     """A game's wide picture, going the way of a trailer's pictures: once, as high as the room, and then it waits to be sent away."""
+    KEPT = collections.OrderedDict()
     def play(self):
-        G, make = self.G, self.G.ElementFactory.make; p = GdkPixbuf.Pixbuf.new_from_file(file_of(self.uri)); k = min(1., max(self.high, 360) / p.get_height()); w, h = max(2, int(p.get_width() * k) // 2 * 2), max(2, int(p.get_height() * k) // 2 * 2); p = p.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR)
+        G, make = self.G, self.G.ElementFactory.make; f = file_of(self.uri); key = f, os.path.getmtime(f), self.high; p = Still.KEPT.get(key)
+        if p: Still.KEPT.move_to_end(key)
+        else: p = GdkPixbuf.Pixbuf.new_from_file(f); k = min(1., max(self.high, 360) / p.get_height()); p = p.scale_simple(max(2, int(p.get_width() * k) // 2 * 2), max(2, int(p.get_height() * k) // 2 * 2), GdkPixbuf.InterpType.BILINEAR); Still.KEPT[key] = p; len(Still.KEPT) > 8 and Still.KEPT.popitem(False)      # going back and forth between a few games reads none of them twice
+        w, h = p.get_width(), p.get_height()
         if not self.gl:
             to = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); c = cairo.Context(to); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.paint(); to.flush(); self.many = 1; self.got(self, (w, h, 0., to))
         else:                                                                 # the graphics card takes a trailer's kind of picture, NV12: the same part that turns a trailer into it does that here
