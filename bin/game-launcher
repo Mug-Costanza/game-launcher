@@ -7257,8 +7257,8 @@ class Details:
     def passes(self, g, but=None):
         """Whether the filter lets this game through. but: a part of it that doesn't count."""
         s = {k: v for k, v in self.sift.items() if k != but}; f = self.facts.get(g["id"], {}) if s else {}
-        return not s or g["group"] != "Emulators" and ("genre" not in s or s["genre"] in f.get("genres", [])) and ("years" not in s or f.get("year", 0) // 10 * 10 == s["years"]) and ("played" not in s or bool(self.when(g) or self.spent(g)) == (s["played"] == "Played"))
-    def sifted(self): s = self.sift; return ", ".join(filter(None, (s.get("genre"), "years" in s and f"{s['years']}s", s.get("played"))))
+        return not s or g["group"] != "Emulators" and ("genre" not in s or s["genre"] in f.get("genres", [])) and ("years" not in s or f.get("year", 0) // 10 * 10 == s["years"]) and ("played" not in s or bool(self.when(g) or self.spent(g)) == (s["played"] == "Played")) and ("shop" not in s or g["group"] != getattr(self, "shop_in", None) or home(g) == s["shop"])      # shop: only in the section it was chosen in. Free games has no GOG, and would be empty
+    def sifted(self): s = self.sift; return ", ".join(filter(None, (s.get("shop") if self.group == getattr(self, "shop_in", None) else None, s.get("genre"), "years" in s and f"{s['years']}s", s.get("played"))))
     def sift_button(self, top):
         """At the top, beside the search: what the filter lets through, and a cross that takes it off."""
         def draw(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(0, (w.get_allocated_height() - 14) / 2); c.move_to(.5, .5); [c.line_to(*p) for p in ((15.5, .5), (9.6, 7), (9.6, 13.5), (6.4, 11.5), (6.4, 7))]; c.close_path(); c.set_line_join(cairo.LINE_JOIN_ROUND); c.fill()
@@ -7269,13 +7269,16 @@ class Details:
     def unsift(self): self.sift = {}; self.cur = self.here_id(); self.show(); self.typing() or self.normal(); self.say("The filter is off", 1.5)
     def sift_panel(self, first=None, at=0):
         """Every genre and decade there is, and how many games of the open tab each would leave."""
+        if "shop" in self.sift and self.group != getattr(self, "shop_in", None): self.sift = {k: v for k, v in self.sift.items() if k != "shop"}
+        if self.group in ASIDE: self.shop_in = self.group                     # the services are counted for this section
         self.settle(); here = [g for g in self.wanted_here() if g["group"] != "Emulators"]; rows = []; aim = None; chosen = None
         def pick(k, v):
+            if k == "shop": self.shop_in = self.group
             self.sift = {n: x for n, x in self.sift.items() if n != k} | ({k: v} if self.sift.get(k) != v else {}); self.cur = self.here_id(); self.show(); self.sift_panel((k, v), self.panel.list.get_vadjustment().get_value() if self.panel.list else 0)
-        for k, head, values in (("genre", "Genre", sorted({x for g in self.games for x in self.facts.get(g["id"], {}).get("genres", [])})), ("years", "First released", sorted({f["year"] // 10 * 10 for g in self.games if (f := self.facts.get(g["id"], {})).get("year")})), ("played", "Played", ["Played", "Not played"])):
+        for k, head, values in (*([("shop", "Service", sorted({home(g) for g in here}, key=str.casefold))] if self.group in ASIDE else []), ("genre", "Genre", sorted({x for g in self.games for x in self.facts.get(g["id"], {}).get("genres", [])})), ("years", "First released", sorted({f["year"] // 10 * 10 for g in self.games if (f := self.facts.get(g["id"], {})).get("year")})), ("played", "Played", ["Played", "Not played"])):
             left = [g for g in here if self.passes(g, k)]; was = self.sift; line = []
             for v in values:
-                self.sift = {k: v}; n = sum(self.passes(g) for g in left); self.sift = was; b = Gtk.Button(); l = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); l.set_text(f"{v}s" if k == "years" else v); q = Gtk.Label(label=str(n)); q.get_style_context().add_class("note"); box = Gtk.Box(spacing=6, margin_start=6, margin_end=4); box.pack_start(l, True, True, 0); box.pack_end(q, False, False, 0); b.add(box); b.set_size_request(140, -1); b.room = 1; on = was.get(k) == v
+                self.sift = {k: v}; n = sum(self.passes(g) for g in left); self.sift = was; b = Gtk.Button(); l = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END); l.set_text(f"{v}s" if k == "years" else v); q = Gtk.Label(label=str(n)); q.get_style_context().add_class("note"); box = Gtk.Box(spacing=6, margin_start=6, margin_end=4); logo = Gtk.Image(); logo.get_style_context().add_class("logo"); marked = k == "shop" and show_logo(logo, v, 15); marked and (box.pack_start(logo, False, False, 0), v in ("Steam", "itch.io") and (l.set_text(""), b.get_accessible().set_name(v))); box.pack_start(l, True, True, 0); box.pack_end(q, False, False, 0); b.add(box); b.set_size_request(140, -1); b.room = 1; on = was.get(k) == v
                 b.get_style_context().add_class("do"); b.get_style_context().add_class("mini"); on and b.get_style_context().add_class("on"); b.set_sensitive(on or n > 0); b.connect("clicked", lambda _b, k=k, v=v: pick(k, v)); line.append(b); aim = b if first == (k, v) else aim; chosen = chosen or on and b or None
             for n in range(0, len(line), 4): rows.append(line[n:n + 4])
             if line: line[0].head = head
