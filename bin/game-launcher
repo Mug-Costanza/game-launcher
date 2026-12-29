@@ -5184,7 +5184,6 @@ def look_up_steam(games, late=None):
         if o is None: continue
         t = words((x.get("basic_info") or {}).get("short_description"), 700); t and o.update(text=t, source="Steam")
         t = store_film(x); t and o.update(trailer=t)
-    ids = []
     if late: return out
     try: steam_years(n, by, out)
     except Later as e:
@@ -5193,6 +5192,7 @@ def look_up_steam(games, late=None):
     return out
 def steam_years(n, by, out):
     """What Wikidata and Wikipedia add to that: the first year, the genres, who made it, and a text if the store has none."""
+    ids = []
     for k in range(0, len(n), 18): ids += [s["title"] for s in (ask("data", list="search", srlimit=50, srprop="", srsearch="haswbstatement:" + "|".join(f"P1733={i}" for i in n[k:k + 18])).get("query") or {}).get("search") or [] if re.fullmatch(r"Q\d+", s.get("title", ""))]
     found = {}
     for x in items(ids).values():
@@ -6419,7 +6419,7 @@ AIRS = {
         (31, 0, (("rush", 40, 130, 1.), ("rush", 60, 320, .35))),
         (43, -3, (("haze", 58.3, 1., 1.1), ("haze", 87.3, .8, .9), ("haze", 116.5, .5, 1.2), ("haze", 174.6, .3, 1.4))),
         (37, -5, (("hum", 58.3, 1., 2, .45), ("hum", 116.5, .45, 3, .5), ("hum", 233.1, .14, 4, .6)))))}
-RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("hum", "Hum"), ("deep", "Deep"), ("air", "Air"))}; CALM = True      # whether the background is on until someone chooses
+RINGRATE = 24000; LOUD = ("Quiet", .4), ("Normal", 1.), ("Loud", 1.75); STYLES = {"sounds": (("deep", "Deep"), ("wood", "Wood"), ("glass", "Glass")), "ambience": (("hum", "Hum"), ("deep", "Deep"), ("air", "Air"))}; CALM = False      # whether the background is on until someone chooses: silent, and the first start asks
 def nap(): time.sleep(.0015)                                                  # in between, so that a thread that reckons for a while doesn't hold up the window
 def thin(s, f, w):
     """Take away what is below f Hz."""
@@ -6986,7 +6986,7 @@ class Welcome:
         def work(): films = player() or False; self.soon(lambda: self.films is None and setattr(self, "films", films) or False)
         self.films is None and threading.Thread(target=work, daemon=True).start()
     def consent(self):
-        """The second and last sheet: what may come from the internet. Only once there are games; closing it in any way means what its switches show."""
+        """The second sheet: what may come from the internet. Only once there are games; closing it in any way means what its switches show. The one about sound comes after it."""
         if not self.win or not self.first or self.choosing or all(g["group"] == "Emulators" for g in self.games): return False
         if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.consent); return False
         self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": self.trails, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
@@ -7005,10 +7005,26 @@ class Welcome:
             if not self.choosing or p.after is not done: return False
             if self.films is False: now["trails"] = False; b = lines["trails"]; p.on is b and p.aim(go); b.get_visible() and (b.hide(), setattr(p, "still", time.monotonic() + .5)); lit()
             return self.films is None
-        def done(): self.choosing = False; self.fetch, self.online, self.trails, self.updates = (on(k) for k in ("fetch", "online", "trails", "updates")); self.greeted()
-        lit(); self.big_sheet("What may All Games get from the internet?", "You can change all of this later in Settings.", "", ("Show my games", lambda: time.monotonic() < p.still or p.close()), above=list(lines.values()), after=done); p.still = time.monotonic() + .5; go = p.rows[-1][0]; go.set_margin_top(6)
-        def eye(w): p.keys.set_text("Or press Enter" if w is go else "Enter turns it on or off"); p.pads.set([(("play",), "Show my games" if w is go else "On or off")], self.kind)
+        def done(): self.fetch, self.online, self.trails, self.updates = (on(k) for k in ("fetch", "online", "trails", "updates")); GLib.timeout_add(250, self.sound_ask)      # still choosing, so that nothing asks this again in between
+        lit(); self.big_sheet("What may All Games get from the internet?", "You can change all of this later in Settings.", "", ("Next", lambda: time.monotonic() < p.still or p.close()), above=list(lines.values()), after=done); p.still = time.monotonic() + .5; go = p.rows[-1][0]; go.set_margin_top(6)
+        def eye(w): p.keys.set_text("Or press Enter" if w is go else "Enter turns it on or off"); p.pads.set([(("play",), "Next" if w is go else "On or off")], self.kind)
         p.eye = eye; eye(go); self.see_films(); filmless() and GLib.timeout_add(100, filmless); return False
+    def sound_ask(self):
+        """The third and last sheet: whether there is any sound. All Games is silent until someone says so, here or in the settings. What is switched on is heard at once, so that one knows what it is."""
+        if not self.win: return False
+        if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.sound_ask); return False
+        p = self.panel; lines = {}; about = {"ambience": ("Background sound", "A calm sound while you look around."), "sounds": ("Menu sounds", "Soft sounds when you move, choose or go back.")}; on = lambda k: self.noises[k]["on"]
+        def lit():
+            for k, b in lines.items(): b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
+        def turn(k):
+            if time.monotonic() >= p.still: self.switch(k, on=not on(k)); lit()
+        for k, (name, note) in about.items():
+            b = lines[k] = Gtk.Button(can_focus=False); b.get_style_context().add_class("wide-choice"); b.get_style_context().add_class("ask"); q = Gtk.Box(spacing=18); b.add(q); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER); q.pack_start(v, True, True, 0); q.pack_start(self.rocker(lambda k=k: on(k)), False, False, 0); b.connect("clicked", lambda _b, k=k: turn(k))
+            l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); l = Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=60); l.get_style_context().add_class("note"); v.add(l)
+        def done(): self.choosing = False; self.greeted()
+        lit(); self.big_sheet("Do you want sound?", "All Games is silent unless you turn sound on. You can change this later in Settings.", "", ("Show my games", lambda: time.monotonic() < p.still or p.close()), above=list(lines.values()), after=done); p.still = time.monotonic() + .5; go = p.rows[-1][0]; go.set_margin_top(6)
+        def eye(w): p.keys.set_text("Or press Enter" if w is go else "Enter turns it on or off"); p.pads.set([(("play",), "Show my games" if w is go else "On or off")], self.kind)
+        p.eye = eye; eye(go); return False
     def greeted(self):
         """The choice is made: what is allowed starts at once."""
         self.first = False; badge.wait = 0.; self.save(); self.lit(); self.behind.look(); self.offer(self.remembered() if self.updates else None); self.fill_art(); self.learn(); self.look_feats(); self.ours() and self.check_updates()
@@ -7423,7 +7439,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             elif r["without"]: t.append(f"Nothing found for {some(r['without'])}. You can pick a picture yourself with Covers.")
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
-        threading.Thread(target=work, daemon=True).start()
+        self.seek_art(True, done)
     def about(self, g): return "  \u00b7  ".join(t for t in (*(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
     def spent(self, g):
         i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
@@ -7440,7 +7456,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if new: self.shelf.caption() if self.view in MOVING else self.tell_game()
             self.saves_told()
             GLib.timeout_add_seconds(4 if self.sync.moving else 20, lambda: self.win and self.watch_saves() and False)
-        self.seek_art(True, done)
+        threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
         g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
