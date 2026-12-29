@@ -1809,6 +1809,13 @@ WINGET = {RETRO: "Libretro.RetroArch", "net.pcsx2.PCSX2": "PCSX2Team.PCSX2", "in
 def winget():
     """Windows' own installer for programs, where it is there (Windows 11, and Windows 10 with App Installer)."""
     f = shutil.which("winget") or LOCAL + "/Microsoft/WindowsApps/winget.exe"; return f if SYS == "win" and os.path.lexists(f) else None
+TAKES = {RETRO: 600, "net.pcsx2.PCSX2": 150, "info.cemu.Cemu": 200, "org.ppsspp.PPSSPP": 80, "net.kuribo64.melonDS": 60, "app.xemu.xemu": 60, "org.azahar_emu.Azahar": 150}      # Windows: roughly how many MB each takes once installed. Its installer's list doesn't say, so these are round figures
+def takes(app):
+    """Windows: a sentence on how much room the emulator takes and how much its drive has left. Windows' installer puts programs on the drive Windows is on."""
+    d = (os.environ.get("SystemDrive") or "C:")[:2]
+    try: free = shutil.disk_usage(d + "/").free
+    except OSError: return ""
+    n = TAKES.get(app, 0) * 10 ** 6; return (f"It takes about {room(n)}. " if n else "") + f"Drive {d} has {room(free)} free" + (", which is not enough." if n and free < n * 1.5 else ".")
 def winget_get(app, stop):
     """Windows: winget fetches the emulator from its makers' own address, checks the file against its list and installs it. It asks nothing: the sheet before this said what happens. Ends when stop is set."""
     p = subprocess.Popen([winget(), "install", "--id", WINGET[app], "-e", "--source", "winget", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=0x08000000 | 0x04000000)
@@ -7944,7 +7951,7 @@ class Welcome:
         plus = f" All Games then adds the small part for {g['group']} games from RetroArch's own website." if cores else ""
         if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
         elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
-        elif SYS == "win" and app in WINGET and winget(): self.big_sheet(f"This game needs {name}. Get it?", f"{name} plays {g['group']} games. It's free. Windows' own installer gets it from the people who make it; Windows may ask once whether to allow that.{plus}{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), site(name), close)
+        elif SYS == "win" and app in WINGET and winget(): self.big_sheet(f"This game needs {name}. Get it?", f"{name} plays {g['group']} games. It's free. Windows' own installer gets it from the people who make it; Windows may ask once whether to allow that.{plus} {takes(app)}{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), site(name), close)
         elif SYS != "linux":
             top = EMUS[-1]; zipped = f"If the download is a zip file, open it and drag what is in it into the Emulators folder ({brief(top)}). All Games finds it there." if SYS == "win" else ""      # most of them have no installer for Windows
             def folder():
@@ -7960,8 +7967,8 @@ class Welcome:
         for s, (console, name, app, *_) in SYSTEMS.items(): app in WINGET and plays.setdefault(app, (name, []))[1].append(console)
         plays[RETRO] = "RetroArch", ["NES, Super Nintendo, Game Boy, PlayStation and many more"]
         def line(app, name, consoles):
-            here = installed(app); b = self.update_choice("Installed" if here else "Get it", lambda: self.get_app(app, name)); b.set_sensitive(not here); b.set_halign(Gtk.Align.START); b.text, b.about = name, ", ".join(dict.fromkeys(consoles)); told(b, f"{name}: {'installed' if here else 'get it'}"); return [b]
-        self.panel.open("Emulators", [[self.update_choice("Done", self.panel.close)], *(line(a, n, c) for a, (n, c) in sorted(plays.items(), key=lambda x: x[1][0].casefold()))], "The programs that play console games. They are free. Windows' own installer gets them from the people who make them; Windows may ask once whether to allow that. Others, like Dolphin, come from their websites: a game that needs one says so.", wide=560, fixed=1)
+            here = installed(app); b = self.update_choice("Installed" if here else "Get it", lambda: self.get_app(app, name)); b.set_sensitive(not here); b.set_halign(Gtk.Align.START); b.text, b.about = name, ", ".join(dict.fromkeys(consoles)) + ("" if here or not TAKES.get(app) else f". About {room(TAKES[app] * 10 ** 6)}"); told(b, f"{name}: {'installed' if here else 'get it'}"); return [b]
+        self.panel.open("Emulators", [[self.update_choice("Done", self.panel.close)], *(line(a, n, c) for a, (n, c) in sorted(plays.items(), key=lambda x: x[1][0].casefold()))], "The programs that play console games. They are free. Windows' own installer gets them from the people who make them; Windows may ask once whether to allow that. Others, like Dolphin, come from their websites: a game that needs one says so. " + takes(""), wide=560, fixed=1)
     def get_app(self, app, name):
         if self.getting: return
         stop = self.getting = threading.Event(); since = time.monotonic()
