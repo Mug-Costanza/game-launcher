@@ -5927,9 +5927,34 @@ def pads_plugged():
     try: lib = ctypes.windll.xinput1_4
     except OSError: return []
     return sorted((n for n in range(4) if lib.XInputGetState(n, ctypes.create_string_buffer(16)) == 0), key=lambda n: (n != DRIVER[0], n))
+PAD_OTHERS = ("info.cemu.Cemu", "net.rpcs3.RPCS3")                            # these start with no controller at all (Cemu) or on the keyboard (RPCS3), and name an Xbox controller by Windows' number alone
+CEMU_PAD = ((1, 13), (2, 12), (3, 15), (4, 14), (5, 8), (6, 9), (7, 42), (8, 43), (9, 4), (10, 5), (11, 0), (12, 1), (13, 2), (14, 3), (15, 6), (16, 7), (17, 39), (18, 45), (19, 44), (20, 38), (21, 41), (22, 47), (23, 46), (24, 40))      # Cemu's own first choice for an Xbox controller as the Wii U GamePad: (the GamePad's button, the controller's), in Cemu's numbers
+PS3_PAD = {"Left Stick Left": "LS X-", "Left Stick Down": "LS Y-", "Left Stick Right": "LS X+", "Left Stick Up": "LS Y+", "Right Stick Left": "RS X-", "Right Stick Down": "RS Y-", "Right Stick Right": "RS X+", "Right Stick Up": "RS Y+", "Start": "Start", "Select": "Back", "PS Button": "Guide", "Square": "X", "Cross": "A", "Circle": "B", "Triangle": "Y",
+           "Left": "Left", "Down": "Down", "Right": "Right", "Up": "Up", "R1": "RB", "R2": "RT", "R3": "RS", "L1": "LB", "L2": "LT", "L3": "LS"}      # RPCS3's own first choice for an Xbox controller, in its names
+def pad_others(app, home=None, pads=None, who=""):
+    """Cemu and RPCS3, before a game starts with a controller connected: the first player gets it, so nobody has to open the emulator's input settings. Only while nothing was ever chosen there: the file for it isn't there yet (in RPCS3 it may be empty). The emulator isn't open. home: its folder with settings, pads: Windows' numbers of the connected controllers; both are asked for if not given. Returns a line for the user or ""."""
+    if SYS != "win" or app not in PAD_OTHERS: return ""                       # both are told Windows' number of the controller; elsewhere they want a name that only they know
+    pads = pads_plugged() if pads is None else pads; home = home or emulator_home(app); who = who or app.rpartition(".")[2]
+    if not pads or not home or emulator_open(app, True): return ""
+    def blank(f): b = read_bytes(f); return b is None or not b.strip()
+    if app == "info.cemu.Cemu":
+        top = f"{home}/controllerProfiles"; f = f"{top}/controller0.xml"
+        try: there = os.listdir(top)
+        except OSError: there = []
+        if there: return ""                                                  # somebody was in Cemu's input settings already, or an older Cemu was
+        one = lambda name: f"\t\t<{name}>\n\t\t\t<deadzone>0.15</deadzone>\n\t\t\t<range>1</range>\n\t\t</{name}>\n"
+        new = ('<?xml version="1.0" encoding="UTF-8"?>\n<emulated_controller>\n\t<type>Wii U GamePad</type>\n\t<controller>\n\t\t<api>XInput</api>\n' + f"\t\t<uuid>{pads[0]}</uuid>\n\t\t<display_name>Controller {pads[0] + 1}</display_name>\n\t\t<rumble>0</rumble>\n" + one("axis") + one("rotation") + one("trigger")
+               + "\t\t<mappings>\n" + "".join(f"\t\t\t<entry>\n\t\t\t\t<mapping>{a}</mapping>\n\t\t\t\t<button>{b}</button>\n\t\t\t</entry>\n" for a, b in CEMU_PAD) + "\t\t</mappings>\n\t</controller>\n</emulated_controller>\n")
+        ini_write(f, new.encode(), True); return f"{who} now uses your controller"
+    top = f"{home}/config"; f = f"{top}/input_configs/global/Default.yml"
+    if os.environ.get("RPCS3_CONFIG_DIR") or any(os.path.exists(f"{top}/{n}") for n in ("InputConfigs", "custom_input_configs", "config_input.yml")): return ""      # its settings are somewhere else, or an older RPCS3 with other files was here
+    if any(not blank(os.path.join(d, n)) for d, _, l in os.walk(f"{top}/input_configs") for n in l): return ""      # somebody was in RPCS3's Pads settings already
+    new = 'Player 1 Input:\n  Handler: "XInput"\n' + f'  Device: "XInput Pad #{pads[0] + 1}"\n  Config:\n' + "".join(f'    {k}: "{v}"\n' for k, v in PS3_PAD.items()) + '  Buddy Device: ""\n'
+    ini_write(f, new.encode(), read_bytes(f) is None); return f"{who} now uses your controller"
 def pad_ready(g, cmd):
     """Before a console game starts, with controllers connected: its emulator is made to use them where it would still wait for the keyboard, the first for the first player and so on, so nobody has to open the emulator's settings. Only where no controller was ever chosen; what somebody set is left alone. (the command to start with, a line for the user or "")"""
     app = g.get("app"); pads = pads_plugged() if app in (DOLPHIN, PRIMEHACK, "net.pcsx2.PCSX2") and g.get("file") else []; many = len(pads); rank = {n: i for i, n in enumerate(sorted(pads))}; who = g.get("emulator") or "The emulator"; word = lambda n: "your controller" if n == 1 else f"your {n} controllers"
+    if app in PAD_OTHERS: return cmd, pad_others(app, who=who)
     if not many: return cmd, ""
     if app == "net.pcsx2.PCSX2":
         home = emulator_home(app); f = f"{home}/inis/PCSX2.ini"; b = read_bytes(f) if home else None
