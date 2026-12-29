@@ -2063,8 +2063,8 @@ def pc_program(d, n):
         level = below[:200]
     return best and best[1:]
 NOT_ON_A_DRIVE = {"windows", "programfiles", "programfilesx86", "programdata", "users", "systemvolumeinformation", "recovery", "perflogs", "msocache", "intel", "amd", "nvidia", "drivers", "windowsold", "documentsandsettings"}      # straight on a drive: Windows' own, and what launchers and Start menu entries cover (the user's folders are looked into on their own)
-GAME_PARTS = {"assets", "levels", "maps", "sprites", "sfx", "gfx", "music", "sounds", "sound", "textures", "tiles", "tilesets", "rooms", "scenes", "saves", "savegames"}      # folders a game that brings its own engine keeps beside its program
-GAME_LIBS = re.compile(r"(sdl[23]?(_\w+)?|raylib|openal32|soft_oal|fmod\w*|sfml-\w+(-\d)?|allegro[-\w.]*|love|glfw3?|irrklang|bass|steam_api(64)?|physfs|d3dx9_\d+)\.dll$", re.I)      # what such games are built on
+GAME_PARTS = {"assets", "data", "levels", "maps", "sprites", "sfx", "gfx", "music", "sounds", "sound", "textures", "tiles", "tilesets", "rooms", "scenes", "saves", "savegames"}      # folders a game that brings its own engine keeps beside its program
+GAME_LIBS = re.compile(r"(sdl[23]?(_\w+)?|raylib|openal32|soft_oal|fmod\w*|sfml-\w+(-\d)?|allegro[-\w.]*|love|glfw3?|irrklang|bass|steam_api(64)?|physfs|d3dx9_\d+)\.dll$|^lime\.ndll$|^save[\w -]*\.(ini|dat|sav|json)$|\.sav$", re.I)      # what such games are built on
 NOT_PLAIN = re.compile(r"(mgba|dolphin|pcsx2|retroarch|citra|cemu|ryujinx|yuzu|rpcs3|ppsspp|duckstation|xemu|xenia|melonds|snes9x|desmume|project64|mupen|rmg|visualboyadvance|vba|dosbox|scummvm|flycast|azahar|primehack|vita3k|ffmpeg|ffplay|obs|vlc|mpv|blender|godot|unity|unrealeditor|launcher)", re.I)
 def plain_game(folder, x, dirs, files):
     """Is this program, in its folder, a game that was made without one of the big engines? Told with care, since a wrong yes puts a tool among the games: GameMaker, Ren'Py, RPG Maker and LÖVE by their own files; otherwise the program has to be called like its folder and have two of a game's folders beside it, or one of them and a library games are built on."""
