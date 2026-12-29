@@ -101,7 +101,7 @@ def steamgriddb(e):
     return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
 def microsoft_store(e):
     """Microsoft's store also lists many PC games that came from another store, each with a wide picture: the game of exactly this name. Nothing for a game from itch.io's website, where small games share names with large ones."""
-    if e["system"] or e["id"].startswith(("itch:", "offer:")) and not e.get("on_steam"): return []
+    if e["system"] or e["id"].startswith(("itch:", "gamejolt:", "offer:")) and not e.get("on_steam"): return []
     bare = lambda t: re.sub(r"[\W_]+", "", re.sub(r"\(Game Preview\)|\s-\sXbox$|[\u2122\u00ae\ufffd]", "", str(t)).casefold()); name = bare(e["name"])
     if len(name) < 3: return []
     d = json.loads(fetch("https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?" + urllib.parse.urlencode({"market": "US", "languages": "en-US", "query": e["name"], "productFamilyNames": "games"})) or "{}")
@@ -126,12 +126,22 @@ def itch_page(e):
     """A game's own page on itch.io, where it is known (a download that Windows noted the address of): its cover, its screenshots as wide pictures, its title and who made it. Such a game is first called like its address.
     The title is kept for the launcher, and with it the game's number on Steam, once find() has seen that the same people have it there: many small games share a name with another one."""
     u = e.get("page") or ""
+    if u.startswith("https://gamejolt.com/"): return gamejolt_page(e)
     if not re.fullmatch(r"https://[a-z0-9-]+\.itch\.io/[a-z0-9_-]+", u): return []
     page = (fetch(u, 400000) or b"").decode("utf-8", "replace"); meta = lambda k: (re.search(r'<meta[^>]*property="og:%s"[^>]*content="([^"<>]+)"' % k, page) or re.search(r'<meta[^>]*content="([^"<>]+)"[^>]*property="og:%s"' % k, page) or [0, ""])[1]
     import html; pic = html.unescape(meta("image")); d = json.loads(fetch(u + "/data.json", 1 << 20) or "{}") if page else {}; title = d.get("title"); title = " ".join(title.split())[:120] if isinstance(title, str) else ""      # the page's own heading has "by ..." after it
     e["by"] = [u.split("//")[1].split(".")[0]] + [str(a.get("name")) for a in d.get("authors") or [] if isinstance(a, dict)]; at = page.find("screenshot_list"); shots = [html.unescape(x) for x in re.findall(r'<a[^>]*href="(https://img\.itch\.zone/[^"<>]+)"', page[at:at + 20000])][:4] if at >= 0 else []
     if title: e["name"] = title; itch_note(u, title)                         # the other sources are asked for the real title
     return [{"source": "itch.io", "title": title or e["name"], "p": pic, "_heroes": shots}] if pic.startswith("https://img.itch.zone/") else []
+def gamejolt_page(e):
+    """The same for a game from Game Jolt: what its page says openly about it, with its picture and the wide one above the page."""
+    m = re.fullmatch(r"https://gamejolt\.com/games/[\w-]+/(\d{1,12})", e.get("page") or "")
+    if not m: return []
+    g = (json.loads(fetch("https://gamejolt.com/site-api/web/discover/games/" + m[1], 1 << 20) or "{}").get("payload") or {}).get("game") or {}; title = g.get("title"); title = " ".join(title.split())[:120] if isinstance(title, str) else ""
+    at = lambda k: urllib.parse.quote(u, safe=":/") if isinstance(u := (g.get(k) or {}).get("img_url") if isinstance(g.get(k), dict) else None, str) and u.startswith("https://i.gjcdn.net/") else ""
+    d = g.get("developer") if isinstance(g.get("developer"), dict) else {}; e["by"] = [str(d[k]) for k in ("username", "name", "display_name") if d.get(k)]; pic, hero = at("thumbnail_media_item"), at("header_media_item")
+    if title: e["name"] = title; itch_note(e["page"], title)
+    return [{"source": "Game Jolt", "title": title or e["name"], "p": pic, "_heroes": [hero] if hero else []}] if pic else []
 def itch_note(page, title=None, steam=None):
     try: names = json.load(open(L.ITCH_NAMES, encoding="utf-8"))
     except (OSError, ValueError): names = {}
