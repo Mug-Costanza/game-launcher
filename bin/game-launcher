@@ -7347,7 +7347,7 @@ class Welcome:
         """The second sheet: what may come from the internet. Only once there are games; closing it in any way means what its switches show. The one about sound comes after it."""
         if not self.win or not self.first or self.choosing or all(g["group"] == "Emulators" for g in self.games): return False
         if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.consent); return False
-        self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": self.trails, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
+        self.choosing = True; p = self.panel; now = {"fetch": self.fetch, "online": self.online, "trails": True, "updates": self.updates};      # trailers start switched on in this sheet, like the rest; it is the first start, so nobody has switched them off lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
         about = {"fetch": ("Covers and pictures", "They take about 1 MB of disk space per game."), "online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
                  "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Nothing is saved, but each one uses your internet connection."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
         if SYS != "linux" and not self.ours(): del about["updates"]         # a newer version is a new download there
