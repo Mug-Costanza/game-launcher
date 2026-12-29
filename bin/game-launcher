@@ -5398,9 +5398,35 @@ class Updates:
         e = Gtk.Entry(text=self.search.get_text()); e.connect("changed", lambda *_: self.search.set_text(e.get_text())); p = self.panel; k = PADS.get(self.kind, {})
         p.open("Search your games", [[e], [self.update_choice("Done", p.close), self.update_choice("Clear", lambda: e.set_text(""))]], "The games change as you type." + (f" {k['random']} deletes a letter, {k['favorite']} makes a space." if k.get("random") and k.get("favorite") else ""), entry=e, ok=p.close, wide=560)
         if p.board: [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]; e.set_position(-1); p.board.get_mapped() and p.aim(p.board.rows[1][0])
+    def epic_watch(self, g):
+        """A game that the Epic Games Launcher is installing: how far it is shows in the bar over the games, as for Steam's, until it is whole and moves to Epic Games' section."""
+        name = g["id"].partition("epic:")[2]; me = self.epic_me = object(); began = time.monotonic(); was = [None]; q = self.seek
+        def free(): return not getattr(self, "seeking", False) and not getattr(self, "gauged", False)
+        def clear(): free() and (q.hide(), q.word.set_max_width_chars(44), q.word.set_width_chars(44))
+        def look():
+            try: r = epic_coming(name)
+            except Exception as e: print("Epic's downloads:", repr(e), file=sys.stderr); r = (None, False)
+            GLib.idle_add(tell, *r)
+        def tell(x, whole):
+            if self.epic_me is not me or not self.win: return False
+            if not x:
+                if not whole and time.monotonic() - began < 40: GLib.timeout_add(3000, tick); return False      # the launcher hasn't written it down yet
+                clear(); self.epic_me = None; self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
+            have, all_, going = x; part = min(have / all_, .999) if all_ else 0; now = time.monotonic(); k = "epic:" + name
+            if not hasattr(self, "flowing"): self.flowing = {}
+            if was[0] and now > was[0][0]: v = max(0, have - was[0][1]) / (now - was[0][0]); self.flowing[k] = v if not self.flowing.get(k) else .6 * self.flowing[k] + .4 * v
+            was[0] = (now, have); flow = going and self.flow_of(k, part, all_); text = f"Installing {g['name']}" + (f"  \u00b7  {int(part * 100)}% of {room(all_)}" if all_ else "") + ("" if going else "  \u00b7  waiting") + (flow and "  \u00b7  " + flow or "")
+            if free(): q.word.set_max_width_chars(96); q.word.set_width_chars(-1); q.word.set_text(text); q.bar.set_fraction(part); q.show(); self.say("")
+            else: self.say(text)
+            GLib.timeout_add(4000, tick); return False
+        def tick():
+            if self.epic_me is not me or not self.win: return False
+            threading.Thread(target=look, daemon=True).start(); return False
+        GLib.timeout_add(2500, tick)
     def epic_install(self, g):
         """A game of Epic's that isn't installed: the launcher is opened at its installation, its question is read from its window and asked here instead, and the answer is pressed there. Where the question can't be read, the launcher is left in front as before."""
         if getattr(self, "epic_busy", False): return
+        if getattr(self, "epic_me", None): self.say("Epic Games is installing a game. How far it is shows down here", 5); return
         self.epic_busy = True; self.say(f"Asking Epic Games about {g['name']}\u2026", 30)
         try: spawn(g["cmd"])
         except OSError as e: self.epic_busy = False; self.say(f"Epic Games couldn't open: {e.strerror}.", 5); return
@@ -5409,7 +5435,7 @@ class Updates:
                 ok = False
                 try: ok = epic_answer(plan)
                 except Exception as e: print("Epic's question:", repr(e), file=sys.stderr)
-                GLib.idle_add(lambda: (self.front_again(), self.say((f"Epic Games is installing {g['name']}. It moves to Epic Games' section when it is whole" if plan is not None else f"{g['name']} is not installed") if ok else f"Epic Games didn't take the answer. Its window has the question for {g['name']}", 8)) and False)
+                GLib.idle_add(lambda: (self.front_again(), self.say((f"Epic Games is installing {g['name']}. How far it is shows down here" if plan is not None else f"{g['name']} is not installed") if ok else f"Epic Games didn't take the answer. Its window has the question for {g['name']}", 8), ok and plan is not None and self.epic_watch(g)) and False)
             threading.Thread(target=work, daemon=True).start()
         def ask(q):
             self.epic_busy = False
@@ -10250,6 +10276,24 @@ def page_press(hwnd, p):
     pt = W.POINT(x.value + w.value // 2, y.value + h.value // 2); u.ScreenToClient(W.HWND(hwnd), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(hwnd), ctypes.byref(r))
     if not (0 <= pt.x < r.right and 0 <= pt.y < r.bottom): return False
     at = (pt.y << 16) | (pt.x & 0xFFFF); u.PostMessageW(W.HWND(hwnd), 0x200, 0, at); time.sleep(.12); u.PostMessageW(W.HWND(hwnd), 0x201, 1, at); time.sleep(.06); u.PostMessageW(W.HWND(hwnd), 0x202, 0, at); return True
+def epic_coming(name):
+    """What the Epic Games Launcher's own list of downloads says about a game it is installing: (how many bytes there are on the disk by now, how many it will be, is it going on rather than waiting or paused), or None if it isn't in that list. The second: is it whole, by the launcher's diary."""
+    new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2"; op = None; whole = False
+    try: op = next((o for o in json_in(new + "/download/queue.json")["operations"] if isinstance(o, dict) and (o.get("app_id") or {}).get("appName") == name and o.get("kind") in ("Install", "Update")), None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    try:
+        for line in open(new + "/installations.jsonl", encoding="utf-8", errors="replace"):
+            try: d = json.loads(line)
+            except ValueError: continue
+            if isinstance(d, dict) and d.get("artifactId") == name: whole = d.get("complete") is True and not d.get("removed")
+    except OSError: pass
+    if not op: return None, whole
+    have = 0
+    for top, _, files in os.walk(str(op.get("dir") or "")):
+        for x in files:
+            try: have += os.path.getsize(os.path.join(top, x))
+            except OSError: pass
+    return (have, op.get("expected_bytes") if isinstance(op.get("expected_bytes"), int) else 0, op.get("state") == "Active"), whole
 def epic_asks(wait=0.):
     """The question the Epic Games Launcher asks before it installs a game, read from its window: {"title", "at": where it goes, "desk": a shortcut on the desktop, "down", "need", "free": sizes as it words them}, with "page" and "parts" for epic_answer; None if it doesn't ask (within wait seconds). Only a page with that question's own parts counts."""
     end = time.monotonic() + wait
