@@ -4183,6 +4183,12 @@ class Deeds(Gtk.Box):
         g = g or self.who()
         if not g: return
         b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
+        sale = (tuple(g["tag"]) if g.get("tag") else None, g.get("rate") if g["group"] in ASIDE else None) if getattr(self, "priced", True) else (None, None)      # a sale's price and what players say, beside the buttons: in List the page has them already
+        if sale != getattr(self, "sale_", (None, None)):
+            self.sale_ = sale; hasattr(self, "sale") and self.sale.destroy(); q = self.sale = Gtk.Box(spacing=14, valign=Gtk.Align.CENTER, no_show_all=True); self.pack_start(q, False, False, 0); self.reorder_child(q, 0)
+            if sale[0]: q.add(price_tag(sale[0], True))
+            if isinstance(sale[1], (int, float)) and not isinstance(sale[1], bool): w = stars(int(sale[1]), "liked it", 0); w.get_children()[-1].destroy(); q.add(w)
+            q.set_visible(bool(q.get_children())); [w.show_all() for w in q.get_children()]
         if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new and word != "Play" else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(170, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
         if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%" + (self.app.flow_of(get, short=True) and "  \u00b7  " + self.app.flow_of(get, short=True))))
@@ -4193,7 +4199,7 @@ class Page(Gtk.Box):
     def __init__(self, app):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.before = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
         self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); over = Gtk.Overlay(); over.add(self.area); self.pack_start(over, True, True, 0)
-        self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Deeds(app, lambda: self.g); over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = low.all; self.sheet = None
+        self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Deeds(app, lambda: self.g); low.priced = False; over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = low.all; self.sheet = None
         self.fits = 0; self.connect("size-allocate", lambda _w, a: a.width != self.fits and self.g and GLib.idle_add(lambda: self.g and self.which(self.g) and False)); self.facts = Gtk.Box(spacing=36); line = Gtk.Box(spacing=24); line.add(self.facts); self.tally = self.buttons["tally"] = Tally(app); line.add(self.tally); self.shots = Gtk.Box(spacing=10, no_show_all=True); self.shot_for = None; self.rated = {}; self.low.add(self.shots); self.low.add(line)
         for w in (over, self.low): w.show_all()
         self.show()
