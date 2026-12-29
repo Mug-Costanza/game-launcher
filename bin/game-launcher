@@ -2855,7 +2855,7 @@ class Covers(Gtk.Box):
         if self.mode == "shelf": last = max(0, (N - 1) // self.cols); return last / 2 if last < 2 else max(.42, min(i // self.cols, last - .42))
         if self.mode == "grid":                                               # how far down the top of the window is, in covers' heights: it moves only as far as it takes to see the chosen game's row, with its name and with its section's title
             if not N: return 0.
-            rows, _, total, U, pitch = self.rows_now(); y, s0, _ = rows[self.row_of(i)]; up = y - self.HEAD - .07 if any(a == s0 for a, _ in self.rows_now()[1]) else y - .07; down = y + pitch - .03; top = up if up < self.gtop else down - U if down > self.gtop + U else self.gtop; top = max(0., min(top, total - U))
+            rows, _, total, U, pitch = self.rows_now(); r = self.row_of(i); y, s0, _ = rows[r]; up = y + self.plan[5][r] - (self.HEAD + .07 if any(a == s0 for a, _ in self.rows_now()[1]) else .07); down = y + pitch - .03; top = up if up < self.gtop else down - U if down > self.gtop + U else self.gtop; top = max(0., min(top, total - U))
             if own: self.gtop = top
             return top
         return float(i // 12)
@@ -3077,13 +3077,14 @@ class Covers(Gtk.Box):
         """Grid's rows: for each how far down it is (in covers' heights), its first game and how many it has; then the sections' titles as (first game, how far down); how high all of it is, how high the window, and how far apart rows are."""
         w, h = (max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height())) if self.area else (1, 1); N = len(self.games); key = w, h, N, Cover.BOX, tuple(self.heads)
         if not self.plan or self.plan[0] != key:
-            W_, H_ = Cover.BOX; px = float(H_); cols = max(1, (w - 24 + 18) // (W_ + 18)); pitch = (H_ + 46 + 18) / px; rows, heads, y, i = [], [], 14 / px, 0
+            W_, H_ = Cover.BOX; px = float(H_); cols = max(1, (w - 24 + 18) // (W_ + 18)); pitch = (H_ + 46 + 18) / px; rows, heads, y, i = [], [], 14 / px, 0; lows = []
             for title, n in (self.heads if sum(n for _, n in self.heads) == N else [("", N)]):
                 if not n: continue
                 if title: heads.append((i, y)); y += self.HEAD
-                for a in range(i, i + n, cols): rows.append((y, a, min(cols, i + n - a))); y += pitch
+                for a in range(i, i + n, cols):                               # a row is as high as its highest cover: a row of wide boxes (Nintendo 64, Super Nintendo) had a hole above it. Covers stand on the row's bottom line, so such a row starts higher by what it lacks
+                    m = min(cols, i + n - a); low = 1 - max(min(1., W_ / px / self.ratio(g)) for g in self.games[a:a + m]); rows.append((y - low, a, m)); lows.append(low); y += pitch - low
                 i += n
-            self.plan = key, (rows, heads, y, h / px, pitch), cols, [r[1] for r in rows], {a: t for (a, _), (t, n) in zip(heads, [x for x in self.heads if x[1] and x[0]])}
+            self.plan = key, (rows, heads, y, h / px, pitch), cols, [r[1] for r in rows], {a: t for (a, _), (t, n) in zip(heads, [x for x in self.heads if x[1] and x[0]])}, lows
         return self.plan[1]
     def row_of(self, i): self.rows_now(); return max(0, bisect.bisect_right(self.plan[3], i) - 1)
     def at_grid(self, w, h):
