@@ -5738,7 +5738,7 @@ def articles(titles):
     for n in range(0, len(titles), 20):
         for p in (ask("wiki", prop="extracts", exintro=1, explaintext=1, exlimit=20, titles="|".join(titles[n:n + 20])).get("query") or {}).get("pages") or []: out[p.get("title")] = words(p.get("extract"), 700)
     return out
-def ask_store(n): return ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True}}))
+def ask_store(n): return ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True, "include_release": True}}))
 def store_film(x):
     """Where the first trailer of something in Steam's store is, below TRAILERS."""
     for v in (x.get("trailers") or {}).get("highlights") or []:
@@ -5882,7 +5882,9 @@ def look_films(games, web):
     for x in ((ask_store(sorted(set(named.values()))).get("response") or {}).get("store_items") or []) if named else []:
         b = x.get("basic_info") or {}; made = {same(str(m.get("name") or "")) for k in ("developers", "publishers") for m in b.get(k) or [] if isinstance(m, dict)} - {""}
         for i in (i for i, a in named.items() if a == x.get("appid")):
-            if i in theirs and not any(a == c or len(a) > 3 and len(c) > 3 and (a in c or c in a) for a in made for c in theirs[i]): continue
+            if i in theirs and not any(a == c or len(a) > 3 and len(c) > 3 and (a in c or c in a) for a in made for c in theirs[i]):
+                g = next(g for g in games if g["id"] == i); when = (x.get("release") or {}).get("steam_release_date"); y = web.get(i, {}).get("year")      # other names for its makers, as when a studio's name came later: a name of three words or more that came out within a year of Steam's is the same game
+                if not (len(searched(g).split()) >= 3 and isinstance(when, int) and when > 0 and y and abs(time.gmtime(when).tm_year - y) <= 1): continue
             t = store_film(x); t and out[i].update(trailer=t); t = words((x.get("basic_info") or {}).get("short_description"), 700); t and not web.get(i, {}).get("text") and out[i].update(text=t, source="Steam")
     for g in games:
         i = g["id"]; x = mine.get(i, {}); f = out[i].get("trailer") or next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
@@ -6403,10 +6405,10 @@ class Behind:
         g = a.here(); return g if g and (self.pictured(g) or self.filmy(g)) else None
     def filmy(self, g): a = self.app; return a.trails and a.view in a.screens and a.has_trailer(g) and time.monotonic() - self.bad.get(g["id"], -999) > 300
     def pictured(self, g):
-        """This view has the game's wide picture behind the covers, as List has it anyway; a trailer comes over it later where those are on."""
+        """This view has the game's wide picture behind the covers, as List and Spotlight have it anyway; a trailer comes over it later where those are on. Spotlight got it a second time from here, a little higher than its own: the picture jumped."""
         a = self.app
         g.get("banner") and a.fetch_wide(g)
-        if a.view not in a.backs or a.view == "list" or not hero(g) or time.monotonic() - self.bad.get(g["id"], -999) < 300: return False
+        if a.view not in a.backs or a.view in ("list", "spotlight") or not hero(g) or time.monotonic() - self.bad.get(g["id"], -999) < 300: return False
         if a.films is None: a.films = player() or False                      # the part that plays trailers also brings the picture to the graphics card, and may not be there yet
         return bool(a.films)
     def free(self): a = self.app; return not (a.panel.get_visible() or a.menu.get_visible() or a.guide.get_visible() or a.starting or a.film or a.saver.on or a.saver.locked or a.saver.hidden or a.shelf.spin)
@@ -6478,6 +6480,7 @@ class Behind:
         d = cairo.Context(s[0]); d.set_operator(cairo.OPERATOR_SOURCE); d.set_source_surface(pic); d.paint(); a < 1 and c.push_group(); c.save(); c.rectangle(0, 0, w, h); c.clip(); c.translate((w - W_ * k) / 2, (h - H_ * k) / 2); c.scale(k, k); c.set_source_surface(s[0]); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore(); c.set_source_surface(veil); c.paint()
         if a < 1: c.pop_group_to_source(); c.paint_with_alpha(a)
 LINGER = (.2, "No wait"), (1.2, "1 s"), (3, "3 s"), (5, "5 s"), (10, "10 s")                                # how long a game has to be rested on until its trailer comes
+RELOOK = 1798600000   # itch.io and Game Jolt games that got no trailer before the end of 2026 are asked about once more: the game on Steam was not recognized as theirs then
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}; FILM_AGO = 30 * 86400                              # after this long a game is asked about again, sooner if nothing was found
 def page_facts(page):
     """What a game's own page on itch.io or Game Jolt says about it: what it is, who made it, when it came out, and its description. {} where the page says nothing. Raises OSError when it can't be reached."""
@@ -6586,7 +6589,7 @@ class Details:
                     try: f = page_facts(p)
                     except (OSError, ValueError) as e: print("page:", repr(e)[:120], file=sys.stderr); continue
                     web = {**web, i: {**fine({**web.get(i, {}), **f}), "paged": p + " 2"}}; keep(web, disk); time.sleep(1)
-                l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
+                l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO if not g["id"].startswith(("itch:", "gamejolt:")) or web[g["id"]].get("looked", 0) > RELOOK else 0)]
                 for k in range(0, len(l), 5):
                     if not here(): return
                     some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
