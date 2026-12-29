@@ -753,7 +753,7 @@ def windows_app(dirs, exes):
     """An emulator's program: where its installer puts it, unpacked in one of the usual places or in the emulator folders, or on the PATH."""
     import shutil
     drive = os.environ.get("SystemDrive", "C:") + "/"
-    for top in (*EMUS, PF, PF86, LOCAL + "/Programs", LOCAL, drive, HOME, HOME + "/scoop/apps", *(x + "/steamapps/common" for x in steam_folders())):
+    for top in (*EMUS, PF, PF86, LOCAL + "/Programs", LOCAL, LOCAL + "/Microsoft/WinGet/Packages", drive, HOME, HOME + "/scoop/apps", *(x + "/steamapps/common" for x in steam_folders())):
         t = glob.escape(top.rstrip("/"))
         for d in (*(f"{t}/{d}{deep}" for d in dirs.split() for deep in ("", "/*")), *([t] if top in EMUS else [])):
             for e in exes.split():
@@ -1701,6 +1701,18 @@ CORE_SITE = "https://buildbot.libretro.com/nightly/linux/x86_64/latest/"; FLATHU
 BIOS = "the console's own start-up file, called a BIOS", "your own console"
 THEIRS = {**dict.fromkeys("ps2 xbox ps1 saturn segacd pcecd 3do neogeocd fds cdi intv coleco channelf odyssey2 atari5200".split(), BIOS), "ps3": ("the PlayStation 3's system software", "Sony's website"), "switch": ("the console's keys and system software", "your own Switch"), "neogeo": ("the console's own start-up file, neogeo.zip", "your own Neo Geo")}      # what only the user can have
 RETRO_SYSTEM = f"{HOME}/.var/app/{RETRO}/config/retroarch/system"            # where RetroArch looks for those
+WINGET = {RETRO: "Libretro.RetroArch", "net.pcsx2.PCSX2": "PCSX2Team.PCSX2", "info.cemu.Cemu": "Cemu.Cemu", "org.ppsspp.PPSSPP": "PPSSPPTeam.PPSSPP", "net.kuribo64.melonDS": "melonDS.melonDS", "app.xemu.xemu": "xemu-project.xemu", "org.azahar_emu.Azahar": "AzaharEmu.Azahar"}      # Windows: what its own installer, winget, has of them in a current version (its Dolphin is from 2016, and it has no RPCS3, Flycast, RMG or Ryujinx)
+def winget():
+    """Windows' own installer for programs, where it is there (Windows 11, and Windows 10 with App Installer)."""
+    f = shutil.which("winget") or LOCAL + "/Microsoft/WindowsApps/winget.exe"; return f if SYS == "win" and os.path.lexists(f) else None
+def winget_get(app, stop):
+    """Windows: winget fetches the emulator from its makers' own address, checks the file against its list and installs it. It asks nothing: the sheet before this said what happens. Ends when stop is set."""
+    p = subprocess.Popen([winget(), "install", "--id", WINGET[app], "-e", "--source", "winget", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=0x08000000 | 0x04000000)
+    threading.Thread(target=lambda: (stop.wait(), p.poll() is None and p.terminate()), daemon=True).start(); out = p.stdout.read()
+    if p.wait() and not stop.is_set():
+        print("winget:", out[-1500:], file=sys.stderr)
+        if re.search(r"0x80072ee7|0x80072efd|InternetOpenUrl|No internet|network", out, re.I): raise OSError(0, "offline")
+        raise Trouble("Windows' installer couldn't set it up. Its website has it too.")
 def lacking(g):
     """What has to be installed before this game can start: (the emulator or "", RetroArch's cores that would do), or None if it is all there."""
     s = g.get("system"); app = g.get("app"); FOUND.clear()
@@ -4018,6 +4030,7 @@ class Extras:
             ("Screensaver", "Your games drift by when you're away", away(dict(RESTS)[self.rest] + "\u2026", self.saver_panel))]
         if k == "sound": return self.sound_lines(pick, flip, away)
         if k == "games": top = brief(rom_folder()); return [("Sort by", "In every view", pick(self.orders, [(k, n, "", lambda k=k: self.arrange(k)) for k, n in ORDERS])),
+            *([("Emulators", "The programs that play console games", away("Get one\u2026", self.emulators_panel))] if SYS == "win" and winget() else []),
             ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], [button("Open", "Shows it in your files", lambda: (self.panel.close(), self.open_roms())), *away("Change\u2026", self.roms_panel)]),
             *([("Tabs at the top", f"{len(self.shut)} {'is' if len(self.shut) == 1 else 'are'} put away: " + ", ".join(sorted(self.shut)), [button("Show all", "", self.open_tabs)])] if self.shut else []),
             ("Save syncing", "Emulator saves on your other computers", away("Set up\u2026", self.saves_panel)),
@@ -7624,6 +7637,7 @@ class Welcome:
         what, source = THEIRS.get(s, ("", "")); then = " Then " + (f"{name or 'RetroArch'} opens, and you give it one file that only you have." if app != RETRO else "All Games shows you where to put one file that only you have.") if what else " Then the game starts by itself."; own = f"{g['group']} games also need {what}. It comes from {source}; All Games can't get it." if what else ""
         if not app: self.big_sheet("This game needs Xenia", "Xenia plays Xbox 360 games. It has no easy installer for Linux, so All Games can't set it up for you.", "", site("Xenia"), close)
         elif not name: self.big_sheet("This game needs one more part. Get it?", f"RetroArch plays {g['group']} games with a small extra part, a so-called core. It's free and comes from RetroArch's own website.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), close)
+        elif SYS == "win" and app in WINGET and winget(): self.big_sheet(f"This game needs {name}. Get it?", f"{name} plays {g['group']} games. It's free. Windows' own installer gets it from the people who make it; Windows may ask once whether to allow that.{then}", own, ("Get it", lambda: self.get_emulator(g, *need)), site(name), close)
         elif SYS != "linux":
             top = EMUS[-1]; zipped = f"If the download is a zip file, open it and drag what is in it into the Emulators folder ({brief(top)}). All Games finds it there." if SYS == "win" else ""      # most of them have no installer for Windows
             def folder():
@@ -7633,6 +7647,36 @@ class Welcome:
         elif not shutil.which("flatpak"): self.big_sheet(f"This game needs {name}", f"{name} plays {g['group']} games. It's free, but All Games gets it with a program called Flatpak, and that isn't on this computer yet.", own, ("How to get Flatpak", lambda: (self.panel.close(), self.visit("https://flatpak.org/setup/"))), site(name), close)
         else: self.big_sheet(f"This game needs {name}. Install it?", f"{name} plays {g['group']} games. It's free. Getting it can take several minutes.{then}", own, ("Install", lambda: self.get_emulator(g, *need)), close)
         return True
+    def emulators_panel(self):
+        """Windows, from the settings: the emulators that Windows' own installer has, to get one before any game asks for it."""
+        self.settle(); FOUND.clear(); plays = {}
+        for s, (console, name, app, *_) in SYSTEMS.items(): app in WINGET and plays.setdefault(app, (name, []))[1].append(console)
+        plays[RETRO] = "RetroArch", ["NES, Super Nintendo, Game Boy, PlayStation and many more"]
+        def line(app, name, consoles):
+            here = installed(app); b = self.update_choice("Installed" if here else "Get it", lambda: self.get_app(app, name)); b.set_sensitive(not here); b.set_halign(Gtk.Align.START); b.text, b.about = name, ", ".join(dict.fromkeys(consoles)); told(b, f"{name}: {'installed' if here else 'get it'}"); return [b]
+        self.panel.open("Emulators", [[self.update_choice("Done", self.panel.close)], *(line(a, n, c) for a, (n, c) in sorted(plays.items(), key=lambda x: x[1][0].casefold()))], "The programs that play console games. They are free. Windows' own installer gets them from the people who make them; Windows may ask once whether to allow that. Others, like Dolphin, come from their websites: a game that needs one says so.", wide=560, fixed=1)
+    def get_app(self, app, name):
+        if self.getting: return
+        stop = self.getting = threading.Event(); since = time.monotonic()
+        def halt():
+            if time.monotonic() < since + 1.5: return
+            stop.set(); self.getting = None; self.panel.up = None; self.panel.close(); self.say("Canceled.", 3)
+        def sheet():
+            self.big_sheet(f"Installing {name}", f"Getting {name} from the internet\u2026", "This can take several minutes. You can do something else meanwhile.", ("Cancel", halt), up=lambda: self.getting is stop and sheet()); p = self.panel
+            bar = self.gauge = Gtk.ProgressBar(margin_top=2, margin_bottom=12, pulse_step=.08); bar.sure = True; box = p.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show(); GLib.timeout_add(120, lambda: self.getting is stop and self.gauge is bar and bool(self.win) and (bar.pulse(), True)[1])
+        def work():
+            e = None
+            try: winget_get(app, stop)
+            except Exception as x: e = x
+            self.soon(done, e)
+        def done(e):
+            if self.getting is not stop or not self.win: return False
+            self.getting = None; self.panel.up = None; stop.set(); FOUND.clear()
+            if e or not installed(app):
+                print("emulator:", repr(e), file=sys.stderr); why = str(e) if isinstance(e, Trouble) else "There isn't enough space on the disk." if isinstance(e, OSError) and e.errno in (28, 122) else OFFLINE if isinstance(e, OSError) else "It was installed, but All Games can't find it. Try Refresh." if not e else "Something went wrong. Try again later."
+                self.big_sheet(f"{name} couldn't be installed", why, "Your games and everything else stay as they were.", ("Close", self.panel.close)); return False
+            self.panel.close(); self.say(f"{name} is here", 5); self.refresh(); return False
+        sheet(); threading.Thread(target=work, daemon=True).start()
     def get_emulator(self, g, name, cores):
         """Flathub's version, for this user only, so without a password; and the core. Only the Cancel button stops it, not a click beside the sheet."""
         if self.getting: return
@@ -7651,8 +7695,9 @@ class Welcome:
         def work():
             e = None
             try:
-                if name: flatpak(stop, tell, "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB)
-                if name and not stop.is_set(): flatpak(stop, tell, "install", "--user", "--noninteractive", "flathub", g["app"])
+                if name and SYS == "win": winget_get(g["app"], stop)
+                elif name: flatpak(stop, tell, "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB)
+                if name and SYS == "linux" and not stop.is_set(): flatpak(stop, tell, "install", "--user", "--noninteractive", "flathub", g["app"])
                 if cores and not stop.is_set(): get_core(cores, stop)
             except Exception as x: e = x
             self.soon(done, e)
