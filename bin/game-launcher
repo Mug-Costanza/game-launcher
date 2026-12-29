@@ -917,11 +917,14 @@ MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d,
     ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""),
     ("pico8", "pico8 pico-8", "PICO-8", "", ".p8 .p8.png", "retro8 fake08", ""), ("dos", "dos msdos ms-dos pc-dos dosbox", "DOS", "DOS", ".m3u .dosz .zip .cue .chd .iso .img .ima .vhd", "dosbox_pure", ""))}
 if SYS == "mac" or SYS == "win" and not emulator(SYSTEMS["n64"][2]): MORE["n64"] = (["n64"], "Nintendo 64", "Nintendo - Nintendo 64", (".z64", ".n64", ".v64"), ["mupen64plus_next", "parallel_n64"], [])      # RMG doesn't exist for the Mac. Windows' own installer doesn't have it: where it isn't there, RetroArch plays them, which "Get it" can fetch. Looked at once, at the start
+if SYS == "win":                                                             # the same for these three, whose own emulator is the better one: only where that is missing
+    for k, box, parts in (("gc", "Nintendo - GameCube", "dolphin"), ("wii", "Nintendo - Wii", "dolphin"), ("ps2", "Sony - PlayStation 2", "pcsx2")):
+        if not emulator(SYSTEMS[k][2]): MORE[k] = ([k], SYSTEMS[k][0], box, SYSTEMS[k][3], [parts], [])
 FOUND.clear()
 def cores(): return {"linux": lambda: CORES, "mac": lambda: HOME + "/Library/Application Support/RetroArch/cores/", "win": lambda: os.path.dirname(emulator(RETRO) or "") + "\\cores\\"}[SYS]()
 LIB = {"linux": ".so", "mac": ".dylib", "win": ".dll"}[SYS]
 for k, (d, n, _box, e, _cores, own) in MORE.items():
-    app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, [])
+    app = own[0] if own else RETRO; SYSTEMS[k] = (n, OTHERS.get(app, ("RetroArch",))[0], app, e, SYSTEMS[k][4] if k in SYSTEMS else [])
 def own_roms():
     """The ROMs folder that the user chose, or nothing."""
     d = read(DATA + "/roms-folder").strip("\n"); return d if os.path.isabs(d) and "\0" not in d else ""
