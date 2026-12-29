@@ -8980,7 +8980,7 @@ class Welcome:
     def fill_art(self):
         """Look for what is missing, once, if that is wanted. Linux has a timer that looks every day, so there only if a cover is missing; elsewhere this is the only time, so also for sharper and wide pictures."""
         if self.first or not self.fetch or self.arted or not any(x["group"] != "Emulators" and (SYS != "linux" or not x["cover"]) for x in self.games): return
-        if self.seeking: return
+        if self.seeking: getattr(self, "art_wait", 0) or setattr(self, "art_wait", GLib.timeout_add_seconds(4, lambda: (setattr(self, "art_wait", 0), self.win and self.fill_art()) and False)); return      # something else is being looked up: again right after it
         self.arted = True; self.seek_art(False, lambda r: r and r["added"] and (self.say(f"New artwork for {some(r['added'])}.", 6), self.refresh()))
     seeking = False
     def seek_art(self, now, done):
@@ -9299,7 +9299,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if self.more: self.refresh(); return
             if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
-            if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.sort == "size" and self.weigh_games(); self.typing() or self.normal(); self.ready and self.learn()
+            if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; had = {x["id"] for x in self.games}; self.games = g; self.show(); self.sort == "size" and self.weigh_games(); self.ready and had and any(x["id"] not in had and not x["cover"] and x["group"] not in ASIDE and x["group"] != "Emulators" for x in g) and (setattr(self, "arted", False), self.fill_art());      # a game that is new here and has no cover: its artwork is looked for right away self.typing() or self.normal(); self.ready and self.learn()
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
             if self.first and self.hello and not self.ready: self.greet()
             if self.void.get_visible(): self.void_show(self.lost())          # Steam may be here now
