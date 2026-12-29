@@ -1785,14 +1785,17 @@ def keep_seen(games):
         text = json.dumps(games)
         if text != read(SEEN): os.makedirs(DATA, exist_ok=True); open(SEEN + ".new", "w").write(text); swap_in(SEEN + ".new", SEEN)
     except (OSError, TypeError, ValueError) as e: print("games.json:", repr(e), file=sys.stderr)
-def scan():
-    out = []; FOUND.clear()
-    for source in (steam_games, steam_shortcuts, *SHOPS, heroic_games, *((lutris_games,) if SYS == "linux" else ()), pc_games, *((installed_games,) if SYS == "linux" else ()), own_games, pc_folder_games, rom_games, emulators):
+def scan(far=None):
+    """Every game on this computer. far(at, of): called after each place that was looked in, for a bar."""
+    out = []; FOUND.clear(); places = (steam_games, steam_shortcuts, *SHOPS, heroic_games, *((lutris_games,) if SYS == "linux" else ()), pc_games, *((installed_games,) if SYS == "linux" else ()), own_games, pc_folder_games, rom_games, emulators)
+    for n, source in enumerate(places):
         try: out += list(source())
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
+        far and far(n + 1, len(places) + 2)
     if SYS != "linux": out = once(out)
     try: out += list(steam_uninstalled())
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
+    far and far(len(places) + 1, len(places) + 2)
     try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names]      # what is here already isn't offered
     except Exception as e: print("offers", repr(e), file=sys.stderr)
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
@@ -8127,7 +8130,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); mast.connect("draw", self.band, "mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
         self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
-        b = told(Gtk.Button(tooltip_text="Refresh: look for new games"), "Refresh"); b.add(emblem("refresh", 22)); captioned(b, "Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh())); b.set_can_focus(False); top.pack_start(b, False, False, 0)
+        b = told(Gtk.Button(tooltip_text="Refresh: look for new games"), "Refresh"); b.add(emblem("refresh", 22)); captioned(b, "Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), self.refresh(True))); b.set_can_focus(False); top.pack_start(b, False, False, 0)
         self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); captioned(b, "Add game"); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); captioned(b, "Find art"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); captioned(b, "Covers"); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0)
@@ -8174,7 +8177,11 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         try: [tall(x) for x in g]                                             # how large each cover is: for a hundred new ones that takes more than half a second, which the first start would otherwise spend with no window at all
         except Exception as e: print("sizes:", repr(e), file=sys.stderr)
         self.ahead.append(g)
-    def refresh(self):
+    def refresh(self, shown=False):
+        """Look for the games again. shown: someone asked for it, so a bar says how far it is."""
+        q = getattr(self, "seek", None); shown = self.gauged = bool(shown or getattr(self, "gauged", False)) and bool(q) and not getattr(self, "seeking", False)
+        if shown: q.word.set_text("Looking for games\u2026"); q.bar.set_fraction(0); q.show()
+        def far(at, of): GLib.idle_add(lambda: bool(self.win) and self.gauged and not getattr(self, "seeking", False) and q.bar.set_fraction(at / of) and False)
         if self.busy: self.more = True; return
         self.busy = True; self.more = False; self.games or self.foot.set_text("Looking for your games…"); t, self.early = self.early, None
         def work():
@@ -8182,11 +8189,12 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 try: rom_folders()
                 except OSError as e: print("ROMs folder:", e, file=sys.stderr)
             if t: t.join(); g = self.ahead.pop()
-            else: g = scan(); self.times()
+            else: g = scan(far if shown else None); self.times()
             GLib.idle_add(done, g)
         def done(g):
             self.busy = False; self.looked = True
-            if self.more: self.refresh(); return                             # something changed while it was looking
+            if self.more: self.refresh(); return
+            if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
             if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal(); self.ready and self.learn()
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
