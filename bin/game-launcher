@@ -2760,6 +2760,43 @@ def prepare(games):
         [os.remove(e.path) for e in list(os.scandir(SMALL)) if e.name.split(".")[0] not in used and time.time() - e.stat().st_mtime > 14 * 86400]
     except OSError: pass
 KEPT = CACHE
+WEIGHTS = DATA + "/sizes.json"
+def weigh(g):
+    """How much room a game takes on the disk, in bytes; 0 where that isn't known (yet). Steam says it; a ROM is its file; any other game's folder is added up by weigh_all, once, and kept."""
+    if g.get("size"): return g["size"]
+    f = g.get("file") or ""; d = g.get("folder") or (os.path.dirname(f) if g.get("alone") else "")
+    if d: w = weigh.known.get(os.path.normcase(str(d))); return w[1] if w else 0
+    if f and g["group"] not in ASIDE and not g.get("zipped"):
+        if f not in weigh.files:
+            try: weigh.files[f] = os.path.getsize(f) if os.path.isfile(f) else 0
+            except OSError: weigh.files[f] = 0
+        return weigh.files[f]
+    return 0
+weigh.known = {}; weigh.files = {}; weigh.busy = False; weigh.read = False
+def weigh_all(games, tell):
+    """Add up the folders of the games whose size isn't known, beside the window, and call tell when there is news. A folder is added up again only when it changed."""
+    if not weigh.read:
+        weigh.read = True; k = read_json(WEIGHTS); weigh.known = {a: b for a, b in k.items() if isinstance(b, list) and len(b) == 2} if isinstance(k, dict) else {}
+    todo = {os.path.normcase(str(d)): str(d) for g in games if not g.get("size") and g["group"] not in ASIDE for d in [g.get("folder") or (os.path.dirname(g.get("file") or "") if g.get("alone") else "")] if d}
+    if weigh.busy or not todo: return
+    weigh.busy = True
+    def work():
+        news = False
+        try:
+            for k, d in todo.items():
+                try: stamp = os.stat(d).st_mtime_ns
+                except OSError: continue
+                if k in weigh.known and weigh.known[k][0] == stamp: continue
+                n = 0
+                for at, _, names in os.walk(d):
+                    for x in names:
+                        try: n += os.path.getsize(os.path.join(at, x))
+                        except OSError: pass
+                weigh.known[k] = [stamp, n]; news = True
+            if news: os.makedirs(DATA, exist_ok=True); json.dump(weigh.known, open(WEIGHTS + ".part", "w")); swap_in(WEIGHTS + ".part", WEIGHTS); tell()
+        except Exception as e: print("sizes:", repr(e), file=sys.stderr)
+        finally: weigh.busy = False
+    threading.Thread(target=work, daemon=True).start()
 def kept_known(tell=None):
     """What kept_files() said last, at once, or None the first time. Going through thousands of files takes a second or two, so that is done beside the window, at most every minute; tell is called when the first answer is there."""
     k = kept_known
@@ -4674,7 +4711,7 @@ class Panel(Gtk.EventBox):
         b.erase = back; b.space = lambda: put(" ")
         for w in sum(b.rows, []): w.get_style_context().add_class("osk"); w.show()
 
-ORDERS = (("name", "Name"), ("group", "System"), ("when", "Last played"), ("time", "Play time")); SIZES = (("Small", 100), ("Medium", W), ("Large", 180), ("Larger", 230), ("Largest", 290))
+ORDERS = (("name", "Name"), ("group", "System"), ("when", "Last played"), ("time", "Play time"), ("size", "Size")); SIZES = (("Small", 100), ("Medium", W), ("Large", 180), ("Larger", 230), ("Largest", 290))
 TEXTS = (90, "Small"), (100, "Normal"), (115, "Large"), (130, "Extra large")      # percent of the system's own size
 CLOCKS = ("", "system"), ("24", "24-hour"), ("12", "12-hour")
 class Extras:
@@ -4707,7 +4744,7 @@ class Extras:
         one = lambda k, t: ((k,), t)
         if self.panel.get_visible() or self.menu.get_visible() or self.bar: items = [one("play", "Choose"), one("back", "Back")]
         elif self.guide.get_visible(): items = [one("play", "Change the keys"), one("back", "Close")]
-        else: items = [one("play", "Play"), one("back", "Top bar"), one("random", "Random"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
+        else: items = [one("play", "Play"), one("back", "Top bar"), one("random", "Random"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time", "size": "Size"}.get(self.by(), "Letter")), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
         self.hints.set([i for i in items if self.kind != "deck" or i[0][0] not in NOT_ON_DECK], self.kind, max(200, self.win.get_allocated_width() * .62))
     def pad_guide(self, card=None):
         """The controller's part of the help, for the controller that is here."""
@@ -4879,7 +4916,7 @@ class Extras:
         if abs(self.rolled) >= 1: n = -1 if self.rolled > 0 else 1; self.rolled = 0.; self.cover_size(n)
         return True
     # --- the order, and what a jump goes to in it
-    def ordered(self, games): return games if self.sort == "name" else sorted(games, key={"group": lambda g: g["group"], "when": lambda g: -self.when(g), "time": lambda g: -self.spent(g)}[self.sort])
+    def ordered(self, games): return games if self.sort == "name" else sorted(games, key={"group": lambda g: g["group"], "when": lambda g: -self.when(g), "time": lambda g: -self.spent(g), "size": lambda g: -weigh(g)}[self.sort])
     def shop_order(self):
         """The order chosen for a section of games to get, where it has one: "price", "cut" (the biggest discount first) or "rate" (what players say), or ""."""
         k = getattr(self, "offer_sort", ""); return k if self.group == DEALS or k == "rate" and self.group in (FREE, DEMOS) else ""
@@ -4890,23 +4927,25 @@ class Extras:
         have = [g for g in hits if (g.get("rate") is not None if k == "rate" else g.get("tag"))]; have.sort(key=lambda g: (-g["rate"], self.bare(g["name"])) if k == "rate" else (cost(g), -g["tag"][0]) if k == "price" else (-g["tag"][0], cost(g))); ids = {g["id"] for g in have}; rest = [g for g in hits if g["id"] not in ids]
         return [({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first"}[k], have), *([("Bundles at Humble Bundle" if k != "rate" else "No rating yet", rest)] if rest else [])]
     def arrange_offers(self, k): self.cur = self.here_id(); self.offer_sort = "" if self.shop_order() == k else k; self.show(); self.say({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first"}[k] if self.offer_sort else "As the shops list them", 1.5)
-    def arrange(self, k): self.cur = self.here_id(); self.sort = k; self.offer_sort = ""; self.save(); self.show(); self.say(f"Sorted by {dict(ORDERS)[k].lower()}", 1.5)
+    def arrange(self, k): self.cur = self.here_id(); self.sort = k; self.offer_sort = ""; self.save(); self.show(); self.say("The largest first" if k == "size" else f"Sorted by {dict(ORDERS)[k].lower()}", 1.5); k == "size" and self.weigh_games()
+    def weigh_games(self): weigh_all(self.games, lambda: GLib.idle_add(lambda: self.sort == "size" and not self.panel.get_visible() and (setattr(self, "cur", self.here_id()), self.show()) and False))      # the folders are added up beside the window; the order follows when that is done
     def detail(self, g):
         if g.get("price"): return g["price"]
-        t = (played_for(self.spent(g)) if self.sort == "time" else "") or (ago(self.when(g)) if self.when(g) else ""); return home(g) + (f"  \u00b7  {t}" if t else "")
+        t = (played_for(self.spent(g)) if self.sort == "time" else room(weigh(g)) if self.sort == "size" and weigh(g) else "") or (ago(self.when(g)) if self.when(g) else ""); return home(g) + (f"  \u00b7  {t}" if t else "")
     def by(self): return "when" if self.sort == "name" and self.group == "Recent" else self.sort
     def span(self, g):
         """The stretch of time that a game belongs to, for jumping."""
         if self.by() == "when":
             t = ago(self.when(g)); d = (time.time() - self.when(g)) / 86400
             return t if t in ("Not played yet", "Played today", "Played yesterday") else "Played this week" if d < 7 else "Played this month" if d < 31 else "Played this year" if d < 366 else "Played longer ago"
+        if self.by() == "size": n = weigh(g) / (1 << 30); return next((t for m, t in ((50, "50 GB or more"), (20, "20 to 50 GB"), (5, "5 to 20 GB"), (1, "1 to 5 GB"), (.1, "100 MB to 1 GB"), (1e-9, "Less than 100 MB")) if n >= m), "Size not known")
         h = self.spent(g) / 3600; return next((t for n, t in ((100, "100 hours or more"), (50, "50 to 100 hours"), (20, "20 to 50 hours"), (10, "10 to 20 hours"), (5, "5 to 10 hours"), (1, "1 to 5 hours"), (1 / 60, "Less than an hour")) if h >= n), "Not played yet")
     def marks(self, games):
         """What q, e and the triggers jump by: letters, systems, or how long ago and how long; the games never played by letter again."""
         if self.by() == "name": return letters(games)
         if self.by() == "group": return [g["group"] for g in games]
-        s = [self.span(g) for g in games]; return [(t, l) if t == "Not played yet" else (t, "") for t, l in zip(s, letters(games))]
-    def landed(self, games, i): self.by() in ("when", "time") and games and self.say(self.span(games[i]), 1.2); return i
+        s = [self.span(g) for g in games]; return [(t, l) if t in ("Not played yet", "Size not known") else (t, "") for t, l in zip(s, letters(games))]
+    def landed(self, games, i): self.by() in ("when", "time", "size") and games and self.say(self.span(games[i]), 1.2); return i
     # --- a game's own menu
     def game_menu(self, g=None, mouse=False):
         g = g or self.here()
@@ -9192,7 +9231,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if self.more: self.refresh(); return
             if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
-            if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.typing() or self.normal(); self.ready and self.learn()
+            if g != self.games or not g and not self.ready: self.cur = self.fresh or (self.here_id() if self.games else self.cur); self.fresh = None; self.games = g; self.show(); self.sort == "size" and self.weigh_games(); self.typing() or self.normal(); self.ready and self.learn()
             if self.after_scan: t2, self.after_scan = self.after_scan, None; t2(in_roms(g))
             if self.first and self.hello and not self.ready: self.greet()
             if self.void.get_visible(): self.void_show(self.lost())          # Steam may be here now
@@ -9373,7 +9412,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
         self.seek_art(True, done)
-    def about(self, g): return g["price"] if g.get("price") else "  \u00b7  ".join(t for t in (g.get("source") and "From " + g["source"], *(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), g.get("size") and room(g["size"]), self.sync.say(g)) if t)
+    def about(self, g): return g["price"] if g.get("price") else "  \u00b7  ".join(t for t in (g.get("source") and "From " + g["source"], *(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), weigh(g) and room(weigh(g)), self.sync.say(g)) if t)
     def drives(self):
         """How much room is left where Steam puts games: a bar for each drive, on the pages where games are installed."""
         b = self.disks; [c.destroy() for c in b.get_children()]; seen = set()
