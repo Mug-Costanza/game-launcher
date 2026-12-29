@@ -56,7 +56,7 @@ def shortcuts():
         try: b = open(f, "rb").read()
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0", b, re.S | re.I): yield struct.unpack("<I", m[1])[0], re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), os.path.dirname(f) + "/grid"
-SOURCES = 4                                                                  # one more whenever a place to look is added
+SOURCES = 5                                                                  # one more whenever a place to look is added
 def entries():
     """Every game once: {id, name, system, cover, grid (folder and number in Steam) and missing (parts)}."""
     out = {}
@@ -186,6 +186,14 @@ def ms_store(e):
     p = json.loads(fetch(f"https://displaycatalog.mp.microsoft.com/v7.0/products/{i}?market=US&languages=en-us", 1 << 22) or "{}")["Product"]["LocalizedProperties"][0]; pics = {x.get("ImagePurpose"): x.get("Uri") for x in p.get("Images") or []}
     u = next((pics[k] for k in ("Poster", "BrandedKeyArt", "BoxArt") if isinstance(pics.get(k), str)), ""); u = "https:" + u if u.startswith("//") else u
     return [{"source": "Microsoft Store", "title": p.get("ProductTitle") or e["name"], "p": u}] if u.startswith("https://store-images.s-microsoft.com/") else []
+def gamejolt_site(e):
+    """The cover from Game Jolt for a game that no store shows and that says nowhere where it is from: the site is searched for its name. Fan games there are copied under the same name many times,
+    so only a game of exactly this name that many people follow counts, and far more than any other of that name."""
+    if e["system"] or e.get("page") or re.match(r"(steam|gog|epic|ea|ubisoft|battlenet|amazon|heroic|lutris):", e["id"]): return []
+    d = (json.loads(fetch("https://gamejolt.com/site-api/web/search?" + urllib.parse.urlencode({"q": e["name"]}), 2 << 20) or "{}").get("payload") or {}).get("games") or []
+    hits = sorted((x for x in d if isinstance(x, dict) and key(str(x.get("title") or "")) == key(e["name"]) and isinstance(x.get("id"), int) and re.fullmatch(r"[\w-]+", str(x.get("slug") or ""))), key=lambda x: -(x.get("follower_count") or 0))
+    if not hits or (hits[0].get("follower_count") or 0) < 500 or len(hits) > 1 and (hits[0].get("follower_count") or 0) < 20 * (hits[1].get("follower_count") or 0): return []
+    return gamejolt_page({**e, "page": f"https://gamejolt.com/games/{hits[0]['slug']}/{hits[0]['id']}"})
 def wikipedia(e):
     """Last of all for a PC game that no store shows (Battle.net's, for one): the picture of Wikipedia's article about it, where an article of exactly its name is about a game."""
     if e["system"] or e.get("page"): return []
@@ -215,7 +223,7 @@ def find(e, quick=False):
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
     out += own
     if not out and not e["system"]:                                          # nothing anywhere else: perhaps it is from itch.io's website
-        for last in (wikipedia, itch_site):
+        for last in (wikipedia, itch_site, gamejolt_site):
             try: out += [] if out else last(e)
             except Offline as x: broken = broken or x
             except (ValueError, KeyError, TypeError) as x: print(last.__name__, repr(x), file=sys.stderr)
