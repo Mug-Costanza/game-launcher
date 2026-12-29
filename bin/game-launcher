@@ -10372,14 +10372,15 @@ def epic_remove(title, sure=True):
     return bool(r)
 def epic_coming(name):
     """What the Epic Games Launcher's own list of downloads says about a game it is installing: (how many bytes there are on the disk by now, how many it will be, is it going on rather than waiting or paused), or None if it isn't in that list. The second: is it whole, by the launcher's diary."""
-    new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2"; op = None; whole = False
+    new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2"; op = None; whole = False; mine = None
     try: op = next((o for o in json_in(new + "/download/queue.json")["operations"] if isinstance(o, dict) and (o.get("app_id") or {}).get("appName") == name and o.get("kind") in ("Install", "Update")), None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
     try:
         for line in open(new + "/installations.jsonl", encoding="utf-8", errors="replace"):
             try: d = json.loads(line)
             except ValueError: continue
-            if isinstance(d, dict) and d.get("artifactId") == name: whole = d.get("complete") is True and not d.get("removed")
+            if isinstance(d, dict) and d.get("artifactId") == name: whole = d.get("complete") is True and not d.get("removed"); mine = d.get("installationId")
+            elif isinstance(d, dict) and d.get("deleted") and d.get("installationId") == mine: whole = False      # removed again: a line with only its number
     except OSError: pass
     if not op: return None, whole
     have = 0
