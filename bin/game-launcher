@@ -503,6 +503,21 @@ def humble_bundles(text):
     for u, o in out.items():
         told = [p for p in o["says"] if re.match(r"Get |Pay |\d+ Items?\b", p)]; name = next((p for p in o["says"] if p not in told and len(p) > 3), u.replace("-", " ").title())
         yield u, name, "  \u00b7  ".join(p.replace("\ufffd", "\u00b7").replace(" \u2022 ", "  \u00b7  ") for p in told if not p.startswith("Get ")), o["pic"] if o["pic"] and o["pic"].startswith("https://") else None
+SHOTS = CACHE + "/shots"
+def shots_of(n, most=4):
+    """A Steam game's first screenshots as files, small ones, fetched once: [paths]. Nothing where Steam has none or doesn't answer."""
+    import urllib.request
+    have = sorted(glob.glob(f"{SHOTS}/{n}_*.jpg"))
+    if have or os.path.exists(f"{SHOTS}/{n}.none"): return have
+    try: x = ((ask("steam", input_json=json.dumps({"ids": [{"appid": n}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_screenshots": True}})).get("response") or {}).get("store_items") or [{}])[0]
+    except Exception: return []
+    names = [p.get("filename") for p in (x.get("screenshots") or {}).get("all_ages_screenshots") or [] if isinstance(p, dict)]; names = [p for p in names if isinstance(p, str) and re.fullmatch(r"steam/apps/\d+/[\w./]+\.jpg(\?t=\d+)?", p) and ".." not in p][:most]; os.makedirs(SHOTS, exist_ok=True)
+    for k, p in enumerate(names):
+        try:
+            with urllib.request.urlopen(urllib.request.Request("https://shared.akamai.steamstatic.com/store_item_assets/" + p.split("?")[0].replace(".jpg", ".600x338.jpg"), headers={"User-Agent": "game-launcher/" + VERSION}), timeout=15) as r: d = r.read(2 << 20)
+            open(f"{SHOTS}/{n}_{k}.jpg.part", "wb").write(d); swap_in(f"{SHOTS}/{n}_{k}.jpg.part", f"{SHOTS}/{n}_{k}.jpg")
+        except Exception: pass
+    have = sorted(glob.glob(f"{SHOTS}/{n}_*.jpg")); have or open(f"{SHOTS}/{n}.none", "w").close(); return have
 def price_tag(tag, big=False):
     """A sale's price as the shops show it: how much is off in a green badge, the usual price struck through, what it costs now. tag: (percent off, usual price, price now)."""
     b = Gtk.Box(spacing=7 if big else 5, valign=Gtk.Align.CENTER, halign=Gtk.Align.START); cut, was, now = tag
@@ -543,6 +558,12 @@ def find_offers(owned=()):
             if not re.fullmatch(r"[0-9A-Za-z]{12}", i) or x.get("price") != 0 or x.get("isAd") or x.get("isGame") is False: continue
             tall = x.get("posterArtUrl"); pic = tall or x.get("boxArtUrl") or x.get("iconUrl"); pic = pic if isinstance(pic, str) and pic.startswith("https://") else None
             add("offer:ms:" + i.upper(), re.sub(r"\s+-\s+Windows$", "", str(x.get("title") or "")), "ms-windows-store://pdp/?ProductId=" + i.upper(), pic and pic + ("?w=600" if tall else "?w=512"), row="Free in the Microsoft Store", **{"from": "Microsoft Store"})
+    def riot():
+        """Riot's games cost nothing, and it publishes no list to ask: they are named here. Choosing one opens its page, where the Riot Client is to be had."""
+        for k, name, page in (("valorant", "VALORANT", "https://playvalorant.com/"), ("league_of_legends", "League of Legends", "https://www.leagueoflegends.com/"), ("tft", "Teamfight Tactics", "https://teamfighttactics.leagueoflegends.com/"), ("bacon", "Legends of Runeterra", "https://playruneterra.com/"), ("lion", "2XKO", "https://2xko.riotgames.com/")): add("offer:riot:" + k, name, page, None, row="Free from Riot Games", **{"from": "Riot Games"})
+    def ea():
+        """EA's games that cost nothing. It publishes no list to ask either: they are named here, and choosing one opens its page at EA."""
+        for k, name, page in (("apex-legends", "Apex Legends", "https://www.ea.com/games/apex-legends"), ("the-sims-4", "The Sims 4", "https://www.ea.com/games/the-sims/the-sims-4"), ("skate", "skate.", "https://www.ea.com/games/skate/skate")): add("offer:ea:" + k, name, page, None, row="Free from EA", **{"from": "EA"})
     def blizzard():
         """Windows, with Battle.net installed: the games it has let everyone play for nothing for years. It publishes no list to ask, so they are named here; choosing one opens Battle.net at it."""
         for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", **{"from": "Battle.net"})
@@ -563,7 +584,7 @@ def find_offers(owned=()):
             time.sleep(1)
     def bundles():
         for u, name, says, pic in humble_bundles(web("https://www.humblebundle.com/bundles", 3 << 20).decode("utf-8", "replace")): add("offer:bundle:" + u, name, "https://www.humblebundle.com/games/" + u, pic and pic + "?w=600", deal=True, price=says or "Pay what you want", row="Bundles at Humble Bundle", **{"from": "Humble Bundle"})
-    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((riot, ea) if SYS != "linux" else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
@@ -4025,9 +4046,25 @@ class Page(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.app = app; self.g = self.wide = self.cover = None; self.want = 0; self.before = 0; self.known = collections.OrderedDict(); self.set_no_show_all(True)
         self.area = Gtk.DrawingArea(); self.area.connect("draw", self.paint); over = Gtk.Overlay(); over.add(self.area); self.pack_start(over, True, True, 0)
         self.low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin=20, margin_start=28); self.pack_start(self.low, False, False, 0); low = self.row = Deeds(app, lambda: self.g); over.add_overlay(low); over.connect("get-child-position", self.lay); self.buttons = low.all; self.sheet = None
-        self.fits = 0; self.connect("size-allocate", lambda _w, a: a.width != self.fits and self.g and GLib.idle_add(lambda: self.g and self.which(self.g) and False)); self.facts = Gtk.Box(spacing=36); line = Gtk.Box(spacing=24); line.add(self.facts); self.tally = self.buttons["tally"] = Tally(app); line.add(self.tally); self.low.add(line)
+        self.fits = 0; self.connect("size-allocate", lambda _w, a: a.width != self.fits and self.g and GLib.idle_add(lambda: self.g and self.which(self.g) and False)); self.facts = Gtk.Box(spacing=36); line = Gtk.Box(spacing=24); line.add(self.facts); self.tally = self.buttons["tally"] = Tally(app); line.add(self.tally); self.shots = Gtk.Box(spacing=10, no_show_all=True); self.shot_for = None; self.low.add(self.shots); self.low.add(line)
         for w in (over, self.low): w.show_all()
         self.show()
+    def see_shots(self, g):
+        """Screenshots of a game to get, in a row above its facts: the first four from its page in Steam. Asked for once the choice has rested a moment, kept on the disk after that."""
+        n = (g.get("look") or (int(g["id"].split(":")[-1]) if re.fullmatch(r"(getsteam|offer:steam|offer:demo):\d{1,10}", g["id"]) else None)) if g and g["group"] in ASIDE else None
+        n = n if isinstance(n, int) and self.app.online and may_fetch() else None
+        if n == self.shot_for: return
+        self.shot_for = n; self.shots.hide(); [w.destroy() for w in self.shots.get_children()]
+        if not n: return
+        def put(files):
+            if self.shot_for != n: return
+            high = 118 if self.get_allocated_height() > 760 else 84
+            for f in files:
+                try: p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, -1, high, True)
+                except GLib.Error: continue
+                i = Gtk.Image.new_from_pixbuf(p); i.get_style_context().add_class("shot"); i.show(); self.shots.add(i)
+            self.shots.set_visible(bool(self.shots.get_children()))
+        GLib.timeout_add(450, lambda: self.shot_for == n and threading.Thread(target=lambda: GLib.idle_add(put, shots_of(n)), daemon=True).start() and False)
     def which(self, g):
         """The buttons that there is room for. The others are in the game's menu and About this game."""
         w = self.fits = self.get_allocated_width(); self.buttons["trailer"].set_visible(self.app.trailer_here(g) and w > 960); self.row.lead(g, w > 640)
@@ -4039,6 +4076,7 @@ class Page(Gtk.Box):
     def show_game(self, g):
         """None: wait for the first choice; False: there is no game to show."""
         if g is None: return
+        self.see_shots(g or None)
         self.low.set_visible(bool(g)); self.row.set_visible(bool(g))
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
         app = self.app; self.tally.tell(g); self.which(g)
