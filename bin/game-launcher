@@ -9742,7 +9742,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.faces.show_all(); self.faces.set_visible_child_name(self.view); self.viewname.set_text(dict(VIEWS)[self.view])
         self.hits = flat_hits = hits if words or self.group != "All" else [g for g in hits if g["group"] != "Emulators"] + [g for g in hits if g["group"] == "Emulators"]; ids = {g["id"] for g in hits}
         self.note.set_margin_bottom(92 if self.view in MOVING - {"wheel", "spotlight"} and not self.lost() else 20); self.view in MOVING and self.glass(); self.stack.set_visible_child_name("shelf" if self.view in MOVING else self.view)
-        last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else None
+        last = max(hits, key=self.when, default=None); want = flat_hits[0]["id"] if words and new and flat_hits else self.cur if self.cur in ids else last["id"] if last and self.when(last) else next((g["id"] for g in flat_hits if not g.get("door")), None) if flat_hits and flat_hits[0].get("door") else None
         self.shelf.quiet = self.lost()
         self.shelf.heads = [(title, len(games)) for title, games in parts] if self.view == "grid" else []      # Grid has sections also when the graphics card draws it: a game can be there twice, as recently played and with its system
         if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games([g for _, games in parts for g in games] if self.view == "grid" else flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
