@@ -75,7 +75,18 @@ def still_on(kind, ident):
         if kind == "program":                                                 # one added by hand: what was started, and what else runs from its folder, unless that is a place for all kinds of things
             me = int(ident); d = os.path.dirname(next((f for i, f in open_programs() if i == me), "")); home = os.path.expanduser("~")
             tops = {d} if d and same(d) != same(home) and same(os.path.dirname(d)) not in (same(home), same(d)) and same(d) not in {same(os.environ.get(x, "")) for x in ("ProgramFiles", "ProgramFiles(x86)")} and not (same(d) + "/").startswith(same(os.environ.get("SystemRoot", "C:/Windows")) + "/") else set()
-        tops = tuple(same(t) + "/" for t in tops); return lambda: any(i == me or same(f).startswith(tops) for i, f in open_programs())
+        tops = tuple(same(t) + "/" for t in tops); k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint); k.CloseHandle.argtypes = (ctypes.c_void_p,); held = []
+        def on():                                                             # as on Linux: while one that was found is still there, the hundreds of others needn't be asked about every second
+            for h in held[:]:
+                if k.WaitForSingleObject(h, 0) == 0x102: return True
+                held.remove(h); k.CloseHandle(h)
+            for i, f in open_programs():
+                if i == me or same(f).startswith(tops):
+                    h = k.OpenProcess(0x100000, 0, i)
+                    if not h: return True                                     # there, but Windows doesn't let us wait for it: asked again the next time, as before
+                    held.append(h)
+            return bool(held)
+        return on
     if SYS == "win":
         k = ctypes.WinDLL("kernel32"); k.OpenProcess.restype = ctypes.c_void_p; k.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint); h = k.OpenProcess(0x100000, 0, int(ident)); return lambda: bool(h) and k.WaitForSingleObject(h, 0) == 0x102
     def on():
@@ -9300,7 +9311,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if why: self.say(why, 9); self.chime("cant")
             elif self.win:
                 n = re.search(r"steam://rungameid/(\d+)$", g["cmd"][-1]); n = n and int(n[1])
-                if g["cmd"][0] == "open" and not g.get("folder") and (SYS == "mac" or not p.pid): self.note.hide(); self.win.iconify(); return      # no way to tell when it closes: wait in the Dock or on the taskbar
+                if g["cmd"][0] == "open" and not g.get("folder") and (SYS == "mac" or not p.pid): self.starting = False; self.note.hide(); self.win.iconify(); return      # no way to tell when it closes: wait in the Dock or on the taskbar
                 kind, ident = ("steam", SYS == "mac" and g.get("folder") or f"{n},{n >> 32}") if n else ("started" if g.get("alone") else "folder", g["folder"]) if g.get("folder") else ("program" if g["cmd"][0] == "open" else "own", str(p.pid))
                 try: job["back"] = spawn(program(os.path.abspath(sys.argv[0]), "--come-back", kind, ident, self.place(g), g["id"], *([g["name"], g["group"]] if DISCORD and g["id"] not in self.hidden else [])))      # what is hidden here isn't shown to others either
                 except OSError as e: print("won't come back:", e, file=sys.stderr)
