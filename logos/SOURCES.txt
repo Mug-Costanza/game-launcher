@@ -71,3 +71,16 @@ wonderswan.png            https://commons.wikimedia.org/wiki/File:WonderSwan_log
 xbox.png                  https://commons.wikimedia.org/wiki/File:Xbox_Logo_2001.svg
 xbox-one.png              https://commons.wikimedia.org/wiki/File:Xbox_One_logo_wordmark.svg
 xbox-series.png           https://commons.wikimedia.org/wiki/File:Xbox_Series_X_S_black.svg
+
+Store logos (fetched 2026-12-28, drawn 800 px wide by Commons, made white, edges trimmed; the light letters
+in Epic's shield and the colored squares in Microsoft's bag are holes). Commons lists them as "Public domain"
+except Battle.net's, which is CC BY-SA 4.0 (so is the white version here).
+
+epic-games.png            https://commons.wikimedia.org/wiki/File:Epic_Games_logo.svg
+gog.png                   https://commons.wikimedia.org/wiki/File:GOG.com_logo.svg
+ea.png                    https://commons.wikimedia.org/wiki/File:Electronic-Arts-Logo.svg
+ubisoft.png               https://commons.wikimedia.org/wiki/File:Ubisoft_logo.svg
+battle.net.png            https://commons.wikimedia.org/wiki/File:Battle.net_logo.svg
+amazon-games.png          https://commons.wikimedia.org/wiki/File:Amazon_Games_logo.svg
+itch.io.png               https://commons.wikimedia.org/wiki/File:Itch.io_logo.svg
+microsoft-store.png       https://commons.wikimedia.org/wiki/File:Microsoft_Store.svg
