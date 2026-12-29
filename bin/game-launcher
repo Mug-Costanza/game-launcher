@@ -4524,7 +4524,7 @@ class Deeds(Gtk.Box):
         """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
         g = g or self.who()
         if not g: return
-        b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") or SYS == "win" and g["id"].startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
+        b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; mine = bool(getattr(self.app, "epic_me", None)) and getattr(self.app, "epic_at", None) == g["id"]; word = "Pause in Steam" if on else ("Resume" if getattr(self.app, "epic_held", False) else "Pause") if mine else "Install" if get or g.get("fetch") or SYS == "win" and g["id"].startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
         sale = (tuple(g["tag"]) if g.get("tag") else None, g.get("rate") if g["group"] in ASIDE else None, weigh(g) if g["group"] in ASIDE else 0) if getattr(self, "priced", True) else (None, None, 0)      # a sale's price and what players say, beside the buttons: in List the page has them already
         if sale != getattr(self, "sale_", (None, None, 0)):
             self.sale_ = sale; hasattr(self, "sale") and self.sale.destroy(); q = self.sale = Gtk.Box(spacing=14, valign=Gtk.Align.CENTER, no_show_all=True); self.pack_start(q, False, False, 0); self.reorder_child(q, 0)
@@ -4532,7 +4532,7 @@ class Deeds(Gtk.Box):
             if isinstance(sale[1], (int, float)) and not isinstance(sale[1], bool): w = stars(int(sale[1]), "liked it", 0); w.get_children()[-1].destroy(); q.add(w)
             if sale[2]: l = Gtk.Label(label="Needs " + room(sale[2]), tooltip_text="Room on the disk, as its store page says"); l.get_style_context().add_class("note"); q.add(l)
             q.set_visible(bool(q.get_children())); [w.show_all() for w in q.get_children()]
-        if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new and word != "Play" else "play_arrow"; e.queue_draw()
+        if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on or word == "Pause" else "download" if new and word not in ("Play", "Resume") else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(170, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
         if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%" + (self.app.flow_of(get, short=True) and "  \u00b7  " + self.app.flow_of(get, short=True))))
     def lead(self, g, room=True): self.fetch(g); p = room and page_of(g); b = self.all["page"]; b.set_visible(bool(p)); p and (b.set_tooltip_text(p[0] + " page"), told(b, p[0] + " page"))
@@ -5235,8 +5235,9 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Install" if g.get("get") or g.get("fetch") or SYS == "win" and i.startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [("Uninstall…", lambda: self.epic_uninstall(g))] if i.startswith("epic:") and SYS == "win" else [])]
+        mine = bool(getattr(self, "epic_me", None)) and getattr(self, "epic_at", None) == i
+        items = [(("Resume" if getattr(self, "epic_held", False) else "Pause") if mine else "Install" if g.get("get") or g.get("fetch") or SYS == "win" and i.startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [("Uninstall…", lambda: self.epic_uninstall(g))] if i.startswith("epic:") and SYS == "win" else [("Cancel download…", lambda: self.epic_stop(g))] if mine else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
@@ -5739,16 +5740,19 @@ class Updates:
         def look():
             try: r = epic_coming(name)
             except Exception as e: print("Epic's downloads:", repr(e), file=sys.stderr); r = (None, False)
-            GLib.idle_add(tell, *r)
-        def tell(x, whole):
+            try: held = epic_paused(g["name"]) if r[0] else None
+            except Exception: held = None
+            GLib.idle_add(tell, *r, held)
+        def tell(x, whole, held=None):
             if self.epic_me is not me or not self.win: return False
+            if held is not None and held != getattr(self, "epic_held", False): self.epic_held = held; [d.fetch() for d in Deeds.every if d.get_visible()]
             if not x:
                 if not whole and time.monotonic() - began < 40: GLib.timeout_add(3000, tick); return False      # the launcher hasn't written it down yet
-                clear(); self.epic_me = None; self.loads_news(); self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
+                clear(); self.epic_me = None; self.epic_held = False; self.loads_news(); [d.fetch() for d in Deeds.every if d.get_visible()]; self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
             have, all_, going = x; part = min(have / all_, .999) if all_ else 0; now = time.monotonic(); k = "epic:" + name
             if not hasattr(self, "flowing"): self.flowing = {}
             if was[0] and now > was[0][0]: v = max(0, have - was[0][1]) / (now - was[0][0]); self.flowing[k] = v if not self.flowing.get(k) else .6 * self.flowing[k] + .4 * v
-            was[0] = (now, have); flow = going and self.flow_of(k, part, all_); text = f"Installing {g['name']}" + (f"  \u00b7  {int(part * 100)}% of {room(all_)}" if all_ else "") + ("" if going else "  \u00b7  waiting") + (flow and "  \u00b7  " + flow or "")
+            paused = getattr(self, "epic_held", False); was[0] = (now, have); flow = going and not paused and self.flow_of(k, part, all_); text = f"Installing {g['name']}" + (f"  \u00b7  {int(part * 100)}% of {room(all_)}" if all_ else "") + ("  \u00b7  paused" if paused else "" if going else "  \u00b7  waiting") + (flow and "  \u00b7  " + flow or "")
             if free(): q.word.set_max_width_chars(96); q.word.set_width_chars(-1); q.word.set_text(text); q.bar.set_fraction(part); q.show(); self.say("")
             else: self.say(text)
             GLib.timeout_add(4000, tick); return False
@@ -5756,9 +5760,32 @@ class Updates:
             if self.epic_me is not me or not self.win: return False
             threading.Thread(target=look, daemon=True).start(); return False
         GLib.timeout_add(2500, tick)
+    def epic_hold(self, g, line=None):
+        """The game that Epic is installing: pause it, go on with it, or (line "Cancel download") stop it for good. The Epic Games Launcher is told through the game's own menu on its library page."""
+        line = line or ("Resume" if getattr(self, "epic_held", False) else "Pause"); name = g["name"]; self.say({"Pause": f"Telling Epic Games to pause {name}\u2026", "Resume": f"Telling Epic Games to go on with {name}\u2026"}.get(line, f"Telling Epic Games to stop installing {name}\u2026"), 15)
+        def done(ok):
+            if not ok:
+                try: spawn(["open", "com.epicgames.launcher://library"])
+                except OSError: pass
+                self.say(f"Epic Games opens. {line} is in the menu of {name} in its library", 9); return
+            if line != "Cancel download": self.epic_held = line == "Pause"; [d.fetch() for d in Deeds.every if d.get_visible()]
+            self.say({"Pause": f"{name} is paused", "Resume": f"{name} is being installed again"}.get(line, f"{name} isn't being installed any more"), 5)
+        def work():
+            try: ok = epic_menu(name, line)
+            except Exception as e: print("Epic's menu:", repr(e), file=sys.stderr); ok = False
+            if ok and line == "Cancel download":                                 # Epic only stops there and keeps what it has, to go on with later: its Uninstall takes that away too
+                time.sleep(3)
+                try: epic_remove(name)
+                except Exception as e: print("Epic's menu:", repr(e), file=sys.stderr)
+            GLib.idle_add(done, ok)
+        threading.Thread(target=work, daemon=True).start()
+    def epic_stop(self, g):
+        """Asked first: stopping throws away what was downloaded."""
+        self.update_sheet(f"Stop installing {g['name']}?", "What was downloaded so far is deleted. It stays in your Epic Games library and can be installed again.", ("Stop installing", lambda: (self.panel.close(), self.epic_hold(g, "Cancel download"))), ("Keep installing", self.panel.close))
     def epic_install(self, g):
         """A game of Epic's that isn't installed: the launcher is opened at its installation, its question is read from its window and asked here instead, and the answer is pressed there. Where the question can't be read, the launcher is left in front as before."""
         if getattr(self, "epic_busy", False): return
+        if getattr(self, "epic_me", None) and getattr(self, "epic_at", None) == g["id"]: self.epic_hold(g); return      # the one being installed: its button pauses it and goes on with it
         if getattr(self, "epic_me", None): self.say("Epic Games is installing a game. How far it is shows down here", 5); return
         self.epic_busy = True; self.say(f"Asking Epic Games about {g['name']}\u2026", 30)
         try: spawn(g["cmd"])
@@ -10751,6 +10778,35 @@ def page_press(hwnd, p):
     pt = W.POINT(x.value + w.value // 2, y.value + h.value // 2); u.ScreenToClient(W.HWND(hwnd), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(hwnd), ctypes.byref(r))
     if not (0 <= pt.x < r.right and 0 <= pt.y < r.bottom): return False
     at = (pt.y << 16) | (pt.x & 0xFFFF); u.PostMessageW(W.HWND(hwnd), 0x200, 0, at); time.sleep(.12); u.PostMessageW(W.HWND(hwnd), 0x201, 1, at); time.sleep(.06); u.PostMessageW(W.HWND(hwnd), 0x202, 0, at); return True
+def epic_menu(title, line):
+    """Choose a line of a game's own menu on the Epic Games Launcher's library page: "Pause", "Resume" or "Cancel download" while it is being installed. True once it was pressed; False where the page or the menu isn't as it is known, and then nothing was pressed."""
+    def press(kind, test, hover=False):
+        for h in exe_pages("epicgameslauncher.exe"):
+            parts, held = page_read(h)
+            try:
+                p = next((p for k, n, v, on, p in parts if k == kind and test(n)), None)
+                if not p: continue
+                if not hover: return page_press(h, p)
+                u = ctypes.windll.user32; W = ctypes.wintypes; x, y, w, hh = (ctypes.c_long() for _ in range(4)); L_ = ctypes.POINTER(ctypes.c_long)
+                if com_call(p, 22, ctypes.c_long, L_, L_, L_, L_, Variant)(p, ctypes.byref(x), ctypes.byref(y), ctypes.byref(w), ctypes.byref(hh), com_self()): return False
+                pt = W.POINT(x.value + w.value // 2, y.value + hh.value // 2); u.ScreenToClient(W.HWND(h), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(h), ctypes.byref(r))
+                return 0 <= pt.x < r.right and 0 <= pt.y < r.bottom and bool(u.PostMessageW(W.HWND(h), 0x200, 0, (pt.y << 16) | (pt.x & 0xFFFF)))
+            finally: page_free(held)
+        return False
+    if not press("button", lambda n: n.startswith(title + " - "), hover=True): return False
+    time.sleep(1)
+    if not press("button", lambda n: n == title + " options"): return False
+    time.sleep(1.2)
+    return bool(press("item", lambda n: n == line))
+def epic_paused(title):
+    """Is the Epic Games Launcher holding this game's download? Its library page says: the game's button there reads Resume then, Pause while it runs. None where the page doesn't show."""
+    for h in exe_pages("epicgameslauncher.exe"):
+        parts, held = page_read(h)
+        try:
+            for k, n, *_ in parts:
+                if k == "button" and n in (title + " - Resume", title + " - Pause"): return n.endswith("Resume")
+        finally: page_free(held)
+    return None
 def epic_remove(title, sure=True):
     """Have the Epic Games Launcher remove a game, by its own library page: the game's menu there, its line Uninstall, and the question that follows ("Uninstall <game>?") answered with Uninstall (sure False: with Cancel).
     True once that question was answered; False where the page, the menu or the question isn't as it is known, and then nothing was pressed that removes anything."""
