@@ -6874,7 +6874,7 @@ A_GAME = {"Q7889", "Q865493", "Q4393107", "Q3331189", "Q16070115", "Q209163", "Q
 def same(t):
     """A title as it is compared: without capitals, accents, signs and a leading The."""
     import unicodedata; t = unicodedata.normalize("NFKD", t.casefold()).replace("&", " and "); return re.sub(r"[^a-z0-9\u0400-\uffff]", "", re.sub(r"^(the|a|an) ", "", "".join(c for c in t if not unicodedata.combining(c))))
-def searched(g): return " ".join(re.sub(r"[|#<>\[\]{}_\u2122\u00ae]", " ", re.sub(r"\s*\([^)]*\)|\s+\d+\.\d[\d.]*$", "", g["name"])).split())[:120]      # Minecraft 1.21.3 is Minecraft
+def searched(g): return " ".join(re.sub(r"[|#<>\[\]{}_\u2122\u00ae]", " ", re.sub(r"(?i)\s*\([^)]*\)|\s+\d+\.\d[\d.]*$|\s+(?:demo|beta|playtest|prototype)$", "", g["name"])).split())[:120]      # Minecraft 1.21.3 is Minecraft, and a demo is looked up as its game
 def items(ids):
     """What Wikidata says about these: {number: {names, article, kinds, on, genre, made, ..., year}}, in its own numbers where those stand for a thing."""
     out = {}
