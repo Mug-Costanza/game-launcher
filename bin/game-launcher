@@ -754,10 +754,11 @@ def gamejolt_downloads():
         try: note = open(z + ":Zone.Identifier", encoding="utf-8", errors="replace").read(4000)
         except OSError: return None
         if not re.search(r"^(?:ReferrerUrl|HostUrl)=https://(?:[\w-]+\.)*(?:gamejolt\.com|gamejolt\.net|gjcdn\.net)/", note, re.M | re.I) or any(x.startswith(same(d) + "/") for x in mine): return None
-        m = re.search(r"https://gamejolt\.com/games/([\w-]{1,80})/(\d{1,12})", note, re.I); page = f"https://gamejolt.com/games/{m[1].lower()}/{m[2]}" if m else ""; i = m[2] if m else "dl-" + re.sub(r"\W+", "-", os.path.basename(d).casefold())[:60]
+        m = re.search(r"https://gamejolt\.com/games/([\w-]{1,80})/(\d{1,12})", note, re.I) or re.search(r"^HostUrl=https://[\w.-]*gamejolt\.net/\S*?/data/games/\d+/\d+/(x?)(\d{1,12})/files/", note, re.M | re.I)      # the second: Windows only notes "gamejolt.com" as where it came from, but the file's own address has the game's number in it
+        page = f"https://gamejolt.com/games/{m[1].lower() or 'x'}/{m[2]}" if m else ""; i = m[2] if m else "dl-" + re.sub(r"\W+", "-", os.path.basename(d).casefold())[:60]
         if i in had: return None
         known = names.get(page) if page and isinstance(names, dict) else None; known = known[0] if isinstance(known, list) and known and isinstance(known[0], str) else known if isinstance(known, str) else ""
-        name = known or " ".join(w.capitalize() for w in re.split(r"[-_]+", m[1] if m and m[1] != "x" else re.sub(r"[\s._-]*(v?\d+(\.\d+)*|win(dows)?(32|64)?|x64|x86|pc)$", "", os.path.basename(d), flags=re.I)) if w); got = pc_program(d, name)
+        name = known or " ".join(w.capitalize() for w in re.split(r"[-_]+", m[1] if m and m[1] not in ("", "x") else re.sub(r"[\s._-]*(v?\d+(\.\d+)*|win(dows)?(32|64)?|x64|x86|pc)$", "", os.path.basename(d), flags=re.I)) if w); got = pc_program(d, name)
         if not got or not name: return None
         had.add(i); x = got[0]; return installed_game("gamejolt:" + i, name, "Game Jolt", ["open", os.path.normpath(x), "", os.path.normpath(os.path.dirname(x))], d, alone=True, file=x, **({"page": page} if page else {}))
     yield from each(sorted(z.replace("\\", "/") for top in (HOME + "/Downloads", HOME + "/Desktop") for z in glob.glob(glob.escape(top) + "/*.zip")), make)
@@ -2810,13 +2811,13 @@ class Covers(Gtk.Box):
         if not t: return
         h = self.hand; mine = self.here() if self.mode != "spotlight" and not self.spin else None
         if mine:
-            h.lead(mine); h.all["star"].hide(); busy = hasattr(h, "bar") and h.bar.get_visible(); tight = self.side and busy; h.all["trailer"].set_visible(bool(self.can_show(mine)) and not tight); h.all["about"].set_visible(not tight and not (self.side and self.beside.get_allocated_width() < 440)); h.set_halign(Gtk.Align.START if self.side else Gtk.Align.CENTER); h.set_margin_top(10 if self.side else 0); small = self.get_allocated_width() < 760 or self.side; h.set_spacing(6 if self.side else 12)      # beside the Wheel's cover there is less room: the store's page is behind the three dots there
+            h.lead(mine); h.all["star"].hide(); busy = hasattr(h, "bar") and h.bar.get_visible(); tight = self.side and busy; h.all["trailer"].set_visible(bool(self.can_show(mine)) and not tight); h.all["about"].set_visible(not tight and not (self.side and self.beside.get_allocated_width() < 500)); h.set_halign(Gtk.Align.START if self.side else Gtk.Align.CENTER); h.set_margin_top(10 if self.side else 0); small = self.get_allocated_width() < 760 or self.side; h.set_spacing(6 if self.side else 12)      # beside the Wheel's cover there is less room: Details goes first, it is also behind the three dots
             h.tally.tell(mine); self.side and h.tally.hide()             # how many achievements, as in List and Spotlight; beside the Wheel's cover there is no room, there the three dots have them
-            h.all["cover"].set_visible(not tight); h.all["page"].set_visible(not small and bool(page_of(mine)))
+            h.all["cover"].set_visible(not tight); h.all["page"].set_visible(bool(page_of(mine)))      # where the game is from: in every view
         h.set_visible(bool(mine))
         if g:
             t.mark(self.is_fav(g)); t.lead(g); self.tally.tell(g); w = self.over.get_allocated_width(); there = {k: self.can_show(g) if k == "trailer" else bool(page_of(g)) if k == "page" else True for k in t.all if k != "tally" or self.tally.get_visible()}; need = {k: t.all[k].get_preferred_width()[1] + 12 + 24 * (k == "tally") for k in there}; room = self.words_wide(w) + 12
-            for k in ("page", "cover", "trailer", "tally"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
+            for k in ("tally", "trailer", "page", "cover"): there[k] = there.get(k, False) and (w < 2 or sum(need[x] for x, on in there.items() if on) <= room)
             for k, on in there.items(): t.all[k].get_visible() != on and t.all[k].set_visible(on)
         t.set_visible(bool(g))
     def beside_at(self, over, w, at):
@@ -4189,13 +4190,13 @@ class Extras:
         """Another sheet, from the settings. When it is closed, the settings are there again."""
         k = self.chosen_part; self.panel.home = lambda: self.settings(k); do()
     def stored(self): n = sum(s for _, s in kept_files()); return room(n) + (" on the disk. Comes back when needed" if n else " on the disk right now")
-    def clear_stored(self):
+    def clear_stored(self, back=True):
         """Covers that are on screen stay there; the small ones are made again when they are next needed."""
         n = 0; self.let_go()
         for f, s in list(kept_files()):
             try: os.remove(f); n += s
             except OSError: pass
-        self.settings("more"); self.behind.look(); self.say(f"{room(n)} freed" if n else "There was nothing to clear", 3)
+        self.settings("more") if back else self.drives(); self.behind.look(); self.say(f"{room(n)} freed" if n else "There was nothing to clear", 3)
     chosen_part = "looks"
     def settings(self, k=None):
         """The settings, at section k or where they were left. LB and RB, or Tab, go to the next section."""
@@ -5902,6 +5903,7 @@ def landed_at(uri):
             return super().redirect_request(*a)
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
 HOARD, HOARDED, EACH = KEPT + "/trailers", 2 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
+TIGHT = 30e9      # a drive with less free than this is nearly full for installing a game
 HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
 def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
 def saved_at(uri): return f"{HOARD}/{hashlib.sha1(uri.encode()).hexdigest()}.mp4"
@@ -6387,7 +6389,7 @@ class Behind:
         """The picture comes back at once, and nothing more is loaded."""
         r, self.reel = self.reel, None
         if not r: return
-        r.quit(); self.high = self.seen(); self.left = time.monotonic(); self.begun = 0.; self.new = None; self.frame and self.show(); GLib.timeout_add(int(self.GO * 1000) + 60, self.done)
+        r.quit(); self.high = self.seen(); self.left = time.monotonic(); self.begun = 0.; self.new = None; self.frame and (self.show(), self.glide()); GLib.timeout_add(int(self.GO * 1000) + 60, self.done)
         GLib.timeout_add(1500, lambda: self.reel or self.frame or SYS == "linux" and ctypes.CDLL(None).malloc_trim(0) and False)      # as after a trailer in a panel
     def done(self):
         if not self.reel: self.frame = self.id = self.sheet = None; self.show()
@@ -6408,9 +6410,16 @@ class Behind:
         new, self.new = self.new, None
         if new and new[0] is self.reel:
             self.frame = new[1]
-            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view != "list" and self.app.shelf.go()
+            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view != "list" and self.app.shelf.go(); self.glide()
             self.show()
         return False
+    def glide(self):
+        """Draw again and again while it comes or goes. A trailer's own pictures did that by arriving; a still picture sends one and no more, so it stood there all at once."""
+        def step():
+            on = self.fading(); self.frame and self.show()
+            if not on: self.gliding = 0
+            return on
+        if not getattr(self, "gliding", 0): self.gliding = GLib.timeout_add(14, step)
     def show(self): a = self.app; a.page.area.queue_draw() if a.view == "list" else a.shelf.again(); a.view != "list" and self.fading() and a.shelf.gl and a.shelf.go()
     def of(self, g): return self.frame if self.frame and g and g["id"] == self.id else None
     def seen(self):
@@ -6604,7 +6613,7 @@ class Details:
             try:
                 while (u := self.next_film) and self.hoard and self.win:
                     self.next_film = None
-                    if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): self.soon(self.weigh)
+                    if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): pass      # no sheet about how much they take: the pages where games are installed say it when the drive is nearly full
             finally: self.hoarding = False
         threading.Thread(target=work, daemon=True).start()
     def hoarded(self): n, s = saved_films(); return f"{n} saved, {room(s)} of at most 2 GB" if n else "They start faster, also offline. Up to 2 GB"
@@ -8303,6 +8312,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             except OSError: continue
             if d in seen: continue
             seen.add(d); t = Gtk.Label(label=f"{d}  {room(u.free)} free of {room(u.total)}"); t.get_style_context().add_class("note"); p = Gtk.ProgressBar(fraction=1 - u.free / max(u.total, 1), valign=Gtk.Align.CENTER); p.set_size_request(110, -1); p.set_tooltip_text(f"Drive {d}: {room(u.free)} free of {room(u.total)}"); b.add(p); b.add(t)
+            if u.free < TIGHT and not seen - {d}:      # nearly full: what All Games itself keeps can go, it all comes back when needed
+                n = sum(z for _, z in kept_files())
+                if n >= 2e8: k = Gtk.Button(label=f"Free up {room(n)}", focus_on_click=False, can_focus=False); k.get_style_context().add_class("do"); k.set_tooltip_text("Deletes the saved trailers and small pictures All Games keeps to be faster. They come back when needed. Your games, covers and saves stay."); k.connect("clicked", lambda *_: self.clear_stored(False)); b.add(k)
         b.set_visible(bool(seen)); b.show_all() if seen else None
     def spent(self, g):
         i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)

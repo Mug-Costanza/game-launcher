@@ -89,7 +89,15 @@ def steam_store(e):
     hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) == key(e["name"])][:2]
     if e.get("page") and "by" in e:                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
         hits = [x for x in hits if same_makers(e, int(x["id"]))]; itch_note(e["page"], steam=int(hits[0]["id"]) if hits else 0)
-    return [cdn(int(x["id"]), x["name"]) for x in hits]
+    out = []
+    if hits:                                                                  # a newer game's pictures are at an address only Steam's shop service knows: the plain one answers "not there" (skate.)
+        ask = {"ids": [{"appid": int(x["id"])} for x in hits], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}
+        got = {i.get("appid"): i.get("assets") or {} for i in json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or [] if isinstance(i, dict)}
+    for x in hits:
+        a = got.get(int(x["id"]), {}); at = a.get("asset_url_format", ""); there = lambda k: "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", a[k]) if a.get(k) and "${FILENAME}" in at else None; c = there("library_capsule_2x") or there("library_capsule")
+        if c: out.append({"source": "Steam", "title": x["name"], "p": c, "": there("header"), "_hero": there("library_hero_2x") or there("library_hero"), "_logo": there("library_logo_2x") or there("library_logo")})
+        out.append(cdn(int(x["id"]), x["name"]))
+    return out
 def steamgriddb(e):
     try: k = open(KEY).read().strip()
     except OSError: return []
