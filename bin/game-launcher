@@ -5911,7 +5911,7 @@ def landed_at(uri):
             if not FROM_ARCHIVE.match(a[-1]): raise OSError("sent elsewhere")
             return super().redirect_request(*a)
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
-HOARD, HOARDED, EACH = KEPT + "/trailers", 2 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
+HOARD, HOARDED, EACH = KEPT + "/trailers", 6 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
 TIGHT = 30e9      # a drive with less free than this is nearly full for installing a game
 HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
 def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
@@ -6625,7 +6625,7 @@ class Details:
                     if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): pass      # no sheet about how much they take: the pages where games are installed say it when the drive is nearly full
             finally: self.hoarding = False
         threading.Thread(target=work, daemon=True).start()
-    def hoarded(self): n, s = saved_films(); return f"{n} saved, {room(s)} of at most 2 GB" if n else "They start faster, also offline. Up to 2 GB"
+    def hoarded(self): n, s = saved_films(); return f"{n} saved, {room(s)} of at most 6 GB" if n else "They start faster, also offline. Up to 6 GB"
     def let_go(self):
         """Stop the trailer behind the games. Windows deletes no file that is still open, so there this waits until the player has let go of it."""
         b = self.behind; b.kept = None; b.stop(); b.key = None; SYS == "win" and Reel.one.acquire(timeout=3) and Reel.one.release()
@@ -6642,7 +6642,7 @@ class Details:
         """Switched off, the saved ones go at once: that is what the space is wanted for."""
         self.hoard = not self.hoard; n = 0; self.next_film = None
         if not self.hoard: n = saved_films()[1]; self.let_go(); drop_oldest(0); n -= saved_films()[1]; self.heavy = False
-        self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer that plays behind your games is saved, up to 2 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
+        self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer that plays behind your games is saved, up to 6 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
     def recast(self, g, f):
         """f: the video file that is this game's trailer from now on, "" for none, None for the usual one. The file stays where it is."""
         self.cast.pop(g["id"], None)
@@ -7784,7 +7784,7 @@ class Welcome:
         self.choosing = True; p = self.panel; now = {"fetch": True, "online": self.online, "backs": True, "trails": True, "updates": self.updates};      # trailers start switched on in this sheet, like the rest; it is the first start, so nobody has switched them off lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])
         about = {"online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
                  "backs": ("Big pictures behind the games", "A wide picture of the chosen game fills the background, in every view that has room for it."),
-                 "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Each one is fetched once and then kept on this computer, 2 GB at most."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
+                 "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Each one is fetched once and then kept on this computer, 6 GB at most."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
         if SYS != "linux" and not self.ours(): del about["updates"]         # a newer version is a new download there
         def lit():
             for k, b in lines.items(): b.set_sensitive(k != "trails" or now["online"]); b.note.set_text(about[k][1] if b.get_sensitive() else "They need Descriptions, genres and years."); b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()

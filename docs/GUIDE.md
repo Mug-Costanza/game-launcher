@@ -269,14 +269,14 @@ After the welcome, All Games asks once what it may get from the internet. Until 
 
 - **Descriptions, genres and years** (on): next to no space.
 - **Big pictures behind the games** (on): a wide picture of the chosen game fills the background.
-- **Trailers** (on): each one is fetched once and then kept on this computer, 2 GB at most. They need the descriptions.
+- **Trailers** (on): each one is fetched once and then kept on this computer, 6 GB at most. They need the descriptions.
 - **Look for updates** (on): once a day. Nothing is installed until you say so.
 
 Covers and pictures are always looked for, about 1 MB of disk space per game. All of it, covers and saving trailers included, can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
 
 ## Storage
 
-All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are saved unless you switch off **Save trailers on this computer** there: each one that has played behind your games for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 2 GB together, and the ones you haven't seen for the longest time go first. Where a drive is nearly full, the pages with games to install show a **Free up** button beside its bar. **Delete saved trailers**, beside the switch, does the same at any time, and switching it off deletes them, too. Your own covers and pictures are never touched.
+All Games keeps small copies of covers and achievement pictures, so that it is quick. It tidies them up by itself: copies that no game uses any more go after two weeks. **Settings**, **General**, **Saved pictures and trailers** shows how much they take, and **Clear** frees it. Trailers are saved unless you switch off **Save trailers on this computer** there: each one that has played behind your games for a few seconds is kept, starts faster the next time and also plays without internet. They take up to 6 GB together, and the ones you haven't seen for the longest time go first. Where a drive is nearly full, the pages with games to install show a **Free up** button beside its bar. **Delete saved trailers**, beside the switch, does the same at any time, and switching it off deletes them, too. Your own covers and pictures are never touched.
 
 ## Updates
 
