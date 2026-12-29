@@ -245,11 +245,11 @@ def come_back(kind, ident, place, game="", name="", system=""):
     status = DISCORD and name and Status(name, system, turn); status and status.start()
     first = since = seen = time.monotonic(); over = False                     # a clock that stands still while the PC sleeps
     while not over:
-        now = time.monotonic(); ended(last, 1)                                                        # at once when one of them ends, and once a second anyway
-        if SYS == "win" and (slept := time.monotonic() - now - 1) > 19: since += slept; first += slept      # there the clock goes on during sleep
+        now = time.monotonic(); beat = .3 if SYS == "win" and kind in ("own", "steam") else 1; ended(last, beat)      # at once when one of them ends, and once a second anyway. Windows: asking about one program, or what Steam says it runs, costs nothing, so that is asked three times a second
+        if SYS == "win" and (slept := time.monotonic() - now - beat) > 19: since += slept; first += slept      # there the clock goes on during sleep
         if on(): seen = time.monotonic()
         else:                                                                 # some games close and start again by themselves, mostly right after the start
-            seen = time.monotonic(); calm = seen + (3 if seen - first < 30 else 1 if kind == "folder" or SYS != "linux" else .3); over = True
+            seen = time.monotonic(); calm = seen + (3 if seen - first < 30 and kind != "own" else .4 if kind == "own" and SYS == "win" else 1 if kind == "folder" or SYS != "linux" else .3); over = True
             while over and time.monotonic() < calm: time.sleep(.1); over = not on()
         if game and (seen - since >= 60 or over and seen > since): add_time(game, seen - since); since = seen      # each minute, in case the PC is switched off
     status and status.end()
@@ -1802,7 +1802,7 @@ def seen():
     try: d = json.load(open(SEEN))
     except (OSError, ValueError): return None
     text = lambda g, *ks: all(isinstance(g.get(k), str) and g[k] for k in ks)
-    good = lambda g: isinstance(g, dict) and text(g, "id", "name", "group") and isinstance(g.get("cmd"), list) and g["cmd"] and all(isinstance(c, str) for c in g["cmd"]) and type(g.get("played")) is int and type(g.get("stamp")) is int and all(g.get(k) is None or isinstance(g[k], str) for k in ("cover", "icon")) and {"cover", "icon"} <= g.keys()
+    good = lambda g: isinstance(g, dict) and text(g, "id", "name", "group") and isinstance(g.get("cmd"), list) and (g["cmd"] or g["id"].startswith("offer:") or g.get("get")) and all(isinstance(c, str) for c in g["cmd"]) and type(g.get("played")) is int and type(g.get("stamp")) is int and all(g.get(k) is None or isinstance(g[k], str) for k in ("cover", "icon")) and {"cover", "icon"} <= g.keys()
     return d if isinstance(d, list) and d and all(map(good, d)) else None
 def keep_seen(games):
     try:
