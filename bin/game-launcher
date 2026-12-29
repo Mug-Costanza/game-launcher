@@ -2323,6 +2323,9 @@ def own_games():
             f, how, name = o.get("file") or "", o.get("how"), str(o["name"])
             if how in ("rom", "windows", "program") and f and not os.path.exists(f): continue      # it stays in the list of added games, and shows again when the file is back
             more = shlex.split(o.get("options") or "") if SYS != "win" else []; i = "own:" + k
+            if how == "web":                                                 # a game on a website that the user named: Wordle, agar.io, one at Coolmath Games. It opens alone and fills the screen
+                if re.fullmatch(r"https?://[^\s\"'<>]{4,2000}", o.get("page") or ""): yield game(i, name, WEB, ["open", o["page"]], page=o["page"], web=True, row="Added by you", **{"from": "Added by you"})
+                continue
             if SYS != "linux" and how in ("app", "windows"): continue
             if SYS == "win" and how == "program" and f: yield game(i, name, "PC", ["open", os.path.normpath(f), o.get("options") or "", os.path.normpath(os.path.dirname(f))], file=f); continue
             if SYS == "mac" and how == "program" and f.endswith(".app"): yield game(i, name, "PC", ["open", f, *(["--args", *more] if more else [])], file=f, folder=f, alone=True); continue
@@ -9569,14 +9572,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         def row(text, w): nonlocal y; l = Gtk.Label(label=text, xalign=0); g.attach(l, 0, y, 1, 1); g.attach(w, 1, y, 1, 1); y += 1; w.l = l; return w
         d.which = Gtk.ComboBoxText(); d.which.append("", "A new game"); [d.which.append(k, "Change: " + v["name"]) for k, v in sorted(mine.items(), key=lambda x: x[1]["name"].casefold())]
         if mine: row("Game", d.which)
-        pick = Gtk.Box(spacing=6); a = Gtk.Button(label="Choose a file\u2026"); b = Gtk.Button(label="Installed program\u2026"); pick.pack_start(a, True, True, 0); pick.pack_start(b, True, True, 0); row("What to play", pick)
+        pick = Gtk.Box(spacing=6); a = Gtk.Button(label="Choose a file\u2026"); b = Gtk.Button(label="Installed program\u2026"); site = Gtk.Button(label="A website\u2026"); pick.pack_start(a, True, True, 0); pick.pack_start(b, True, True, 0); pick.pack_start(site, True, True, 0); row("What to play", pick)
         d.what = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=46, width_chars=46); g.attach(d.what, 1, y, 1, 1); y += 1
         d.name = row("Name", Gtk.Entry(hexpand=True, activates_default=True)); d.system = row("Console", Gtk.ComboBoxText()); d.tool = row("Run with", Gtk.ComboBoxText()); d.options = row("Options", Gtk.Entry(placeholder_text="Usually empty", activates_default=True))
         d.tool.append("auto", "Proton, newest (recommended)" if protons() else "Wine"); [d.tool.append(n, n) for n in protons()]; protons() and shutil.which("wine") and d.tool.append("wine", "Wine")
         d.note = Gtk.Label(xalign=0, wrap=True, max_width_chars=56); g.attach(d.note, 0, y, 2, 1); y += 1; low = Gtk.Box(spacing=6, margin_top=6); g.attach(low, 0, y, 2, 1); d.buttons = {}
         def show(note=""):
             o = d.o; how = o.get("how"); setup = how == ("program" if SYS == "win" else "windows") and bool(re.search(r"setup|install|\.msi$", os.path.basename(o["file"]), re.I)) and "/windows/" + d.id + "/" not in o["file"]
-            d.what.set_text(d.app_name if how == "app" else (o.get("file", "").replace(HOME, "~", 1) if SYS != "win" else brief(o.get("file", ""))) or ("Or drag a file onto this window." if DROPS else "Nothing chosen yet.")); d.what.set_tooltip_text(o.get("file"))
+            d.what.set_text(d.app_name if how == "app" else o["page"] if how == "web" else (o.get("file", "").replace(HOME, "~", 1) if SYS != "win" else brief(o.get("file", ""))) or ("Or drag a file onto this window." if DROPS else "Nothing chosen yet.")); d.what.set_tooltip_text(o.get("file"))
             for w, on in ((d.system, how == "rom"), (d.tool, how == "windows"), (d.options, how in ("windows", "program", "app"))): w.set_visible(on); w.l.set_visible(on)
             d.note.set_text(note or ("This looks like an installer. Install it first; after that you choose the game itself." if setup else "")); d.note.set_visible(bool(d.note.get_text()))
             for n, on in (("Install", setup), ("Remove", d.id in mine), ("Save", not setup)): d.buttons[n].set_visible(on)
@@ -9598,6 +9601,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             show("More than one console uses this kind of file. Check that the right one is chosen." if o["how"] == "rom" and len(ks) > 1 else "")
         d.take = take
         def program(a): d.o = dict(how="app", app=a.get_id()); d.app_name = a.get_display_name(); d.name.set_text(d.app_name); show()
+        def website(*_):
+            """A game that is played on a website: its address is all there is to say."""
+            c = Gtk.Dialog(title="A game on a website", transient_for=d, modal=True, resizable=False); c.get_style_context().add_class("editor"); box = c.get_content_area(); box.set_spacing(8); box.set_border_width(14); box.add(Gtk.Label(label="The game's address, as it stands at the top of your web browser", xalign=0)); e = Gtk.Entry(width_chars=46, activates_default=True, placeholder_text="agar.io", text=d.o.get("page", "")); box.add(e)
+            c.add_button("Cancel", Gtk.ResponseType.CANCEL); ok = c.add_button("OK", Gtk.ResponseType.OK); ok.get_style_context().add_class("on"); c.set_default_response(Gtk.ResponseType.OK); c.show_all(); got = c.run() == Gtk.ResponseType.OK; u = "".join(e.get_text().split()); c.destroy()
+            if not got or not u: return
+            u = u if re.match(r"https?://", u, re.I) else "https://" + u; m = re.fullmatch(r"https?://(?:www\.)?([\w-]+(?:\.[\w-]+)+)(?:[/?#][^\"'<>]*)?", u, re.I)
+            if not m or len(u) > 2000: show("That doesn't look like a web address. One looks like agar.io or www.nytimes.com/games/wordle"); return
+            d.o = dict(how="web", page=u); d.name.get_text().strip() or d.name.set_text(m[1].split(".")[-2].replace("-", " ").title() if u.rstrip("/").count("/") == 2 else " ".join(urllib.parse.unquote(u.rstrip("/").rsplit("/", 1)[1].split("?")[0]).replace("-", " ").replace("_", " ").split()).title()[:60]); show()
         def choose(*_, at=None, title="Choose the game"):
             c = Gtk.FileChooserNative(title=title, transient_for=d, action=Gtk.FileChooserAction.OPEN); at and c.set_current_folder(os.path.normpath(at))
             if c.run() == Gtk.ResponseType.ACCEPT: take(c.get_filename(), not at)
@@ -9631,7 +9642,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             k = d.which.get_active_id() or ""; d.id = k or fresh; o = mine.get(k, {}); d.o = {}; d.name.set_text(""); d.options.set_text("")
             if o.get("how") == "app": a = Gio.DesktopAppInfo.new(o["app"]); d.app_name = a.get_display_name() if a else o["name"]
             elif o.get("file"): d.system.remove_all(); [d.system.append(s, SYSTEMS[s][0]) for s in dict.fromkeys([*filter(SYSTEMS.get, [o.get("system")]), *systems_for(o["file"])])]
-            d.o = {x: o[x] for x in ("how", "file", "app") if x in o}; d.system.set_active_id(o.get("system") or ""); d.tool.set_active_id(o.get("with") or "auto") or d.tool.set_active_id("auto"); d.name.set_text(o.get("name", "")); d.options.set_text(o.get("options", "")); show()
+            d.o = {x: o[x] for x in ("how", "file", "app", "page") if x in o}; d.system.set_active_id(o.get("system") or ""); d.tool.set_active_id(o.get("with") or "auto") or d.tool.set_active_id("auto"); d.name.set_text(o.get("name", "")); d.options.set_text(o.get("options", "")); show()
         def save(*_):
             try: SYS == "win" or shlex.split(d.options.get_text())
             except ValueError: show("The options have an open quotation mark."); return
@@ -9644,7 +9655,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         def remove(*_): now = own_list(); o = now.pop(d.id); keep_own(now); d.destroy(); self.refresh(); self.say(f"{o['name']} is off the list. Its files are still there.", 5)
         for text, act in (("Remove", remove), ("Cancel", lambda *_: d.destroy()), ("Install", install), ("Save", save)): b2 = d.buttons[text] = Gtk.Button(label=text); b2.connect("clicked", act); low.pack_start(b2, True, True, 0)
         for n in ("Save", "Install"): d.buttons[n].get_style_context().add_class("on")
-        d.buttons["Save"].set_can_default(True); d.set_default(d.buttons["Save"]); a.connect("clicked", choose); b.connect("clicked", programs); d.name.connect("changed", lambda *_: d.buttons["Save"].set_sensitive(bool(d.o and d.name.get_text().strip()) and not d.busy)); d.which.connect("changed", switch)
+        d.buttons["Save"].set_can_default(True); d.set_default(d.buttons["Save"]); a.connect("clicked", choose); b.connect("clicked", programs); site.connect("clicked", website); d.name.connect("changed", lambda *_: d.buttons["Save"].set_sensitive(bool(d.o and d.name.get_text().strip()) and not d.busy)); d.which.connect("changed", switch)
         self.catch(d, take); d.connect("destroy", lambda *_: setattr(self, "adding", None)); d.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and (d.destroy() or True)); g.show_all(); d.which.set_active_id(edit if edit in mine else ""); file and take(file); d.present()
     def catch(self, w, use, all_=False):
         """Let files be dropped here. all_: use gets all of them, and the place."""
@@ -10246,6 +10257,11 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
             return
         if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
+        if g.get("web") and g["id"].startswith("own:"):
+            b = app_browser()
+            try: spawn([b, "--start-fullscreen", "--app=" + g["page"]]) if b else show(g["page"]); self.say(f"{g['name']} fills the screen. F11 or Alt+F4 leaves it" if b else f"{g['name']} opens in your web browser", 8)
+            except OSError as e: self.say(f"{g['name']} couldn't open: {e.strerror}.", 5)
+            return
         if g["id"].startswith("offer:web:"):                                  # the game alone, filling the screen, where the browser can do that; else its page
             self.say(f"Starting {g['name']}\u2026", 6)
             def work():
