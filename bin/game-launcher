@@ -2798,7 +2798,7 @@ class Covers(Gtk.Box):
     def use_cairo(self): self.gl = None; self.tex.clear(); a = self.area = Gtk.DrawingArea(); a.connect("draw", self.paint); self.holder.add(a); a.show(); self.wish(); self.again()
     def furnish(self, app):
         """Spotlight's buttons."""
-        self.behind = app.behind; self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
+        self.behind = app.behind; self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.trailer_here; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
         self.hand = h = Deeds(app, self.here); h.set_halign(Gtk.Align.CENTER); h.set_margin_bottom(8); d = h.all["about"] = Gtk.Button(label="Details", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, visible=True); d.get_style_context().add_class("do"); d.connect("clicked", lambda *_: self.here() and app.about_game(self.here())); h.pack_start(d, False, False, 0); h.reorder_child(d, 4); h.tally = Tally(app); h.pack_start(h.tally, False, False, 12); self.cap.pack_start(h, False, False, 0); self.deep = 0
         def low(_w, a):                                                       # the Wheel: a name of several lines needs more height than the box says before it is laid out; its last row tells how much
             need = a.y - self.cap.get_allocation().y + a.height + 8
@@ -3642,7 +3642,7 @@ class Page(Gtk.Box):
         self.show()
     def which(self, g):
         """The buttons that there is room for. The others are in the game's menu and About this game."""
-        w = self.fits = self.get_allocated_width(); self.buttons["trailer"].set_visible(self.app.has_trailer(g) and w > 960); self.row.lead(g, w > 640)
+        w = self.fits = self.get_allocated_width(); self.buttons["trailer"].set_visible(self.app.trailer_here(g) and w > 960); self.row.lead(g, w > 640)
     def spots(self, W_, H_):
         """Where things go: the cover's room (left, top, width, height), which leaves the buttons theirs, the text's left side and the top of the buttons, halfway down."""
         high = max(90, min(H_ - 56, 760, W_ * .34 * 1.5, (W_ - 72 - self.row.get_preferred_width()[1]) * 1.5)); wide = high / 1.5; return max(28, min(W_ - wide - 28, 700)), (H_ - high) / 2, wide, high, 28, H_ / 2      # the buttons right beside the list: a short way for the mouse
@@ -6581,6 +6581,7 @@ class Details:
         uri = TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
         return uri if self.online else saved_film(uri) if self.hoard else None
     def has_trailer(self, g): return bool(self.films and self.film_of(g))
+    def trailer_here(self, g): return self.trails and self.view in self.screens and self.has_trailer(g)      # the Trailer button under a game's name: only in a view where trailers play. About this game has it everywhere
     def film_gone(self, g):
         """It isn't where it was: look for another one."""
         if not self.learning and g["id"] in self.web: self.web = {**self.web, g["id"]: {k: v for k, v in self.web[g["id"]].items() if k not in ("archive", "looked")}}; self.facts = merged(self.web, self.disk)
