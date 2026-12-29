@@ -1990,7 +1990,21 @@ def door(group):
                 with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, u.partition(":")[0]) as k: winreg.QueryValueEx(k, "URL Protocol")
             except OSError: return None
         elif group != "Steam": return None
-    return {"id": "open:" + group, "name": "Open " + group, "group": group, "cmd": [], "cover": None, "icon": None, "played": 0, "stamp": 0, "wide": 0, "door": u}
+    c = door_cover(group); return {"id": "open:" + group, "name": "Open " + group, "group": group, "cmd": [], "cover": c, "icon": None, "played": 0, "stamp": os.stat(c).st_mtime_ns if c else 0, "wide": 0, "door": u}
+def door_cover(group):
+    """A cover for that entry, made once: the store's logo from the logos folder on a dark card, or its name where there is no logo that may be used. None if it can't be made; then the entry shows its name like any game without a cover."""
+    f = f"{CACHE}/doors/{group.lower().replace(' ', '-')}-1.png"
+    if os.path.exists(f): return f
+    try:
+        import cairo
+        W_, H_ = 600, 900; t = cairo.ImageSurface(cairo.FORMAT_RGB24, W_, H_); c = cairo.Context(t); g = cairo.LinearGradient(0, 0, 0, H_); g.add_color_stop_rgb(0, .16, .18, .22); g.add_color_stop_rgb(1, .07, .08, .1); c.set_source(g); c.paint()
+        n = group.lower().replace(" ", "-"); p = f"{LOGODIR}/{n}.png"
+        if os.path.exists(p):
+            _, a, b = GdkPixbuf.Pixbuf.get_file_info(p); k = min(400 / a, 240 / b); pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(p, max(1, round(a * k)), max(1, round(b * k)), True); Gdk.cairo_set_source_pixbuf(c, pic, (W_ - pic.get_width()) / 2, (H_ - pic.get_height()) / 2); c.paint()
+        else:
+            c.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD); c.set_font_size(84); x = c.text_extents(group); k = min(1, 480 / max(x.width, 1)); c.set_font_size(84 * k); x = c.text_extents(group); c.set_source_rgb(.95, .95, .95); c.move_to((W_ - x.width) / 2 - x.x_bearing, H_ / 2 + x.height / 2); c.show_text(group)
+        os.makedirs(os.path.dirname(f), exist_ok=True); t.write_to_png(f + ".new"); os.replace(f + ".new", f); return f
+    except Exception as e: print("door:", repr(e)[:160], file=sys.stderr); return None
 def show(what):
     """Open a folder or a web page in the program for it."""
     return spawn(["xdg-open", what] if SYS == "linux" else ["open", what if "://" in what else os.path.normpath(what)])
