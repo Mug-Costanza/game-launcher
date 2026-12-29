@@ -483,7 +483,10 @@ def find_offers(owned=()):
             if not re.fullmatch(r"[0-9A-Za-z]{12}", i) or x.get("price") != 0 or x.get("isAd") or x.get("isGame") is False: continue
             tall = x.get("posterArtUrl"); pic = tall or x.get("boxArtUrl") or x.get("iconUrl"); pic = pic if isinstance(pic, str) and pic.startswith("https://") else None
             add("offer:ms:" + i.upper(), re.sub(r"\s+-\s+Windows$", "", str(x.get("title") or "")), "ms-windows-store://pdp/?ProductId=" + i.upper(), pic and pic + ("?w=600" if tall else "?w=512"), row="Free in the Microsoft Store", **{"from": "Microsoft Store"})
-    for job in (epic, lambda: steam(False), lambda: steam(True), *((microsoft,) if SYS == "win" else ()), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    def blizzard():
+        """Windows, with Battle.net installed: the games it has let everyone play for nothing for years. It publishes no list to ask, so they are named here; choosing one opens Battle.net at it."""
+        for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", **{"from": "Battle.net"})
+    for job in (epic, lambda: steam(False), lambda: steam(True), *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
@@ -1946,7 +1949,7 @@ def scan(far=None):
     try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")]))
     except Exception as e: print("uninstalled", repr(e), file=sys.stderr)
     far and far(len(places) + 1, len(places) + 2)
-    try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names]      # what is here already isn't offered
+    try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; ids = {g["id"] for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names and not (o["id"].startswith("offer:battlenet:") and {"battlenet:" + o["id"][16:], "getbattlenet:" + o["id"][16:]} & ids)]      # what is here already isn't offered
     except Exception as e: print("offers", repr(e), file=sys.stderr)
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
     return sorted(out, key=lambda g: re.sub(r"^(the|a|an) ", "", g["name"].casefold()))
@@ -9128,7 +9131,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             try: spawn(g["cmd"]); self.say(f"{g['fetch']} opens to install {g['name']}. Come back here when it is done", 8)
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
             return
-        if g["id"].startswith("offer:") and g["page"].startswith("ms-windows-store:"): show(g["page"]); self.say(f"The Microsoft Store opens at {g['name']}", 6); return
+        if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
