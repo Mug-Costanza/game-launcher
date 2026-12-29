@@ -272,7 +272,7 @@ def tidy(say):
     done = []
     for e in entries():
         own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg")
-        if not e["id"].startswith("steam:") or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not os.path.exists(head): continue
+        if not e["id"].startswith(("steam:", "getsteam:")) or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not os.path.exists(head): continue
         try:
             c, h = (GdkPixbuf.Pixbuf.new_from_file(x) for x in (e["cover"], head))
             if padded(c, h): say(f"Cutting the blur off {e['name']}\u2026"); save(unpad(c, h), own); done.append(e["name"])
