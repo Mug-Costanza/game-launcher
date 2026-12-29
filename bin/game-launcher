@@ -5398,6 +5398,38 @@ class Updates:
         e = Gtk.Entry(text=self.search.get_text()); e.connect("changed", lambda *_: self.search.set_text(e.get_text())); p = self.panel; k = PADS.get(self.kind, {})
         p.open("Search your games", [[e], [self.update_choice("Done", p.close), self.update_choice("Clear", lambda: e.set_text(""))]], "The games change as you type." + (f" {k['random']} deletes a letter, {k['favorite']} makes a space." if k.get("random") and k.get("favorite") else ""), entry=e, ok=p.close, wide=560)
         if p.board: [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]; e.set_position(-1); p.board.get_mapped() and p.aim(p.board.rows[1][0])
+    def epic_install(self, g):
+        """A game of Epic's that isn't installed: the launcher is opened at its installation, its question is read from its window and asked here instead, and the answer is pressed there. Where the question can't be read, the launcher is left in front as before."""
+        if getattr(self, "epic_busy", False): return
+        self.epic_busy = True; self.say(f"Asking Epic Games about {g['name']}\u2026", 30)
+        try: spawn(g["cmd"])
+        except OSError as e: self.epic_busy = False; self.say(f"Epic Games couldn't open: {e.strerror}.", 5); return
+        def answer(plan):
+            def work():
+                ok = False
+                try: ok = epic_answer(plan)
+                except Exception as e: print("Epic's question:", repr(e), file=sys.stderr)
+                GLib.idle_add(lambda: (self.front_again(), self.say((f"Epic Games is installing {g['name']}. It moves to Epic Games' section when it is whole" if plan is not None else f"{g['name']} is not installed") if ok else f"Epic Games didn't take the answer. Its window has the question for {g['name']}", 8)) and False)
+            threading.Thread(target=work, daemon=True).start()
+        def ask(q):
+            self.epic_busy = False
+            if not q: self.say(f"Epic Games opens to install {g['name']}. Come back here when it is done", 8); return False
+            page_free(q["held"]); self.front_again(); f = DATA + "/install.json"; kept = read_json(f); plan = {"desk": kept.get("desk") is True}; done = [False]
+            def lit(b, on): c = b.get_style_context(); c.add_class("on") if on else c.remove_class("on")
+            def go():
+                done[0] = True; kept.update(desk=plan["desk"])
+                try: os.makedirs(DATA, exist_ok=True); json.dump(kept, open(f, "w"))
+                except OSError: pass
+                self.panel.close(); self.say(f"Telling Epic Games to install {g['name']}\u2026", 20); answer(dict(plan))
+            b = Gtk.Button(label="On the desktop"); b.get_style_context().add_class("do"); lit(b, plan["desk"]); b.connect("clicked", lambda b: (plan.update(desk=not plan["desk"]), lit(b, plan["desk"]))); b.head = "Shortcut"; yes = self.update_choice("Install", go); last = [yes, self.update_choice("Cancel", self.panel.close)]; [x.set_margin_top(12) for x in last]
+            note = "  \u00b7  ".join(x for x in (q["down"] and f"{q['down']} to download", q["need"] and f"needs {q['need']}", q["free"] and f"{q['free']} free") if x) + (f"\nIt goes to {q['at']}." if q["at"] else "") + "\nEpic Games installs it. What is lit is chosen."
+            self.panel.open(f"Install {g['name']}", [[b], last], note.strip(), wide=520, first=yes, after=lambda: done[0] or answer(None)); return False
+        def look():
+            q = None
+            try: q = epic_asks(40)
+            except Exception as e: print("Epic's question:", repr(e), file=sys.stderr)
+            GLib.idle_add(ask, q)
+        threading.Thread(target=look, daemon=True).start()
     def front_again(self):
         """Steam's window had its answer: All Games is in front again, in a window as in full screen."""
         try: self.win and (self.win.present(), SYS == "win" and to_front(window_id(self.win.get_window())))
@@ -10014,6 +10046,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         if g.get("get"): self.install(g); return
+        if g.get("fetch") == "Epic Games" and SYS == "win": self.epic_install(g); return      # asked and answered here, in All Games' own window
         if g.get("fetch"):                                                    # another store's game that isn't installed: its launcher opens at the installation
             try: spawn(g["cmd"]); self.say(f"{g['fetch']} opens to install {g['name']}. Come back here when it is done", 8)
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
@@ -10175,6 +10208,76 @@ def page_parts(hwnd):
             if ok and not walk(c, d - 1): com_free(c)
         return False
     walk(top, 40) or com_free(top); return out, " ".join(words)
+def exe_pages(exe):
+    """The web pages inside the windows that a program shows now: their own inner windows, where a page's buttons can be read and pressed."""
+    u = ctypes.windll.user32; k = ctypes.windll.kernel32; W = ctypes.wintypes; out = []
+    def kid(h, _): c = ctypes.create_unicode_buffer(80); u.GetClassNameW(h, c, 80); c.value == "Chrome_RenderWidgetHostHWND" and out.append(h); return True
+    def each(h, _):
+        if not u.IsWindowVisible(h): return True
+        pid = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); p = k.OpenProcess(0x1000, False, pid.value)
+        if not p: return True
+        b = ctypes.create_unicode_buffer(520); n = W.DWORD(520); ok = k.QueryFullProcessImageNameW(p, 0, b, ctypes.byref(n)); k.CloseHandle(p)
+        if ok and b.value.rsplit("\\", 1)[-1].lower() == exe: u.EnumChildWindows(h, ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)(kid), 0)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)(each), 0); return out
+def page_read(hwnd):
+    """What a web page in a window says and offers: ([(kind, name, value, is it ticked, the object)], every object, to give back with page_free). kind: "button", "box", "field" or "text"."""
+    ole = ctypes.windll.oleacc; oa = ctypes.windll.oleaut32; oa.SysFreeString.argtypes = [ctypes.c_void_p]; W = ctypes.wintypes; iid = Guid(0x618736E0, 0x3C3D, 0x11CF, (ctypes.c_ubyte * 8)(0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71)); top = ctypes.c_void_p(); out = []; held = []
+    if ole.AccessibleObjectFromWindow(W.HWND(hwnd), ctypes.c_ulong(0xFFFFFFFC), ctypes.byref(iid), ctypes.byref(top)) or not top: return out, held
+    def word(p, n):
+        b = ctypes.c_void_p()
+        if com_call(p, n, ctypes.c_long, Variant, ctypes.POINTER(ctypes.c_void_p))(p, com_self(), ctypes.byref(b)) or not b.value: return ""
+        t = ctypes.wstring_at(b.value); oa.SysFreeString(b); return t
+    def walk(p, d):
+        held.append(p)
+        if d <= 0 or len(held) > 3000: return
+        role = Variant(); kind = {43: "button", 44: "box", 42: "field", 41: "text"}.get((role.v or 0) & 0xFFFFFFFF) if com_call(p, 13, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(role)) == 0 and role.vt == 3 else None
+        if kind: st = Variant(); com_call(p, 14, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(st)); out.append((kind, word(p, 10), word(p, 11) if kind == "field" else "", bool((st.v or 0) & 0x10), p))
+        n = ctypes.c_long()
+        if com_call(p, 8, ctypes.c_long, ctypes.POINTER(ctypes.c_long))(p, ctypes.byref(n)) or not 0 < n.value < 400: return
+        kids = (Variant * n.value)(); got = ctypes.c_long(); ole.AccessibleChildren(p, 0, n.value, kids, ctypes.byref(got))
+        for k in kids[:got.value]:
+            if k.vt != 9 or not k.v: continue
+            c = ctypes.c_void_p(); ok = com_call(k.v, 0, ctypes.c_long, ctypes.POINTER(Guid), ctypes.POINTER(ctypes.c_void_p))(k.v, ctypes.byref(iid), ctypes.byref(c)) == 0 and c; com_free(k.v); ok and walk(c, d - 1)
+    try: walk(top, 60)
+    except (OSError, ValueError): pass
+    return out, held
+def page_free(held): [com_free(p) for p in held]
+def page_press(hwnd, p):
+    """Press something on a web page in a window, with a click that is sent to that page alone: the mouse stays where it is, and the window may lie behind others. True if it was sent."""
+    u = ctypes.windll.user32; W = ctypes.wintypes; x, y, w, h = ctypes.c_long(), ctypes.c_long(), ctypes.c_long(), ctypes.c_long(); L_ = ctypes.POINTER(ctypes.c_long)
+    if com_call(p, 22, ctypes.c_long, L_, L_, L_, L_, Variant)(p, ctypes.byref(x), ctypes.byref(y), ctypes.byref(w), ctypes.byref(h), com_self()) or w.value < 4 or h.value < 4: return False
+    pt = W.POINT(x.value + w.value // 2, y.value + h.value // 2); u.ScreenToClient(W.HWND(hwnd), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(hwnd), ctypes.byref(r))
+    if not (0 <= pt.x < r.right and 0 <= pt.y < r.bottom): return False
+    at = (pt.y << 16) | (pt.x & 0xFFFF); u.PostMessageW(W.HWND(hwnd), 0x200, 0, at); time.sleep(.12); u.PostMessageW(W.HWND(hwnd), 0x201, 1, at); time.sleep(.06); u.PostMessageW(W.HWND(hwnd), 0x202, 0, at); return True
+def epic_asks(wait=0.):
+    """The question the Epic Games Launcher asks before it installs a game, read from its window: {"title", "at": where it goes, "desk": a shortcut on the desktop, "down", "need", "free": sizes as it words them}, with "page" and "parts" for epic_answer; None if it doesn't ask (within wait seconds). Only a page with that question's own parts counts."""
+    end = time.monotonic() + wait
+    while True:
+        for h in exe_pages("epicgameslauncher.exe"):
+            parts, held = page_read(h); names = [(k, n) for k, n, *_ in parts]
+            if ("button", "Install") in names and ("button", "Cancel") in names and ("text", "Install location") in names and any(k == "text" and n.startswith("Install ") and n != "Install location" and n != "Install options" for k, n in names):
+                texts = [n for k, n in names if k == "text"]; after = lambda t: next((texts[i + 1] for i in range(len(texts) - 1) if texts[i] == t), "")
+                return {"title": next(n for k, n in names if k == "text" and n.startswith("Install ") and n not in ("Install location", "Install options"))[8:], "at": next((v for k, n, v, *_ in parts if k == "field"), ""), "desk": next((on for k, n, v, on, _ in parts if k == "box" and "desktop" in n.lower()), False), "down": after("Download size"), "need": after("Required space"), "free": after("Available space"), "page": h, "parts": parts, "held": held}
+            page_free(held)
+        if time.monotonic() >= end: return None
+        time.sleep(.7)
+def epic_answer(plan):
+    """Answer that question: plan None presses Cancel; else {"desk": bool} sets the shortcut as wished and presses Install. True if the question was there and is gone afterwards."""
+    q = epic_asks()
+    if not q: return False
+    try:
+        pick = lambda kind, test: next((p for k, n, v, on, p in q["parts"] if k == kind and test(n)), None)
+        if plan is None: page_press(q["page"], pick("button", lambda n: n == "Cancel"))
+        else:
+            if bool(plan.get("desk")) != q["desk"]: b = pick("box", lambda n: "desktop" in n.lower()); b and page_press(q["page"], b); time.sleep(.5)
+            page_press(q["page"], pick("button", lambda n: n == "Install"))
+    finally: page_free(q["held"])
+    for _ in range(12):
+        time.sleep(.5); q = epic_asks()
+        if not q: return True
+        page_free(q["held"])
+    return False
 def steam_reply(before, name, plan=None, wait=30):
     """Wait for the question Steam asks about this game in a new window, and answer it. plan: for installing, {"drive": "D:" or "", "desk": a shortcut on the desktop, "menu": one in the Start menu}; None: removing. True once the answer was pressed.
     Only a small new window that names the game and is built as that question is (installing: two boxes, the drives, then the two buttons; removing: just the two buttons) is touched: anything else is left for the user."""
