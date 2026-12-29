@@ -716,14 +716,22 @@ def battlenet_uninstalled(have=()):
     except (OSError, ValueError, KeyError, TypeError): return
     for k in used if isinstance(used, dict) else ():
         if k in BLIZZARD and "battlenet:" + k not in have: yield game("getbattlenet:" + k, BLIZZARD[k][1], WAITING, ["open", "battlenet://" + BLIZZARD[k][0]], fetch="Battle.net", row="In Battle.net")
+EA_SMALL = {"of", "the", "and", "for", "to", "in", "a", "vs"}
+def ea_name(slug):
+    """A game's name from the word EA's website knows it by: "apex-legends" is Apex Legends."""
+    w = re.sub(r"^pvz-", "plants-vs-zombies-", slug).split("-"); t = " ".join(x if x in EA_SMALL and i else x.upper() if re.fullmatch(r"(fc|nhl|nfl|ufc|pga|f1|wrc|ii|iii|iv)", x) else x.capitalize() for i, x in enumerate(w))
+    return t.replace("Plants vs Zombies", "Plants vs. Zombies:").replace("Fifa", "FIFA").replace("Skate", "skate.") if t else ""
 def ea_uninstalled(folders=()):
-    """Windows: EA's games that were once put on this computer and aren't installed now (or never finished downloading), for "Not installed": the EA app keeps a note of each, with the number it installs the game by. folders: where the installed ones are."""
+    """Windows: EA's games that this account has but that aren't installed, for "Not installed". The EA app's list is encrypted, but its diary names each game of the library and whether it is installed, every time it starts; and it keeps a note of each game once put on this computer. folders: where the installed ones are."""
     if SYS != "win" or not opens("origin2"): return
-    here = {os.path.basename(clean_path(d)).casefold() for d in folders if d}; seen = set()
+    here = {os.path.basename(clean_path(d)).casefold() for d in folders if d}; found = {}; logs = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/Electronic Arts/EA Desktop/Logs"
+    for f in (logs + "/EADesktop.bak", logs + "/EADesktop.log"):              # the older one first: the last word about each game counts
+        for i, slug, state in re.findall(r"set installInfo for softwareId=\[([\w.:-]+)\] baseSlug=\[([a-z0-9-]+)\] installedStatus=\[(\w+)\]", read(f, 16 << 20)): found[i] = (ea_name(slug), state == "NotInstalled")
     for d in sorted(glob.glob(glob.escape(for_all()) + "/EA Desktop/InstallData/*/base-*")):
         d = d.replace("\\", "/"); offer = os.path.basename(d)[5:]; name = os.path.basename(os.path.dirname(d))
-        if not re.fullmatch(r"[\w.:-]+", offer) or name.casefold() in here or offer in seen: continue
-        seen.add(offer); yield game("getea:" + offer, re.sub(r"^PVZ ", "Plants vs. Zombies: ", name), WAITING, ["open", f"origin2://game/launch?offerIds={urllib.parse.quote(offer, safe=':')}&autoDownload=1"], fetch="EA", row="In EA")
+        if re.fullmatch(r"[\w.:-]+", offer) and offer not in found: found[offer] = (re.sub(r"^PVZ ", "Plants vs. Zombies: ", name), name.casefold() not in here)
+    for offer, (name, missing) in found.items():
+        if missing and name and squash(name) not in {squash(h) for h in here}: yield game("getea:" + offer, name, WAITING, ["open", f"origin2://game/launch?offerIds={urllib.parse.quote(offer, safe=':')}&autoDownload=1"], fetch="EA", row="In EA")
 def message(b):
     """The parts of a protobuf message, by number; the first of each."""
     out = {}; i = 0
@@ -2799,7 +2807,7 @@ def spine(g, p, h=1., col=None):
     ink = (0, 0, 0, .85) if dark else (1, 1, 1, .95); c.rotate(math.pi / 2); c.translate(0, -w)                       # read from the top down, as on real boxes
     def text(words, size, x, room, alpha, right=False):
         t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription(f"Sans Bold {size}")); t.set_width(int(room * Pango.SCALE)); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(words, -1); tw, th = t.get_pixel_size(); c.move_to(x - (tw if right else 0), (w - th) / 2); c.set_source_rgba(*ink[:3], ink[3] * alpha); PangoCairo.show_layout(c, t); return tw
-    mark = logo(g["group"], 30)
+    mark = logo(home(g), 30)
     if mark: used = mark.get_width(); c.set_source_rgba(*ink[:3], ink[3] * .75); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), t - 18 - used, (w - mark.get_height()) / 2)
     else: used = text(g["group"], 15, t - 18, 150, .6, True)
     text(g["name"], 26, 18, t - 50 - used, 1); s.flush(); return Gdk.pixbuf_get_from_surface(s, 0, 0, w, t)
@@ -3057,9 +3065,9 @@ class Covers(Gtk.Box):
     def target(self): return max(0, min(round(self.aim), len(self.games) - 1))
     def caption(self):
         g = self.here(); n, t = len(self.games), self.target()
-        named = bool(g) and not self.spin and show_logo(self.mark, g.get("source") or g["group"], 28 if self.side else 18); self.mark.set_visible(named)      # the system: its logo, or its name in the text
+        named = bool(g) and not self.spin and show_logo(self.mark, home(g), 28 if self.side else 18); self.mark.set_visible(named)      # the system: its logo, or its name in the text
         if self.spin: self.title.set_text("\u2026"); self.under.set_text("Picking a game")
-        else: waits = Gio.Application.get_default().empty_store(); self.title.set_text(g["name"] if g else "" if self.quiet or waits else "Nothing here"); s = ("" if named else (g.get("source") or g["group"]) + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "" if self.quiet or waits else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
+        else: waits = Gio.Application.get_default().empty_store(); self.title.set_text(g["name"] if g else "" if self.quiet or waits else "Nothing here"); s = ("" if named else home(g) + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "" if self.quiet or waits else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
         on = bool(g and self.is_fav(g)); self.star.set_visible(bool(g) and not self.spin); self.star.set_label("\u2605" if on else "\u2606")
         c = self.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
         self.tooled(); self.mode == "spotlight" and self.go()
@@ -3368,12 +3376,12 @@ class Covers(Gtk.Box):
         return bool(S and now - S[-1][2] < .4 or self.words and now - self.words[-1][5] < .2 or self.strip or self.gl and self.behind and self.behind.fading() or any(p[:2] == "w:" for p in self.pics))
     def say(self, w, h):
         """The name, and below it the system's logo and what is known, as one picture: words of their own would have GTK mix all of the window again."""
-        g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and g["group"], w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), t.all["more"].get_child().get_pango_context().get_font_description().get_family() if t else None)
+        g = self.here(); pad, *_, foot, _ = self.room(w, h); t = self.tools; high = t.get_preferred_height()[1] if t and t.get_visible() else 0; z = self.get_scale_factor(); ink = dusk(); key = (self.title.get_text(), self.under.get_text(), self.mark.get_visible() and home(g), w, h, z, high, ink, Gtk.Settings.get_default().get_property("gtk-xft-dpi"), t.all["more"].get_child().get_pango_context().get_font_description().get_family() if t else None)
         if self.told and self.told[0] == key: return
         new = not self.told or self.told[0][0] != key[0]; room = self.words_wide(w); foot -= high + round(max(12, h * .022)); k = "words:%d" % (int(self.words[-1][0][6:]) + 1 if self.words else 0); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); font = Pango.FontDescription(key[-1] or "Sans")
         def line(text, size, bold, wide, lines=1):
             l = PangoCairo.create_layout(probe); PangoCairo.context_set_font_options(l.get_context(), gray); l.set_text(text, -1); f = font.copy(); f.set_size(int(size * Pango.SCALE)); f.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); l.set_font_description(f); l.set_width(int(wide * Pango.SCALE)); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-lines); l.set_ellipsize(Pango.EllipsizeMode.END); return l
-        size = 40 if h > 1000 else 32 if h > 640 else 26; small_ = 13 if h > 1000 else 12 if h > 640 else 11; tall_ = line("X", small_, False, room).get_pixel_size()[1]; mark = logo(g["group"], round(tall_ * 1.25 * z)) if key[2] else None; mw = mark.get_width() / z + 16 if mark else 0
+        size = 40 if h > 1000 else 32 if h > 640 else 26; small_ = 13 if h > 1000 else 12 if h > 640 else 11; tall_ = line("X", small_, False, room).get_pixel_size()[1]; mark = logo(home(g), round(tall_ * 1.25 * z)) if key[2] else None; mw = mark.get_width() / z + 16 if mark else 0
         while True:                                                          # smaller where there is little room
             name = line(key[0], size, True, room, 2 if foot > size * 5 else 1); H_ = name.get_pixel_size()[1] + 6 + round(tall_ * 1.4)
             if H_ <= foot - 10 or size < 13: break
@@ -3889,7 +3897,7 @@ class Page(Gtk.Box):
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
-        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, self.g["group"], LOOK.get("logo"), self.app.gist(self.g), self.app.text)
+        key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, home(self.g), LOOK.get("logo"), self.app.gist(self.g), self.app.text)
         if not self.sheet or self.sheet[0] != key:
             old, was = self.sheet, getattr(self, "was", None); sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet; self.was = None
             if old and old[0][3:6] == key[3:6] and (old[0][2] != key[2] or old[0][:2] != key[:2]):      # another game, or its picture has arrived: the page goes over into it, as a trailer comes
@@ -3918,10 +3926,10 @@ class Page(Gtk.Box):
         if not q: return
         self.story(c, W_, H_); x, y, room, high, left, mid = self.spots(W_, H_); k = min(room / q.get_width(), high / q.get_height()); wide, tall = q.get_width() * k, q.get_height() * k; x += (room - wide) / 2; y += (high - tall) / 2; r = 10
         c.new_sub_path(); [c.arc(X, Y, r, a * 1.5708, (a + 1) * 1.5708) for X, Y, a in ((x + wide - r, y + r, -1), (x + wide - r, y + tall - r, 0), (x + r, y + tall - r, 1), (x + r, y + r, 2))]; c.close_path(); c.save(); c.clip(); c.translate(x, y); c.scale(k, k); Gdk.cairo_set_source_pixbuf(c, q, 0, 0); c.get_source().set_filter(cairo.FILTER_GOOD); c.paint(); c.restore()
-        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1); size = 26 if W_ > 1000 else 20; mark = logo(self.g["group"], size * scale)
+        t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold " + str(30 if W_ > 1000 else 22))); t.set_width(int(max(80, self.spots(W_, H_)[0] - left - 28) * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1); size = 26 if W_ > 1000 else 20; mark = logo(home(self.g), size * scale)
         c.move_to(left, max(8, mid - t.get_pixel_size()[1] - size - 34)); c.set_source_rgb(*LOOK.get("ink", (.95, .95, .96))); PangoCairo.show_layout(c, t); c.set_source_rgb(*LOOK.get("logo", (.87, .88, .9)))      # and the system below it: its logo, or its name
         if mark: c.translate(left, mid - 22 - size / 2 - mark.get_height() / scale / 2); c.scale(1 / scale, 1 / scale); c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), 0, 0)
-        else: t.set_font_description(Pango.FontDescription("Sans Bold " + str(size // 2 + 1))); t.set_height(-1); t.set_text(self.g["group"], -1); c.move_to(left, mid - 22 - size); PangoCairo.show_layout(c, t)
+        else: t.set_font_description(Pango.FontDescription("Sans Bold " + str(size // 2 + 1))); t.set_height(-1); t.set_text(home(self.g), -1); c.move_to(left, mid - 22 - size); PangoCairo.show_layout(c, t)
     def story(self, c, W_, H_):
         """What is known about the game, below the buttons: as much of the text as there is room for."""
         x, *_, left, mid = self.spots(W_, H_); big = W_ > 1000; y = mid + 66; room = x - left - 28; ink = LOOK.get("ink", (.95, .95, .96)); line, who, text, credit = self.app.gist(self.g); end = H_ - 6
@@ -7185,7 +7193,7 @@ class Saver(Gtk.EventBox):
         """The name, a short line in the accent color, and the system's logo or name. Drawn larger than it is shown, so that it moves smoothly."""
         a = self.app; z = high * 1.5; room = max(.3, min(.95, a.win.get_allocated_width() / a.win.get_allocated_height() - .62)); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); font = Pango.FontDescription(a.shelf.title.get_pango_context().get_font_description().get_family() or "Sans"); font.set_weight(Pango.Weight.BOLD); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY)
         def line(c, text, size): t = PangoCairo.create_layout(c); PangoCairo.context_set_font_options(t.get_context(), gray); f = font.copy(); f.set_absolute_size(size * z * Pango.SCALE); t.set_font_description(f); t.set_width(int(room * z * Pango.SCALE)); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_height(-3); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(text, -1); return t
-        t = line(probe, g["name"], .058); w, h = t.get_pixel_size(); mark = logo(g["group"], round(.042 * z)); low = None if mark else line(probe, g["group"], .03); w2, h2 = (mark.get_width(), mark.get_height()) if mark else low.get_pixel_size(); gap = .03 * z; W_, H_ = math.ceil(max(w, w2, .1 * z)) + 4, math.ceil(h + h2 + 2 * gap + .006 * z) + 4
+        t = line(probe, g["name"], .058); w, h = t.get_pixel_size(); mark = logo(home(g), round(.042 * z)); low = None if mark else line(probe, home(g), .03); w2, h2 = (mark.get_width(), mark.get_height()) if mark else low.get_pixel_size(); gap = .03 * z; W_, H_ = math.ceil(max(w, w2, .1 * z)) + 4, math.ceil(h + h2 + 2 * gap + .006 * z) + 4
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_, H_); c = cairo.Context(s); c.translate(2, 2); c.set_source_rgb(.93, .94, .96); PangoCairo.show_layout(c, line(c, g["name"], .058)); hot = a.colors()[7]; c.set_source_rgb(*rgb(legible(hot, tuple(THEMES["black"][1].split())) if re.fullmatch("#[0-9a-f]{6}", hot) else "#8fc7ff")); c.rectangle(0, h + gap, .085 * z, .006 * z); c.fill(); c.set_source_rgb(.74, .75, .78); c.translate(0, h + 2 * gap + .006 * z)
         c.mask_surface(Gdk.cairo_surface_create_from_pixbuf(mark, 1, None), 0, 0) if mark else PangoCairo.show_layout(c, line(c, g["group"], .03))
         s.flush(); self.shape["name:" + g["id"]] = (W_ / z, H_ / z, 1., 1.); return Gdk.pixbuf_get_from_surface(s, 0, 0, W_, H_)
@@ -7247,7 +7255,7 @@ class Saver(Gtk.EventBox):
         a = self.app; font = Pango.FontDescription(a.shelf.title.get_pango_context().get_font_description().get_family() or "Sans"); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY)
         def line(c, text, size, bold):
             t = PangoCairo.create_layout(c); PangoCairo.context_set_font_options(t.get_context(), gray); d = font.copy(); d.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); d.set_absolute_size(size * h * Pango.SCALE); t.set_font_description(d); t.set_width(int(.6 * w * Pango.SCALE)); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(text, -1); return t
-        mark = logo(g["group"], max(8, round(.03 * h))); facts = " \u00b7 ".join(a.short(g)); below = facts if mark else " \u00b7 ".join(filter(None, (g["group"], facts))); nw, nh = line(probe, g["name"], .034, True).get_pixel_size(); lw, lh = line(probe, below, .021, False).get_pixel_size()
+        mark = logo(home(g), max(8, round(.03 * h))); facts = " \u00b7 ".join(a.short(g)); below = facts if mark else " \u00b7 ".join(filter(None, (home(g), facts))); nw, nh = line(probe, g["name"], .034, True).get_pixel_size(); lw, lh = line(probe, below, .021, False).get_pixel_size()
         mw, mh = (mark.get_width(), mark.get_height()) if mark else (0, 0); gap = round(.012 * h) * bool(mark and facts); row = max(mh, lh); off = max(1, round(.0022 * h)); W_, H_ = math.ceil(max(nw, mw + gap + lw)) + off + 2, math.ceil(nh + .012 * h + row) + off + 2
         p = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_, H_); c = cairo.Context(p); m = Gdk.cairo_surface_create_from_pixbuf(mark, 1, None) if mark else None
         for d, shade, alpha in ((off, 0., .7), (0, 1., 1.)):
@@ -8945,7 +8953,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             r = self.lines.get(g["id"]); key = (self.detail(g), g["id"] in self.fav)
             if r and r.g == g and r.key == key: r.g = r.thumb.g = g; r.rank = n; r.show(); continue
             r and r.destroy(); r = self.lines[g["id"]] = Gtk.ListBoxRow(no_show_all=True); r.g = g; r.key = key; r.rank = n; b = Gtk.Box(spacing=12); r.add(b); r.thumb = Thumb(g); b.pack_start(r.thumb, False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
-            line = Gtk.Box(spacing=8); i = Gtk.Image(); i.get_style_context().add_class("logo"); note = self.detail(g); marked = show_logo(i, g["group"], 13); marked and line.add(i); note = note.removeprefix(g["group"]).removeprefix("  \u00b7  ").removeprefix(" \u00b7 ") if marked else note      # the system's logo in place of its name
+            line = Gtk.Box(spacing=8); i = Gtk.Image(); i.get_style_context().add_class("logo"); note = self.detail(g); marked = show_logo(i, home(g), 13); marked and line.add(i); note = note.removeprefix(home(g)).removeprefix("  \u00b7  ").removeprefix(" \u00b7 ") if marked else note      # the system's logo in place of its name
             for t, kind, to in ((g["name"], "", two), (note, "note", line)): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); to.add(l)
             two.add(line)
             s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); b.show_all(); r.show(); self.rows.add(r)
@@ -8992,7 +9000,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for title in names if own_grid else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
-                l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); shop = next((k for k in ("Steam", "Epic Games", "itch.io") if title.endswith(k) or k + " until" in title), title); has = show_logo(i, shop, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has or shop != title); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
+                l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); shop = next((k for k in ("Steam", "Epic Games", "itch.io", "Microsoft Store", "Battle.net", "EA") if title.endswith(k) or k + " until" in title), title); has = show_logo(i, shop, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has or shop != title); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
                 f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
                 f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
