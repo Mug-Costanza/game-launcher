@@ -6420,6 +6420,9 @@ class Details:
             text = json.dumps({"web": web, "disk": disk}); os.makedirs(DATA, exist_ok=True); open(ABOUT + ".new", "w").write(text); swap_in(ABOUT + ".new", ABOUT); self.soon(self.learned, web, disk, merged(web, disk))
         def work():
             web, disk = dict(self.web), dict(self.disk)
+            wrong = [g["id"] for g in games if g["id"].startswith("itch:") and g.get("page") and not g.get("on_steam") and web.get(g["id"], {}).get("source") == "Steam" and web[g["id"]].get("trailer")]      # an earlier version gave a game from itch.io's website the text and trailer of a Steam game that only has the same name
+            for i in wrong: web[i] = {k: v for k, v in web[i].items() if k not in ("trailer", "text", "source")}
+            if wrong: keep(web, disk)
             def reel():
                 """The player is only loaded once there is something to play."""
                 if self.films is None and (self.cast or any(x.keys() & {"trailer", "archive", "film"} for x in (*web.values(), *disk.values()))): self.films = player() or False; self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game()) and False)
