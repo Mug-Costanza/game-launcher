@@ -8839,7 +8839,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); captioned(b, "Add game"); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); captioned(b, "Find art"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); captioned(b, "Covers"); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0)
-        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
+        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); captioned(b, "Random"); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
@@ -9375,7 +9375,20 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if not again and self.here_id() == was: self.above()
     def above(self): rows = self.rows_above(); self.aim(self.lit_tab() if len(rows) < 3 else rows[2][list(self.sorts).index(self.sort)])
     def lit_tab(self): return self.tabs.get_children()[self.groups.index(self.group)].get_child()
-    def page_row(self): return [b for b in (self.page.buttons if self.view == "list" else self.shelf.tools.all if self.view == "spotlight" else {}).values() if b.get_mapped()]
+    def page_row(self):
+        """The buttons for the chosen game, where the view shows them: beside the List, above Spotlight's covers, and under the name (the Wheel: beside the cover) in the other moving views."""
+        if self.view in MOVING and self.view != "spotlight": return [b for b in self.shelf.hand.get_children() if isinstance(b, Gtk.Button) and b.get_mapped()]
+        return [b for b in (self.page.buttons if self.view == "list" else self.shelf.tools.all if self.view == "spotlight" else {}).values() if b.get_mapped()]
+    def to_deeds(self, a):
+        """The controller, in a moving view: down goes to the game's buttons under its name, and where they are beside the cover, right does. In a view with rows of games down first goes down the rows, and to the buttons from the last one."""
+        if self.view not in MOVING or self.view == "spotlight" or a != ("right" if self.shelf.side else "down") or self.pad.again: return False
+        row = self.page_row()
+        if not row: return False
+        if a == "down" and self.view in ("grid", "wall", "shelf", "channels", "stadium", "infinite"):
+            was = self.here_id(); self.go(a, self.pad.times, True)
+            if self.here_id() != was: return True
+            row = self.page_row()
+        return bool(row) and self.aim(row[0])
     def steer(self, a):
         """A step or a choice in the header. False if this isn't one: then it is for the games again."""
         row = self.page_row()
@@ -9384,6 +9397,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if self.view == "spotlight":                                       # above the covers: down goes back to them, and up on into the header
                 if a == "up": self.above(); return True
                 if a == "down": self.aim(None); return True
+                x = max(0, x)
+            elif self.view in MOVING and not self.shelf.side:                  # under the name: up goes back to the game
+                if a in ("up", "down"): a == "up" and self.aim(None); return True
                 x = max(0, x)
             if a in ("left", "right"): return self.aim(row[min(x, len(row) - 1)] if x >= 0 else None)
             if a == "play" and w in (self.page.buttons["star"], self.shelf.tools.all["star"]): w.clicked(); return True      # stays there, to change it back
@@ -9431,13 +9447,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             a = self.padmap[a]; more = {"trailer": self.trailer, "achievements": self.achievements, "cover": lambda: self.artwork(self.here()), "about": self.about_game, "full": self.full_screen, "filter": self.sift_panel, "saver": lambda: self.saver.start(True), "none": lambda: None}
             if a in more: self.typing() and self.normal(); self.settle(); (a == "none" or self.here() or a in ("full", "filter", "saver")) and more[a](); return
         if a == "theme+": self.next_theme(1); return
-        if a == "options" and not self.menu.get_visible(): self.typing() and self.normal(); self.game_menu(); return
+        if a == "options" and not self.menu.get_visible():                    # to the game's buttons where the view shows them; More there is the menu that opens where it doesn't
+            self.typing() and self.normal(); self.settle(); row = self.page_row() if self.here() else []; self.aim(row[0]) if row else self.game_menu(); return
         if a == "menu": self.settle(); (self.menu.popdown(), self.normal()) if self.menu.get_visible() else self.menu.popup(); return
         if self.menu.get_visible(): self.menu_key({"play": "Return"}.get(a, a.capitalize())); return
         self.typing() and self.normal(); stopped = self.settle(); n = self.pad.times
         if a == "play": stopped or self.play()
         elif a == "up": self.rise(lambda: self.go(a, n, True), self.pad.again)
-        elif a in ("left", "right", "down"): self.go(a, n, True)
+        elif a in ("left", "right", "down"): self.to_deeds(a) or self.go(a, n, True)
         elif a in ("random", "favorite"): getattr(self, a)()
         else: n = 1 if a[-1] == "+" else -1; {"system": lambda: (setattr(self, "cur", self.here_id()), self.section(n)), "letter": lambda: self.letter(n), "view": lambda: self.turn(n)}[a[:-1]]()
     def clear(self): self.cur = self.here_id(); self.search.set_text(""); self.shown and self.show(); self.normal()
