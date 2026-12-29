@@ -438,10 +438,13 @@ def table(path, *keys):
         return d if isinstance(d, (list, dict)) else []
     except (OSError, ValueError, KeyError, TypeError): return []
 def heroic_folders(): return {"linux": lambda: (HOME + "/.config/heroic", HOME + "/.var/app/com.heroicgameslauncher.hgl/config/heroic"), "mac": lambda: (HOME + "/Library/Application Support/heroic",), "win": lambda: (roaming() + "/heroic",)}[SYS]()
+SEARCH = {"itch": "https://itch.io/search?q=", "ea": "https://www.ea.com/search?q=", "ubisoft": "https://store.ubisoft.com/us/search?q=", "battlenet": "https://us.shop.battle.net/en-us/search?q=", "amazon": "https://gaming.amazon.com/search?q=", "microsoft": "https://apps.microsoft.com/search?query="}      # a store's own search for the game's name, where nothing says which page is its
 def page_of(g):
     """(whose page, what opens it) for a game's page where it is from, or None. Steam shows its own, any other opens in the web browser."""
     kind, _, n = g["id"].partition(":") if g else ("", "", ""); ask = urllib.parse.quote(g["name"]) if g else ""; r = n.partition(":")[0]
     if kind == "steam" and n.isdigit(): return "Steam", steam_link(f"steam://nav/games/details/{n}")
+    if kind in ("itch", "microsoft", "epic") and str(g.get("page") or "").startswith("https://"): return g["group"], ["open", g["page"]]      # the store said itself which page is the game's
+    if kind in SEARCH and SYS != "linux": return g["group"], ["open", SEARCH[kind] + ask]
     url = g.get("page") or {"legendary": f"https://store.epicgames.com/en-US/browse?q={ask}", "gog": f"https://www.gog.com/en/games?query={ask}"}.get({"epic": "legendary"}.get(kind, kind) if SYS != "linux" and kind in ("epic", "gog") else r if kind == "heroic" else "") if kind in ("heroic", "lutris", "app", "epic", "gog") else None
     return ({"lutris": "Lutris", "app": "Flathub"}.get(kind) or STORES.get(r if kind == "heroic" else {"epic": "egs"}.get(kind, kind), "Store"), ["xdg-open" if SYS == "linux" else "open", url]) if url else None
 def heroic_games():
@@ -518,7 +521,24 @@ def epic_games():
         if not more and (kinds and "games" not in kinds or "addons" in kinds or m.get("MainGameAppName") not in (None, "", a)): return None      # a tool, or something that belongs to a game
         parts = [m.get("CatalogNamespace"), m.get("CatalogItemId"), a]; d = m.get("InstallLocation") or ""; d = d if os.path.isdir(d) else moved.get(a, d)
         return installed_game("epic:" + a, m.get("DisplayName") or os.path.basename(clean_path(d)), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in (parts if all(parts) else [a])) + "?action=launch&silent=true"], d, art=arts.get(m.get("CatalogItemId"), ""))
-    yield from each(sorted(glob.glob(glob.escape(top + "/EpicGamesLauncher/Data/Manifests") + "/*.item")), make)
+    seen = set()
+    for g in each(sorted(glob.glob(glob.escape(top + "/EpicGamesLauncher/Data/Manifests") + "/*.item")), make): seen.add(g["id"]); yield g
+    if SYS != "win": return
+    new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2"; last = {}      # the launcher of 2026 keeps its lists elsewhere: a diary of installations, the newest line about each counts
+    for line in read(new + "/installations.jsonl").splitlines():
+        try: d = json.loads(line)
+        except ValueError: continue
+        if isinstance(d, dict) and isinstance(d.get("installationId"), str): last[d["installationId"]] = d
+    def cache(n, k):
+        try: d = json_in(f"{new}/cache/prod/{n}")[k]; return d if isinstance(d, dict) else {}
+        except (OSError, ValueError, KeyError, TypeError): return {}
+    catalog, slugs = cache("catalog-cache.json", "items"), cache("product-mapping-cache.json", "mapping")
+    def newer(d):
+        parts = [d.get("namespace"), d.get("itemId"), d.get("artifactId")]; item = (catalog.get(d.get("itemId")) or {}).get("item") or {}; kinds = {str(c.get("path")).lower() for c in item.get("categories") or () if isinstance(c, dict)}
+        if not d.get("complete") or d.get("removed") or not all(isinstance(p, str) and p for p in parts) or "epic:" + parts[2] in seen or parts[0] == "ue" or kinds and "games" not in kinds or item.get("mainGameItem"): return None
+        pics = {p.get("type"): p.get("url") for p in item.get("keyImages") or [] if isinstance(p, dict)}; u = next((pics[k] for k in ("DieselGameBoxTall", "DieselGameBox", "Thumbnail") if isinstance(pics.get(k), str) and pics[k].startswith("https://")), ""); slug = slugs.get(parts[0])
+        seen.add("epic:" + parts[2]); return installed_game("epic:" + parts[2], item.get("title") or os.path.basename(clean_path(str(d.get("dir")))), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in parts) + "?action=launch&silent=true"], str(d.get("dir") or ""), art=u, **({"page": "https://store.epicgames.com/p/" + slug} if isinstance(slug, str) and re.fullmatch(r"[\w-]+", slug) else {}))
+    yield from each(last.values(), newer)
 def gog_games():
     """These start by themselves, without GOG Galaxy."""
     def windows(entry):
@@ -652,11 +672,11 @@ def microsoft_games():
         except OSError: return None                                          # a part of Windows that has no folder of its own
         try: note = open(root + "/MicrosoftGame.config", encoding="utf-8-sig", errors="replace").read(200000); app = open(root + "/AppxManifest.xml", encoding="utf-8-sig", errors="replace").read(400000)
         except OSError: return None
-        m = re.fullmatch(r"([\w.-]+?)_[\d.]+_[^_]*_[^_]*_(\w+)", name); title = re.search(r'<ShellVisuals[^>]*\bDefaultDisplayName="([^"]+)"', note); run = re.search(r'<Application[^>]*\bId="([\w.-]+)"', app)
+        m = re.fullmatch(r"([\w.-]+?)_[\d.]+_[^_]*_[^_]*_(\w+)", name); title = re.search(r'<ShellVisuals[^>]*\bDefaultDisplayName="([^"]+)"', note); shop = re.search(r"<StoreId>\s*(\w{12})\s*</StoreId>", note); run = re.search(r'<Application[^>]*\bId="([\w.-]+)"', app)
         if not (m and title and run) or m[1] in seen: return None
         import html; title = html.unescape(title[1]).strip()
         if title.startswith(("ms-resource:", "@")) or re.search(r"\blauncher\b", title, re.I): return None
-        seen.add(m[1]); return installed_game("microsoft:" + m[1], title, "Microsoft Store", ["open", f"shell:AppsFolder\\{m[1]}_{m[2]}!{run[1]}"], root)
+        seen.add(m[1]); return installed_game("microsoft:" + m[1], title, "Microsoft Store", ["open", f"shell:AppsFolder\\{m[1]}_{m[2]}!{run[1]}"], root, **({"msid": shop[1].upper(), "page": "https://apps.microsoft.com/detail/" + shop[1].upper()} if shop else {}))
     seen = set()
     try: top = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
     except OSError: return
@@ -1725,7 +1745,7 @@ def gone(g):
     kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
     if kind == "rom": here = os.path.exists(at)
     else:
-        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "app": installed_games, "emulator": emulators, **{f.__name__[:-6]: f for f in SHOPS}}.get(kind, pc_games)())
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "app": installed_games, "emulator": emulators, **{f.__name__[:-6]: f for f in SHOPS}, "itch": lambda: (*itch_games(), *itch_downloads())}.get(kind, pc_games)())
         except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
     if here: return ""
     if at and away(at): return "drive"

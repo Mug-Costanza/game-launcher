@@ -53,7 +53,7 @@ def entries():
     out = {}
     for g in L.scan():
         if g["group"] == "Emulators": continue
-        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), grid=None, missing=set() if g["cover"] else {"p"})
+        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
     for i, name, d in shortcuts():
@@ -120,6 +120,18 @@ def itch_site(e):
     hits = [x for x in json.loads(fetch("https://itch.io/autocomplete?" + urllib.parse.urlencode({"query": e["name"]}), 1 << 20) or "{}").get("games") or [] if isinstance(x, dict) and key(str(x.get("name") or "")) == key(e["name"]) and re.fullmatch(r"https://[\w-]+\.itch\.io/[\w-]+", str(x.get("url") or ""))]
     if not hits or len(hits) > 1 and e["group"] != "itch.io": return []
     return itch_page({**e, "page": hits[0]["url"].lower(), "name": hits[0]["name"]})
+def ms_store(e):
+    """Microsoft's store: the poster of a game from there, by its number in the store. Any other PC game is looked for there by its name: Roblox and Minecraft are in none of the other lists."""
+    if e["system"]: return []
+    i = e.get("msid"); plain = lambda t: key(re.sub(r"(?i)\s*[-:]\s*(windows|xbox|pc)$|\s+for (windows|pc)$|\s+(launcher|player)$|: java & bedrock edition( for pc)?$", "", str(t).strip()))
+    if not (isinstance(i, str) and re.fullmatch(r"\w{12}", i)):
+        d = json.loads(fetch("https://www.microsoft.com/msstoreapiprod/api/autosuggest?" + urllib.parse.urlencode({"market": "en-us", "clientId": "7F27B536-CF6B-4C65-8638-A0F8CBDFCA65", "sources": "DCatAll-Products", "filter": "+ClientType:StoreWeb", "counts": "8", "query": re.sub(r"(?i)\s+(launcher|player)$", "", e["name"])}), 1 << 20) or "{}")
+        hits = [(x.get("Title") or "", m) for r in d.get("ResultSets") or [] for x in r.get("Suggests") or [] for m in [{y.get("Key"): y.get("Value") for y in x.get("Metas") or [] if isinstance(y, dict)}] if m.get("ProductType") == "Games" and plain(x.get("Title")) == plain(e["name"])]
+        i = next((m.get("BigCatalogId") for t, m in sorted(hits, key=lambda h: "xbox" in h[0].lower())), None)      # the one for Windows before the one for the Xbox
+        if not (isinstance(i, str) and re.fullmatch(r"\w{12}", i)): return []
+    p = json.loads(fetch(f"https://displaycatalog.mp.microsoft.com/v7.0/products/{i}?market=US&languages=en-us", 1 << 22) or "{}")["Product"]["LocalizedProperties"][0]; pics = {x.get("ImagePurpose"): x.get("Uri") for x in p.get("Images") or []}
+    u = next((pics[k] for k in ("Poster", "BrandedKeyArt", "BoxArt") if isinstance(pics.get(k), str)), ""); u = "https:" + u if u.startswith("//") else u
+    return [{"source": "Microsoft Store", "title": p.get("ProductTitle") or e["name"], "p": u}] if u.startswith("https://store-images.s-microsoft.com/") else []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
 def find(e):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
@@ -127,7 +139,7 @@ def find(e):
     try: own = itch_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
-    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (own_store, steam_store, gog_store, steamgriddb)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
+    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
         try: out += source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
