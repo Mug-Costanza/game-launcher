@@ -84,7 +84,10 @@ def steam_store(e):
         if c and "${FILENAME}" in at: out.insert(0, {"source": "Steam", "title": e["name"], "p": "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", c)})
         return out
     r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": e["name"], "l": "english", "cc": "US"})) or "{}")
-    return [cdn(int(x["id"]), x["name"]) for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) == key(e["name"])][:2]
+    hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) == key(e["name"])][:2]
+    if e.get("page") and "by" in e:                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
+        hits = [x for x in hits if same_makers(e, int(x["id"]))]; itch_note(e["page"], steam=int(hits[0]["id"]) if hits else 0)
+    return [cdn(int(x["id"]), x["name"]) for x in hits]
 def steamgriddb(e):
     try: k = open(KEY).read().strip()
     except OSError: return []
@@ -102,17 +105,24 @@ def gog_store(e):
         u = (g.get(k) or {}).get("url_format") if isinstance(g.get(k), dict) else None; return u.replace("{formatter}", form).replace("{ext}", ext) if isinstance(u, str) and u.startswith("https://images.gog.com/") else None
     return [{"source": "GOG", "title": e["name"], "p": at("vertical_cover", "_glx_vertical_cover", "jpg"), "_hero": at("background", "", "jpg"), "_logo": at("logo", "", "png")}] if at("vertical_cover", "", "jpg") else []
 def itch_page(e):
-    """A game's own page on itch.io, where it is known (a download that Windows noted the address of): its cover, and its title, which is kept for the launcher. Such a game is first called like its address."""
+    """A game's own page on itch.io, where it is known (a download that Windows noted the address of): its cover, its screenshots as wide pictures, its title and who made it. Such a game is first called like its address.
+    The title is kept for the launcher, and with it the game's number on Steam, once find() has seen that the same people have it there: many small games share a name with another one."""
     u = e.get("page") or ""
     if not re.fullmatch(r"https://[a-z0-9-]+\.itch\.io/[a-z0-9_-]+", u): return []
     page = (fetch(u, 400000) or b"").decode("utf-8", "replace"); meta = lambda k: (re.search(r'<meta[^>]*property="og:%s"[^>]*content="([^"<>]+)"' % k, page) or re.search(r'<meta[^>]*content="([^"<>]+)"[^>]*property="og:%s"' % k, page) or [0, ""])[1]
-    import html; pic = html.unescape(meta("image")); title = json.loads(fetch(u + "/data.json", 1 << 20) or "{}").get("title") if page else ""; title = " ".join(title.split())[:120] if isinstance(title, str) else ""      # the page's own heading has "by ..." after it
-    if title:
-        try: names = json.load(open(L.ITCH_NAMES, encoding="utf-8"))
-        except (OSError, ValueError): names = {}
-        if isinstance(names, dict) and names.get(u) != title: names[u] = title; os.makedirs(L.DATA, exist_ok=True); write(L.ITCH_NAMES, json.dumps(names).encode())
-        e["name"] = title                                                    # the other sources are asked for the real title
-    return [{"source": "itch.io", "title": title or e["name"], "p": pic}] if pic.startswith("https://img.itch.zone/") else []
+    import html; pic = html.unescape(meta("image")); d = json.loads(fetch(u + "/data.json", 1 << 20) or "{}") if page else {}; title = d.get("title"); title = " ".join(title.split())[:120] if isinstance(title, str) else ""      # the page's own heading has "by ..." after it
+    e["by"] = [u.split("//")[1].split(".")[0]] + [str(a.get("name")) for a in d.get("authors") or [] if isinstance(a, dict)]; at = page.find("screenshot_list"); shots = [html.unescape(x) for x in re.findall(r'<a[^>]*href="(https://img\.itch\.zone/[^"<>]+)"', page[at:at + 20000])][:4] if at >= 0 else []
+    if title: e["name"] = title; itch_note(u, title)                         # the other sources are asked for the real title
+    return [{"source": "itch.io", "title": title or e["name"], "p": pic, "_heroes": shots}] if pic.startswith("https://img.itch.zone/") else []
+def itch_note(page, title=None, steam=None):
+    try: names = json.load(open(L.ITCH_NAMES, encoding="utf-8"))
+    except (OSError, ValueError): names = {}
+    names = names if isinstance(names, dict) else {}; was = names.get(page); was = [was, 0] if isinstance(was, str) else was if isinstance(was, list) and len(was) == 2 else ["", 0]; now = [title or was[0], was[1] if steam is None else steam]
+    if now != names.get(page): names[page] = now; os.makedirs(L.DATA, exist_ok=True); write(L.ITCH_NAMES, json.dumps(names).encode())
+def same_makers(e, app):
+    """Whether Steam's game of this number is by the people who made the game on itch.io."""
+    d = (json.loads(fetch(f"https://store.steampowered.com/api/appdetails?appids={app}&filters=basic,developers,publishers") or "{}").get(str(app)) or {}).get("data") or {}; theirs = {key(str(x)) for k in ("developers", "publishers") for x in d.get(k) or []} - {""}; mine = {key(x) for x in e.get("by") or []} - {""}
+    return any(a == b or len(a) > 3 and len(b) > 3 and (a in b or b in a) for a in theirs for b in mine)
 def itch_site(e):
     """The cover from the game's page on itch.io, for a game that was downloaded from the website: where nothing says which page it is from, the site is searched for its name.
     Many small games there share a name. One of itch.io's app is taken by its name; any other PC game only if exactly one game there is called so."""
@@ -122,7 +132,7 @@ def itch_site(e):
     return itch_page({**e, "page": hits[0]["url"].lower(), "name": hits[0]["name"]})
 def ms_store(e):
     """Microsoft's store: the poster of a game from there, by its number in the store. Any other PC game is looked for there by its name: Roblox and Minecraft are in none of the other lists."""
-    if e["system"]: return []
+    if e["system"] and e["system"] not in ("xbox", "xbox360"): return []      # the list of Xbox 360 boxes has twelve games; Microsoft still sells most of them and shows their boxes
     i = e.get("msid"); plain = lambda t: key(re.sub(r"(?i)\s*[-:]\s*(windows|xbox|pc)$|\s+for (windows|pc)$|\s+(launcher|player)$|: java & bedrock edition( for pc)?$", "", str(t).strip()))
     if not (isinstance(i, str) and re.fullmatch(r"\w{12}", i)):
         d = json.loads(fetch("https://www.microsoft.com/msstoreapiprod/api/autosuggest?" + urllib.parse.urlencode({"market": "en-us", "clientId": "7F27B536-CF6B-4C65-8638-A0F8CBDFCA65", "sources": "DCatAll-Products", "filter": "+ClientType:StoreWeb", "counts": "8", "query": re.sub(r"(?i)\s+(launcher|player)$", "", e["name"])}), 1 << 20) or "{}")
@@ -132,6 +142,14 @@ def ms_store(e):
     p = json.loads(fetch(f"https://displaycatalog.mp.microsoft.com/v7.0/products/{i}?market=US&languages=en-us", 1 << 22) or "{}")["Product"]["LocalizedProperties"][0]; pics = {x.get("ImagePurpose"): x.get("Uri") for x in p.get("Images") or []}
     u = next((pics[k] for k in ("Poster", "BrandedKeyArt", "BoxArt") if isinstance(pics.get(k), str)), ""); u = "https:" + u if u.startswith("//") else u
     return [{"source": "Microsoft Store", "title": p.get("ProductTitle") or e["name"], "p": u}] if u.startswith("https://store-images.s-microsoft.com/") else []
+def wikipedia(e):
+    """Last of all for a PC game that no store shows (Battle.net's, for one): the picture of Wikipedia's article about it, where an article of exactly its name is about a game."""
+    if e["system"] or e.get("page"): return []
+    d = json.loads(fetch("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrsearch": e["name"] + " video game", "gsrlimit": 4, "prop": "pageimages|description", "piprop": "original", "pilicense": "any"})) or "{}")
+    for p in sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 9)):
+        u = str((p.get("original") or {}).get("source") or ""); about = str(p.get("description") or "").lower()
+        if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and re.search(r"\bgame\b", about) and "genre" not in about and "series" not in about and "franchise" not in about and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
+    return []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
 def find(e):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
@@ -139,15 +157,16 @@ def find(e):
     try: own = itch_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
-    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
+    for source in ((libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
         try: out += source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
     out += own
     if not out and not e["system"]:                                          # nothing anywhere else: perhaps it is from itch.io's website
-        try: out += itch_site(e)
-        except Offline as x: broken = broken or x
-        except (ValueError, KeyError, TypeError) as x: print("itch_site", repr(x), file=sys.stderr)
+        for last in (wikipedia, itch_site):
+            try: out += [] if out else last(e)
+            except Offline as x: broken = broken or x
+            except (ValueError, KeyError, TypeError) as x: print(last.__name__, repr(x), file=sys.stderr)
     if broken and not out: raise broken
     return out
 
@@ -238,9 +257,10 @@ def widen(say, force, state, key_time, step=lambda: None):
         if not due: continue
         say(f"Looking for a wide picture of {e['name']}\u2026"); step()
         try:
-            for m in steamgriddb(e)[:1] + ([] if e["system"] else gog_store(e) + steam_store(e)):      # Steam often has the remake of a console game
+            mine = itch_page(e) if e.get("page") else []; mine = [{"_hero": x, "small": True} for m in mine for x in m.get("_heroes") or []]      # a game from itch.io's website: its own screenshots, which are smaller than a store's wide picture
+            for m in steamgriddb(e)[:1] + ([] if e["system"] else gog_store(e) + steam_store(e) + mine):      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
-                if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
+                if pic and pic.get_width() >= (800 if m.get("small") else 1200) and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
                     os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); break
             else:
