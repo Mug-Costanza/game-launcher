@@ -4989,7 +4989,7 @@ class Extras:
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Install" if g.get("get") or g.get("fetch") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [])]
+                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [("Uninstall…", lambda: self.epic_uninstall(g))] if i.startswith("epic:") and SYS == "win" else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
@@ -5398,6 +5398,40 @@ class Updates:
         e = Gtk.Entry(text=self.search.get_text()); e.connect("changed", lambda *_: self.search.set_text(e.get_text())); p = self.panel; k = PADS.get(self.kind, {})
         p.open("Search your games", [[e], [self.update_choice("Done", p.close), self.update_choice("Clear", lambda: e.set_text(""))]], "The games change as you type." + (f" {k['random']} deletes a letter, {k['favorite']} makes a space." if k.get("random") and k.get("favorite") else ""), entry=e, ok=p.close, wide=560)
         if p.board: [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]; e.set_position(-1); p.board.get_mapped() and p.aim(p.board.rows[1][0])
+    def epic_uninstall(self, g):
+        """A game of Epic's is removed: asked here if that is meant, then the Epic Games Launcher is told through its own library page. How far it is shows in the bar over the games, and at the end a line says that it is gone."""
+        folder = folder_of(g) or ""; name = g["name"]
+        def weigh():
+            n = 0
+            for d, _, files in os.walk(folder) if folder else ():
+                for x in files: n += size(d + "/" + x)
+            return n
+        def go():
+            self.panel.close(); self.say(f"Telling Epic Games to remove {name}\u2026", 30); me = self.removing = object(); st = {"all": 0, "left": None, "same": 0}; q = self.seek
+            def free(): return not getattr(self, "seeking", False) and not getattr(self, "gauged", False) and not getattr(self, "fetching", None) and not getattr(self, "epic_me", None)
+            def tell(ok, n):
+                if self.removing is not me or not self.win: return False
+                if ok is False:
+                    self.removing = None
+                    try: spawn(["open", "com.epicgames.launcher://library"])
+                    except OSError: pass
+                    self.say(f"Epic Games opens. Uninstall is in the menu of {name} in its library", 9); return False
+                st["same"] = st["same"] + 1 if n == st["left"] else 0; st["all"] = max(st["all"], n); st["left"] = n
+                if n == 0 or st["same"] >= 3 and n < st["all"]:                 # nothing more leaves the folder (what a game wrote itself may stay)
+                    self.removing = None; free() and q.hide(); self.front_again(); self.say(f"{name} was removed", 8); self.refresh(); return False
+                part = 1 - n / st["all"] if st["all"] else 0
+                if free(): q.word.set_text(f"Removing {name}  \u00b7  {int(part * 100)}%"); q.bar.set_fraction(part); q.show(); self.say("")
+                else: self.say(f"Removing {name}: {int(part * 100)}%")
+                return False
+            def work():
+                ok = False; st["all"] = weigh()
+                try: ok = epic_remove(name)
+                except Exception as e: print("Epic's removal:", repr(e), file=sys.stderr)
+                if not ok: GLib.idle_add(tell, False, 0); return
+                while self.removing is me and self.win: GLib.idle_add(tell, True, weigh()); time.sleep(1)
+            threading.Thread(target=work, daemon=True).start()
+        n = weigh(); no = self.update_choice("Keep it", self.panel.close); rows = [[self.update_choice("Remove", go), no]]
+        self.panel.open(f"Remove {name}?", rows, (f"That frees {room(n)}. " if n else "") + "It stays in your Epic Games library and can be installed again.", wide=520, first=no)
     def loading(self):
         """The games that are being installed right now, for the tab Downloads: Steam's that are on their way, and the one the Epic Games Launcher works on."""
         return {g["id"] for g in self.games if g.get("get") and g["get"] in self.coming} | ({self.epic_at} if getattr(self, "epic_me", None) else set())
@@ -10276,7 +10310,7 @@ def exe_pages(exe):
         return True
     u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, W.HWND, W.LPARAM)(each), 0); return out
 def page_read(hwnd):
-    """What a web page in a window says and offers: ([(kind, name, value, is it ticked, the object)], every object, to give back with page_free). kind: "button", "box", "field" or "text"."""
+    """What a web page in a window says and offers: ([(kind, name, value, is it ticked, the object)], every object, to give back with page_free). kind: "button", "box", "field", "text" or "item" (a line of a menu)."""
     ole = ctypes.windll.oleacc; oa = ctypes.windll.oleaut32; oa.SysFreeString.argtypes = [ctypes.c_void_p]; W = ctypes.wintypes; iid = Guid(0x618736E0, 0x3C3D, 0x11CF, (ctypes.c_ubyte * 8)(0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71)); top = ctypes.c_void_p(); out = []; held = []
     if ole.AccessibleObjectFromWindow(W.HWND(hwnd), ctypes.c_ulong(0xFFFFFFFC), ctypes.byref(iid), ctypes.byref(top)) or not top: return out, held
     def word(p, n):
@@ -10286,7 +10320,7 @@ def page_read(hwnd):
     def walk(p, d):
         held.append(p)
         if d <= 0 or len(held) > 3000: return
-        role = Variant(); kind = {43: "button", 44: "box", 42: "field", 41: "text"}.get((role.v or 0) & 0xFFFFFFFF) if com_call(p, 13, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(role)) == 0 and role.vt == 3 else None
+        role = Variant(); kind = {43: "button", 44: "box", 42: "field", 41: "text", 12: "item"}.get((role.v or 0) & 0xFFFFFFFF) if com_call(p, 13, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(role)) == 0 and role.vt == 3 else None
         if kind: st = Variant(); com_call(p, 14, ctypes.c_long, Variant, ctypes.POINTER(Variant))(p, com_self(), ctypes.byref(st)); out.append((kind, word(p, 10), word(p, 11) if kind == "field" else "", bool((st.v or 0) & 0x10), p))
         n = ctypes.c_long()
         if com_call(p, 8, ctypes.c_long, ctypes.POINTER(ctypes.c_long))(p, ctypes.byref(n)) or not 0 < n.value < 400: return
@@ -10305,6 +10339,37 @@ def page_press(hwnd, p):
     pt = W.POINT(x.value + w.value // 2, y.value + h.value // 2); u.ScreenToClient(W.HWND(hwnd), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(hwnd), ctypes.byref(r))
     if not (0 <= pt.x < r.right and 0 <= pt.y < r.bottom): return False
     at = (pt.y << 16) | (pt.x & 0xFFFF); u.PostMessageW(W.HWND(hwnd), 0x200, 0, at); time.sleep(.12); u.PostMessageW(W.HWND(hwnd), 0x201, 1, at); time.sleep(.06); u.PostMessageW(W.HWND(hwnd), 0x202, 0, at); return True
+def epic_remove(title, sure=True):
+    """Have the Epic Games Launcher remove a game, by its own library page: the game's menu there, its line Uninstall, and the question that follows ("Uninstall <game>?") answered with Uninstall (sure False: with Cancel).
+    True once that question was answered; False where the page, the menu or the question isn't as it is known, and then nothing was pressed that removes anything."""
+    def pages():
+        for h in exe_pages("epicgameslauncher.exe"): parts, held = page_read(h); yield h, parts, held; page_free(held)
+    def asked():
+        for h, parts, held in pages():
+            names = [(k, n) for k, n, *_ in parts]
+            if ("text", f"Uninstall {title}?") in names and ("button", "Cancel") in names and ("button", "Uninstall") in names: return page_press(h, next(p for k, n, v, on, p in parts if k == "button" and n == ("Uninstall" if sure else "Cancel")))
+        return None
+    def press(kind, test, hover=False):
+        for h, parts, held in pages():
+            p = next((p for k, n, v, on, p in parts if k == kind and test(n)), None)
+            if not p: continue
+            if not hover: return page_press(h, p)
+            u = ctypes.windll.user32; W = ctypes.wintypes; x, y, w, hh = (ctypes.c_long() for _ in range(4)); L_ = ctypes.POINTER(ctypes.c_long)
+            if com_call(p, 22, ctypes.c_long, L_, L_, L_, L_, Variant)(p, ctypes.byref(x), ctypes.byref(y), ctypes.byref(w), ctypes.byref(hh), com_self()): return False
+            pt = W.POINT(x.value + w.value // 2, y.value + hh.value // 2); u.ScreenToClient(W.HWND(h), ctypes.byref(pt)); r = W.RECT(); u.GetClientRect(W.HWND(h), ctypes.byref(r))
+            return 0 <= pt.x < r.right and 0 <= pt.y < r.bottom and bool(u.PostMessageW(W.HWND(h), 0x200, 0, (pt.y << 16) | (pt.x & 0xFFFF)))
+        return False
+    r = asked()
+    if r is None:                                                             # the question isn't there yet: through the game's menu on the library page
+        if not press("button", lambda n: n.startswith(title + " - "), hover=True): return False
+        time.sleep(1)
+        if not press("button", lambda n: n == title + " options"): return False
+        time.sleep(1.2)
+        if not press("item", lambda n: n == "Uninstall"): return False
+        for _ in range(10):
+            time.sleep(.6); r = asked()
+            if r is not None: break
+    return bool(r)
 def epic_coming(name):
     """What the Epic Games Launcher's own list of downloads says about a game it is installing: (how many bytes there are on the disk by now, how many it will be, is it going on rather than waiting or paused), or None if it isn't in that list. The second: is it whole, by the launcher's diary."""
     new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2"; op = None; whole = False
