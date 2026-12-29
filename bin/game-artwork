@@ -47,7 +47,7 @@ def picture(data):
     except GLib.Error: return None
 def key(title):
     """Titles compared without case, accents, punctuation, "the" or trademark signs. Numbers must match."""
-    t = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().casefold().replace("&", " and "); return " ".join(w for w in re.findall(r"[a-z0-9]+", t.replace("'", "")) if w != "the")
+    t = unicodedata.normalize("NFKD", re.sub("[\u2122\u00ae\u00a9\u2120]", "", title)).encode("ascii", "ignore").decode().casefold().replace("&", " and "); return " ".join(w for w in re.findall(r"[a-z0-9]+", t.replace("'", "")) if w != "the")
 
 # --- what there is, and what is missing
 def grid_dir(): return next(iter(glob.glob(L.STEAM + "/userdata/*/config")), None)
@@ -340,7 +340,8 @@ def put_wide(e, data):
     to = L.wide_file(e["id"]); os.makedirs(os.path.dirname(to), exist_ok=True); keep_old(to); write(to, p.save_to_bufferv("jpeg", ["quality"], ["92"])[1]); return True
 def size(path):
     i = path and GdkPixbuf.Pixbuf.get_file_info(path); return i[1:] if i and i[0] else (0, 0)
-def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"]) and 0 < max(size(e["cover"])) < SHARP
+THEIRS = tuple(k + ":" for s in ("ea", "battlenet", "epic", "gog", "ubisoft", "amazon", "humble", "riot", "rockstar") for k in (s, "get" + s))      # a store's game: its cover was found, not chosen, far more often than not, and the old one is kept in "replaced"
+def small(e): return bool(e["cover"]) and not e["missing"] & {"p"} and (e["id"].startswith(THEIRS) or (e["system"] or e["id"].startswith("steam:")) and e["cover"] != L.own_file(e["id"])) and 0 < max(size(e["cover"])) < SHARP
 def sharpen(e):
     """Swap a small cover for a clearly larger one of the same game. Only the launcher's copy changes."""
     w, h = size(e["cover"])
