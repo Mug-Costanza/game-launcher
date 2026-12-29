@@ -388,6 +388,32 @@ def steam_games():
             t = read(f); i, name = field(t, "appid"), field(t, "name").strip().replace("™", "").replace("®", "")
             if not i.isdigit() or i in seen or NOT_GAMES.search(name) or not int(field(t, "StateFlags") or 0) & 4 or not os.path.isdir(f"{lib}/steamapps/common/{field(t, 'installdir')}"): continue
             seen.add(i); yield game("steam:" + i, name, "Steam", steam_link("steam://rungameid/" + i), capsule(i), played=int(field(t, "LastPlayed") or 0), lib=lib, **({"folder": f"{lib}/steamapps/common/{field(t, 'installdir')}"} if SYS == "mac" else {}))
+def steam_state():
+    """What Steam has on this computer: ([(number, name, share done or None, bytes in all)] that it is fetching or has waiting, {numbers} that are whole). From its own notes on the disk, which it keeps up to date while it works."""
+    coming, whole = [], set()
+    for lib in steam_folders():
+        for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf"):
+            t = read(f); i = field(t, "appid"); n = lambda k: int(field(t, k) or 0) if (field(t, k) or "0").isdigit() else 0
+            if not i.isdigit() or NOT_GAMES.search(field(t, "name")): continue
+            if n("StateFlags") & 4: whole.add(int(i)); continue
+            all_ = n("BytesToDownload") + n("BytesToStage"); coming.append((int(i), field(t, "name").strip().replace("™", "").replace("®", "") or "A game", min(1., (n("BytesDownloaded") + n("BytesStaged")) / all_) if all_ else None, all_))
+    return sorted(coming, key=lambda x: x[1].casefold()), whole
+def steam_library():
+    """Steam's games on this account that are not installed here: [(number, name)] by name. Without a login: the games that Steam's program has listed for this user on this computer, which is nearly all of the library.
+    Tools, demos and games for another kind of computer are left out. A game that was only tried for a free weekend can be among them; Steam then offers to buy it."""
+    ids = set()
+    for f in glob.glob(STEAM + "/userdata/*/config/localconfig.vdf"):
+        at = []; key = None
+        for word, mark in re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', read(f)):
+            if mark == "{": at.append(key); key = None; at[-2:-1] == ["apps"] and str(at[-1]).isdigit() and ids.add(int(at[-1]))
+            elif mark: at and at.pop(); key = None
+            else: key = word if key is None else None
+    here = {int(m[1]) for lib in steam_folders() for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf") if (m := re.search(r"_(\d+)\.acf$", f))}; me = {"win": "windows", "mac": "macos"}.get(SYS); out = []
+    for a, d in steam_infos(ids - here) if ids - here else ():
+        c = d.get("common") if isinstance(d, dict) else None
+        if not isinstance(c, dict) or str(c.get("type")).lower() != "game" or not isinstance(c.get("name"), str) or NOT_GAMES.search(c["name"]) or me and c.get("oslist") and me not in str(c["oslist"]).split(","): continue
+        out.append((a, c["name"].strip().replace("™", "").replace("®", "")))
+    return sorted(out, key=lambda x: x[1].casefold())
 def steam_shortcuts():
     """Games that were added to Steam by hand and that nothing else here covers. Steam wants a 64-bit number for these."""
     for f in glob.glob(STEAM + "/userdata/*/config/shortcuts.vdf"):
@@ -3964,6 +3990,7 @@ class Extras:
         if k == "sound": return self.sound_lines(pick, flip, away)
         if k == "games": top = brief(rom_folder()); return [("Sort by", "In every view", pick(self.orders, [(k, n, "", lambda k=k: self.arrange(k)) for k, n in ORDERS])),
             ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], [button("Open", "Shows it in your files", lambda: (self.panel.close(), self.open_roms())), *away("Change\u2026", self.roms_panel)]),
+            *([("Install or remove games", "Steam's games you have but didn't install, and how far an installation is", away("Manage…", self.manage_games))] if has_steam() else []),
             ("Save syncing", "Emulator saves on your other computers", away("Set up\u2026", self.saves_panel)),
             ("Achievements", "RetroAchievements, for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)),
             ("Look up details online", "Descriptions, genres, years and trailers, once per game", flip("Look up details online", lambda: self.online, self.switch_details)),
@@ -4072,7 +4099,7 @@ class Extras:
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), ("All keys and buttons", lambda: self.guide.show())]
+                 ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else []), ("All keys and buttons", lambda: self.guide.show())]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
@@ -4370,6 +4397,34 @@ class Updates:
         """Once the games are known. Not at the very first start, before anything was asked."""
         if not self.win or not self.ready or self.first: return False
         groups = {g["group"] for g in self.games}; threading.Thread(target=lambda: get_ready(groups), daemon=True).start(); return False
+    def manage_games(self, down=0):
+        """Optional, from the settings: Steam's games that are not installed, to install them; what is being installed, and how far it is; the installed ones, to remove them. All in this window.
+        Steam itself asks once before it installs or removes anything: a small window of its own, which nothing can do for it. After that Steam's own windows stay away."""
+        self.settle(); p = self.panel; steam = has_steam(); coming, whole = steam_state() if steam else ([], set()); busy = {a for a, *_ in coming}; lib = [x for x in steam_library() if x[0] not in busy] if steam else []; mine = sorted((g for g in self.games if g["id"].startswith("steam:") and g["id"][6:].isdigit() and int(g["id"][6:]) in whole), key=lambda g: g["name"].casefold())
+        said = lambda share, all_: "Waiting" if share is None else f"{int(share * 100)}% of {room(all_)}"
+        def hand(url, what):
+            try: spawn(steam_link(url)); self.say(what, 7)
+            except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
+        def row(name, word, do, share=None):
+            b = Gtk.Button(); b.get_style_context().add_class("item"); q = Gtk.Box(spacing=14); b.add(q); q.pack_start(Gtk.Label(label=name, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=44), True, True, 0); b.word = Gtk.Label(label=word, xalign=1); b.word.get_style_context().add_class("note"); q.pack_end(b.word, False, False, 0)
+            if share is not None: b.bar = Gtk.ProgressBar(fraction=share, valign=Gtk.Align.CENTER); b.bar.set_size_request(170, -1); q.pack_end(b.bar, False, False, 0)
+            b.connect("clicked", lambda *_: do()); told(b, f"{name}: {word}"); return [b]
+        def part(head, l):
+            if l: l[0][0].head = head
+            return l
+        rows = [[self.update_choice("Close", p.close), *([self.update_choice("Games from other stores…", lambda: (spawn(["open", "ms-settings:appsfeatures"]), self.say("Opening Windows' list of installed programs…", 4)))] if SYS == "win" else [])]]
+        going = part("Being installed", [row(n, said(share, all_), lambda: hand("steam://open/downloads", "Opening Steam's downloads…"), share or 0.) for a, n, share, all_ in coming]); rows += going
+        rows += part(f"Not installed ({len(lib)})", [row(n, "Install", lambda a=a, n=n: hand(f"steam://install/{a}", f"Steam asks where to put {n}. How far it is then shows here")) for a, n in lib])
+        rows += part(f"Installed ({len(mine)})", [row(g["name"], "Uninstall", lambda g=g: hand(f"steam://uninstall/{g['id'][6:]}", f"Steam asks if you are sure about {g['name']}")) for g in mine])
+        note = "Steam's games. Steam asks once, in a small window of its own, before it installs or removes one. How far an installation is shows here." if steam else "This works with Steam's games, and Steam isn't installed here."
+        p.open("Install or remove games", rows, note + (" Games from other stores are installed in their own programs." if steam else ""), wide=640, fixed=1, down=down); me = self.managing = object(); bars = {a: r[0] for (a, *_), r in zip(coming, going)}; was = set(bars), whole
+        def watch():
+            if self.managing is not me or not p.get_visible() or not any(b.get_mapped() for r in rows for b in r): return False
+            now, there = steam_state()
+            if ({a for a, *_ in now}, there) != was: there != whole and self.refresh(); d = p.list.get_vadjustment().get_value() if p.list else 0; GLib.timeout_add(1200 if there != whole else 1, lambda: self.managing is me and p.get_visible() and self.manage_games(d) and False); return False      # one more or one fewer: the lists again, where they were
+            for a, n, share, all_ in now: b = bars[a]; b.bar.set_fraction(share or 0.); b.word.set_text(said(share, all_))
+            return True
+        GLib.timeout_add(1500, watch)
     def switch_open(self):
         on = not self.opens_itself(); ok = self.open_itself(on); self.lit(); self.say(("All Games opens when you sign in to Windows" if on else "All Games no longer opens by itself") if ok else "Windows didn't let that be changed", 4)
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
