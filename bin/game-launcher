@@ -4664,7 +4664,7 @@ class Extras:
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Install" if g.get("get") or g.get("fetch") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else [])]
+                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
@@ -5014,6 +5014,33 @@ class Updates:
         if short: return fast + "/s"
         left = (1 - part) * all_ / v if part is not None and all_ else 0; m = round(left / 60)
         return fast + " a second" + ("" if not left else "  \u00b7  less than a minute left" if left < 50 else f"  \u00b7  about {m} minute{'s' * (m != 1)} left" if m < 90 else f"  \u00b7  about {round(m / 60)} hours left")
+    def uninstall(self, g):
+        """A Steam game is removed: Steam asks if that is meant and does it. How far it is shows in the bar over the games, from how much of the game's folder is left, and at the end a line says that it is gone."""
+        a = g["id"][6:]; folder = folder_of(g); note = f"{g.get('lib')}/steamapps/appmanifest_{a}.acf"; name = g["name"]
+        try: spawn(steam_link("steam://uninstall/" + a))
+        except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
+        self.say(f"Steam asks if you are sure about {name}", 7); me = self.removing = object(); began = time.monotonic(); st = {"all": 0, "left": None, "same": 0, "seen": False}
+        def weigh():
+            """The folder's bytes, again and again, beside the window: a big game has a hundred thousand files."""
+            while self.removing is me and self.win:
+                n = 0
+                for d, _, files in os.walk(folder) if folder else ():
+                    for x in files: n += size(d + "/" + x)
+                st["same"] = st["same"] + 1 if n == st["left"] else 0; st["all"] = max(st["all"], n); st["left"] = n; time.sleep(.7)
+        def bar(part):
+            q = self.seek
+            if getattr(self, "seeking", False) or getattr(self, "gauged", False) or getattr(self, "fetching", None): return False
+            if part is None: q.hide(); return True
+            q.word.set_text(f"Removing {name}  \u00b7  {int(part * 100)}%"); q.bar.set_fraction(part); q.show(); self.say(""); return True
+        def watch():
+            if self.removing is not me or not self.win: return False
+            gone = not os.path.isfile(note); part = 1 - st["left"] / st["all"] if st["all"] and st["left"] is not None and st["left"] < st["all"] else None
+            if gone and (st["left"] in (0, None) or st["same"] >= 2):          # Steam's note is gone and nothing more leaves the folder (what a game wrote itself may stay)
+                self.removing = None; st["seen"] and bar(None); self.say(f"{name} was removed", 8); self.refresh(); return False
+            if part is not None or gone: st["seen"] = True; bar(part or 0.) or self.say(f"Removing {name}: {int((part or 0) * 100)}%")
+            if not st["seen"] and time.monotonic() - began > 180: self.removing = None; return False      # nobody said yes to Steam
+            return True
+        threading.Thread(target=weigh, daemon=True).start(); GLib.timeout_add(700, watch)
     def install(self, g):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = g["get"]
