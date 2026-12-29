@@ -77,8 +77,8 @@ def libretro(e):
 def steam_store(e):
     cdn = lambda i, t: {"source": "Steam", "title": t, "p": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_600x900_2x.jpg", "": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/header.jpg",
                         "_hero": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_hero.jpg", "_logo": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/logo.png"}
-    if e["id"].startswith("steam:"):                                         # newer games keep their covers at an address only Steam's shop service knows
-        i = e["id"][6:]; ask = {"ids": [{"appid": int(i)}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}; out = [cdn(i, e["name"])]
+    if e["id"].startswith(("steam:", "getsteam:")):                          # newer games keep their covers at an address only Steam's shop service knows
+        i = e["id"].split(":")[1]; ask = {"ids": [{"appid": int(i)}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}; out = [cdn(i, e["name"])]
         x = (json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or [{}])[0].get("assets") or {}
         c = x.get("library_capsule_2x") or x.get("library_capsule"); at = x.get("asset_url_format", "")
         if c and "${FILENAME}" in at: out.insert(0, {"source": "Steam", "title": e["name"], "p": "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", c)})
