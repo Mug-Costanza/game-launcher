@@ -94,11 +94,18 @@ def steamgriddb(e):
     if not hit: return []
     first = lambda path: next((x["url"] for x in ask(path)), None); i = hit["id"]; rest = {"": first(f"grids/game/{i}?dimensions=460x215,920x430"), "_hero": first(f"heroes/game/{i}"), "_logo": first(f"logos/game/{i}")}
     return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
+def gog_store(e):
+    """What GOG's own games database shows for one of its games: the upright cover, the wide picture and the logo."""
+    if not re.fullmatch(r"gog:\d{1,12}", e["id"]): return []
+    g = json.loads(fetch("https://gamesdb.gog.com/platforms/gog/external_releases/" + e["id"][4:]) or "{}").get("game") or {}
+    def at(k, form, ext):
+        u = (g.get(k) or {}).get("url_format") if isinstance(g.get(k), dict) else None; return u.replace("{formatter}", form).replace("{ext}", ext) if isinstance(u, str) and u.startswith("https://images.gog.com/") else None
+    return [{"source": "GOG", "title": e["name"], "p": at("vertical_cover", "_glx_vertical_cover", "jpg"), "_hero": at("background", "", "jpg"), "_logo": at("logo", "", "png")}] if at("vertical_cover", "", "jpg") else []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
 def find(e):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
     out, broken = [], None
-    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (own_store, steam_store, steamgriddb)):
+    for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (own_store, steam_store, gog_store, steamgriddb)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
         try: out += source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
@@ -192,7 +199,7 @@ def widen(say, force, state, key_time, step=lambda: None):
         if not due: continue
         say(f"Looking for a wide picture of {e['name']}\u2026"); step()
         try:
-            for m in steamgriddb(e)[:1] + ([] if e["system"] else steam_store(e)):      # Steam often has the remake of a console game
+            for m in steamgriddb(e)[:1] + ([] if e["system"] else gog_store(e) + steam_store(e)):      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
                 if pic and pic.get_width() >= 1200 and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)

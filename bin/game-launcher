@@ -473,12 +473,19 @@ def epic_games():
     if not (mac_app("Epic Games Launcher.app") if SYS == "mac" else opens("com.epicgames.launcher")): return
     try: moved = {a["AppName"]: a["InstallLocation"] for a in json_in(top + "/UnrealEngineLauncher/LauncherInstalled.dat")["InstallationList"]}
     except (OSError, ValueError, KeyError, TypeError): moved = {}
+    arts = {}
+    try:                                                                      # the launcher's own list of what you have, with the addresses of each game's pictures
+        import base64
+        for x in json.loads(base64.b64decode(open(top + "/EpicGamesLauncher/Data/Catalog/catcache.bin", "rb").read())):
+            pics = {p.get("type"): p.get("url") for p in x.get("keyImages") or [] if isinstance(p, dict)}; u = next((pics[k] for k in ("DieselGameBoxTall", "DieselGameBox", "Thumbnail") if isinstance(pics.get(k), str) and pics[k].startswith("https://")), "")
+            if u and isinstance(x.get("id"), str): arts[x["id"]] = u
+    except (OSError, ValueError, TypeError, AttributeError): pass
     def make(f):
         m = json_in(f); a = m["AppName"]; kinds = {k.lower() for k in m.get("AppCategories") or ()}; more = "addons/launchable" in kinds
         if not a or m.get("bIsIncompleteInstall") or a.startswith("UE_") or any(k.startswith(("plugins", "engines")) for k in kinds) or any(c.startswith("UE_") for c in m.get("CompatibleApps") or ()): return None      # the engine and things for it
         if not more and (kinds and "games" not in kinds or "addons" in kinds or m.get("MainGameAppName") not in (None, "", a)): return None      # a tool, or something that belongs to a game
         parts = [m.get("CatalogNamespace"), m.get("CatalogItemId"), a]; d = m.get("InstallLocation") or ""; d = d if os.path.isdir(d) else moved.get(a, d)
-        return installed_game("epic:" + a, m.get("DisplayName") or os.path.basename(clean_path(d)), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in (parts if all(parts) else [a])) + "?action=launch&silent=true"], d)
+        return installed_game("epic:" + a, m.get("DisplayName") or os.path.basename(clean_path(d)), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in (parts if all(parts) else [a])) + "?action=launch&silent=true"], d, art=arts.get(m.get("CatalogItemId"), ""))
     yield from each(sorted(glob.glob(glob.escape(top + "/EpicGamesLauncher/Data/Manifests") + "/*.item")), make)
 def gog_games():
     """These start by themselves, without GOG Galaxy."""
@@ -578,11 +585,12 @@ def amazon_games():
 def itch_games():
     """These start by themselves: the itch app would ask first. Games for the browser are left out."""
     def make(r):
-        i, name, own, top, folder, verdict = r; d = own or os.path.join(top, folder); want = "app-macos" if SYS == "mac" else "windows"
+        i, name, own, top, folder, verdict, cover, still = r; d = own or os.path.join(top, folder); want = "app-macos" if SYS == "mac" else "windows"
         c = next((c for c in json.loads(verdict)["candidates"] if c.get("flavor") == want and not c.get("helper")), None); f = c and os.path.normpath(os.path.join(d, c["path"]))
-        return installed_game(f"itch:{i}", name, "itch.io", ["open", f] if SYS == "mac" else ["open", f, "", os.path.dirname(f)], d, alone=True) if f and os.path.exists(f) else None
+        art = next((u for u in (still, cover) if isinstance(u, str) and u.startswith("https://")), "")      # still: the one that doesn't move, where the cover is a GIF
+        return installed_game(f"itch:{i}", name, "itch.io", ["open", f] if SYS == "mac" else ["open", f, "", os.path.dirname(f)], d, alone=True, art=art) if f and os.path.exists(f) else None
     top = HOME + "/Library/Application Support" if SYS == "mac" else roaming()
-    yield from each(rows(top + "/itch/db/butler.db", "SELECT g.id, g.title, c.custom_install_folder, l.path, c.install_folder_name, c.verdict FROM caves c JOIN games g ON g.id = c.game_id LEFT JOIN install_locations l ON l.id = c.install_location_id WHERE g.classification = 'game'"), make)
+    yield from each(rows(top + "/itch/db/butler.db", "SELECT g.id, g.title, c.custom_install_folder, l.path, c.install_folder_name, c.verdict, g.cover_url, g.still_cover_url FROM caves c JOIN games g ON g.id = c.game_id LEFT JOIN install_locations l ON l.id = c.install_location_id WHERE g.classification = 'game'"), make)
 SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games) if SYS != "linux" else ()
 def once(games):
     """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
@@ -5227,7 +5235,7 @@ class Saving:
 
 # --- what is known about a game: a few lines about it, its genres, who made it, when, and for how many. Steam's and Heroic's own files on the disk say most of it for their games;
 #     the rest is asked once per game: Steam's store by the game's number, Wikidata and Wikipedia by its title. What comes from there is only ever shown as plain text.
-ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?", "archive": "https://archive.org/"}; PACE = 2.; QUICKER = {"archive": 1.}; LARGEST = 12 << 20
+ABOUT = DATA + "/details.json"; ASK = {"steam": "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?", "data": "https://www.wikidata.org/w/api.php?", "wiki": "https://en.wikipedia.org/w/api.php?", "archive": "https://archive.org/", "shop": "https://store.steampowered.com/api/storesearch/?"}; PACE = 2.; QUICKER = {"archive": 1.}; LARGEST = 12 << 20
 TAGS = {int(n): genre for genre, l in {                                      # Steam's own numbers for its tags, as far as they say what kind of game it is
     "Action": "19 4106", "Adventure": "21 4106 1698", "RPG": "122 4231 4474 4434 17305 21725 10695 1754", "Strategy": "9 1676 1741 4364 1670 14139 3813 1723 1645 1718", "Simulation": "599 4328 10235 87918 16598 15045 220585", "Sports": "701 1254546 1254552 5727 1746 7038 5914 324176", "Racing": "699 4102",
     "Shooter": "1774 1663 3814 4637 4758 5547 353880 1023537 620519 1199779 4255 56690", "Platformer": "1625 5379 5395 3877", "Puzzle": "1664 5537 1730 1665", "Fighting": "1743 4736 6506 4158 1646", "Horror": "1667 3978", "Casual": "597", "Party": "7178 7108", "Music": "1621 1752", "Roguelike": "1716 3959 42804 1091588 454187 723991",
@@ -5307,7 +5315,7 @@ def ask(who, **q):
         def redirect_request(self, *a): raise Later("sent elsewhere")
     at = ASK[who]
     if who == "archive": at += "metadata/" + urllib.parse.quote(q.pop("item")) if "item" in q else "advancedsearch.php?"
-    elif who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
+    elif who not in ("steam", "shop"): q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
     for turn in range(3):                                                     # "too many questions" or "busy": a pause as long as it asks for, then once more. Only the third time is it left alone
         if not ask.go(): raise Later("switched off")
         time.sleep(max(0, ask.next.get(who, 0) - time.monotonic())); ask.next[who] = time.monotonic() + QUICKER.get(who, PACE)      # each of the four at its own pace: one doesn't wait for another's turn
@@ -5495,8 +5503,16 @@ def look_films(games, web):
     if pages: q = ask("wiki", prop="pageprops", ppprop="wikibase_item", titles="|".join(dict.fromkeys(pages.values()))).get("query") or {}; at = {p.get("title"): (p.get("pageprops") or {}).get("wikibase_item") for p in q.get("pages") or []}; known = items(list(dict.fromkeys(filter(None, at.values()))))
     mine = {i: known.get(at.get(p), {}) for i, p in pages.items()}; n = sorted({int(s) for x in mine.values() for s in x.get("steam", ()) if re.fullmatch(r"[1-9]\d{0,9}", s)}); films = {}
     for x in ((ask_store(n).get("response") or {}).get("store_items") or []) if n else []: films[str(x.get("appid"))] = store_film(x)
+    named = {}                                                                # a PC game from another store, itch.io or a folder, which Wikipedia doesn't know or doesn't tie to Steam: the game of exactly that name in Steam's store
     for g in games:
-        i = g["id"]; x = mine.get(i, {}); f = next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
+        if g.get("system") or any(films.get(s) for s in mine.get(g["id"], {}).get("steam", ())) or len(same(searched(g))) < 3: continue
+        hit = next((x for x in ask("shop", term=searched(g), l="english", cc="US").get("items") or [] if isinstance(x, dict) and x.get("type") == "app" and isinstance(x.get("id"), int) and same(str(x.get("name") or "").replace("\u2122", "").replace("\u00ae", "")) == same(searched(g))), None)
+        if hit: named[g["id"]] = hit["id"]
+    for x in ((ask_store(sorted(set(named.values()))).get("response") or {}).get("store_items") or []) if named else []:
+        for i in (i for i, a in named.items() if a == x.get("appid")):
+            t = store_film(x); t and out[i].update(trailer=t); t = words((x.get("basic_info") or {}).get("short_description"), 700); t and not web.get(i, {}).get("text") and out[i].update(text=t, source="Steam")
+    for g in games:
+        i = g["id"]; x = mine.get(i, {}); f = out[i].get("trailer") or next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
         if f: out[i]["trailer"] = f; continue
         if not x and not g.get("system"): continue                           # nobody knows what it is, and nothing says what it was made for
         f = archived(g, [searched(g), *([pages[i].split(" (")[0]] if i in pages else []), *x.get("called", ())], {k for k, v in PLAYED_ON.items() if v & x.get("on", set())}, x.get("year") or web.get(i, {}).get("year", 0), " ".join(spelled(" ".join(web.get(i, {}).get(k, "") for k in ("made", "published")))).split())
