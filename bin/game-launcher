@@ -617,6 +617,36 @@ def epic_games():
         pics = {p.get("type"): p.get("url") for p in item.get("keyImages") or [] if isinstance(p, dict)}; u = next((pics[k] for k in ("DieselGameBoxTall", "DieselGameBox", "Thumbnail") if isinstance(pics.get(k), str) and pics[k].startswith("https://")), ""); slug = slugs.get(parts[0])
         seen.add("epic:" + parts[2]); return installed_game("epic:" + parts[2], item.get("title") or os.path.basename(clean_path(str(d.get("dir")))), "Epic Games", ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in parts) + "?action=launch&silent=true"], str(d.get("dir") or ""), art=u, **({"page": "https://store.epicgames.com/p/" + slug} if isinstance(slug, str) and re.fullmatch(r"[\w-]+", slug) else {}))
     yield from each(last.values(), newer)
+def epic_uninstalled(have=()):
+    """Epic's games that this user has but didn't install, for the section "Not installed": from the launcher's own list of the library on this computer. Choosing one opens the launcher at that game's installation. have: the ids of the installed ones."""
+    if not (mac_app("Epic Games Launcher.app") if SYS == "mac" else opens("com.epicgames.launcher")): return
+    link = lambda parts: ["open", "com.epicgames.launcher://apps/" + "%3A".join(urllib.parse.quote(p, safe="") for p in parts) + "?action=install"]; seen = set(have)
+    def pic(item): pics = {p.get("type"): p.get("url") for p in item.get("keyImages") or [] if isinstance(p, dict)}; return next((pics[k] for k in ("DieselGameBoxTall", "DieselGameBox", "Thumbnail") if isinstance(pics.get(k), str) and pics[k].startswith("https://")), "")
+    def a_game(item): kinds = {str(c.get("path")).lower() for c in item.get("categories") or () if isinstance(c, dict)}; return (not kinds or "games" in kinds) and not item.get("mainGameItem")
+    def add(parts, name, item):
+        i = "epic:" + parts[2]; name = re.sub(r"\s+", " ", re.sub("[™®©]", "", str(name or ""))).strip()
+        if i in seen or not name or not all(isinstance(p, str) and p for p in parts) or parts[0] == "ue" or parts[2].startswith("UE_") or not a_game(item): return None
+        seen.add(i); return game("get" + i, name, WAITING, link(parts), art=pic(item), fetch="Epic Games")
+    if SYS == "win":                                                          # the launcher of 2026: what the account has, and beside it what is known of each game
+        new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2/cache/prod"
+        try: catalog = json_in(new + "/catalog-cache.json")["items"]
+        except (OSError, ValueError, KeyError, TypeError): catalog = {}
+        for f in sorted(glob.glob(glob.escape(new) + "/account/*/library-cache.json")):
+            try: l = json_in(f)["items"]
+            except (OSError, ValueError, KeyError, TypeError): continue
+            for x in l if isinstance(l, list) else ():
+                a = x.get("appId") if isinstance(x, dict) else None
+                if not isinstance(a, dict) or x.get("recordType") != "APPLICATION" or x.get("owned") is False: continue
+                item = (catalog.get(a.get("itemId")) or {}).get("item") if isinstance(catalog, dict) else None; g = add([a.get("namespaceId"), a.get("itemId"), a.get("appName")], x.get("title"), item if isinstance(item, dict) else {})
+                if g: yield g
+    try:                                                                      # the older launcher, and the Mac's: one list of all that the account has
+        import base64
+        top = HOME + "/Library/Application Support/Epic" if SYS == "mac" else for_all() + "/Epic"
+        for x in json.loads(base64.b64decode(open(top + "/EpicGamesLauncher/Data/Catalog/catcache.bin", "rb").read())):
+            r = next((r for r in x.get("releaseInfo") or () if isinstance(r, dict) and ("Mac" if SYS == "mac" else "Windows") in (r.get("platform") or ())), None)
+            g = r and add([x.get("namespace"), x.get("id"), r.get("appId")], x.get("title"), x)
+            if g: yield g
+    except (OSError, ValueError, TypeError, AttributeError): pass
 def gog_games():
     """These start by themselves, without GOG Galaxy."""
     def windows(entry):
@@ -1859,6 +1889,8 @@ def scan(far=None):
     if SYS != "linux": out = once(out)
     try: out += list(steam_uninstalled())
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
+    try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
+    except Exception as e: print("epic_uninstalled", repr(e), file=sys.stderr)
     far and far(len(places) + 1, len(places) + 2)
     try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names]      # what is here already isn't offered
     except Exception as e: print("offers", repr(e), file=sys.stderr)
@@ -3742,7 +3774,7 @@ class Deeds(Gtk.Box):
         """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
         g = g or self.who()
         if not g: return
-        b = self.all["play"]; get = g.get("get"); new = bool(get) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get else "Get it" if new else "Open" if g.get("door") else "Play"
+        b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") else "Get it" if new else "Open" if g.get("door") else "Play"
         if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(110, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
         if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%"))
@@ -4390,7 +4422,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Install" if g.get("get") else "Get it" if i.startswith("offer:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Install" if g.get("get") or g.get("fetch") else "Get it" if i.startswith("offer:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
@@ -9025,6 +9057,10 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
         if g.get("get"): self.install(g); return
+        if g.get("fetch"):                                                    # another store's game that isn't installed: its launcher opens at the installation
+            try: spawn(g["cmd"]); self.say(f"{g['fetch']} opens to install {g['name']}. Come back here when it is done", 8)
+            except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
+            return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
