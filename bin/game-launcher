@@ -432,6 +432,15 @@ def steam_library():
     return sorted(out, key=lambda x: x[1].casefold())
 WAITING = "Not installed"
 AUTO_HIDDEN = {"steam:250820"}                                               # SteamVR: found like a game, but under Hidden until the user takes it out of there. Once: what was hidden this way is remembered
+def folder_of(g):
+    """The folder an installed game is in, to show in the file manager, or "": a store's game in its own folder, a console game where its file lies, a program where it is. Not for what a store keeps locked away (the Microsoft Store) or what isn't installed."""
+    i = g["id"]; kind = i.split(":")[0]
+    if g["group"] in ASIDE or kind in ("microsoft", "shortcut") or g.get("door"): return ""
+    if kind == "steam" and g.get("lib"): d = f"{g['lib']}/steamapps/common/" + (field(read(f"{g['lib']}/steamapps/appmanifest_{i[6:]}.acf"), "installdir") or "\0")
+    elif g.get("file"): d = os.path.dirname(g["file"])
+    elif g.get("folder"): d = g["folder"]
+    else: p = g["cmd"][0] if g["cmd"] else ""; d = os.path.dirname(p) if os.path.isabs(p) and os.path.isfile(p) and os.path.basename(p).lower() not in ("steam.exe", "steam") else ""
+    return d if d and "\0" not in d and os.path.isdir(d) else ""
 def home(g):
     """Where a game is from, in words: its section, but for one that isn't installed or is offered for nothing, the launcher or store that has it."""
     return (g.get("fetch") or "Steam") if g["group"] == WAITING else (g.get("source") or g["group"]) if g["group"] in (FREE, DEMOS) else g["group"]
@@ -4488,10 +4497,14 @@ class Extras:
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
         items = [("Install" if g.get("get") or g.get("fetch") else "Get it" if i.startswith("offer:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
-                 ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else [])]
+                 *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
+    def show_folder(self, g):
+        d = folder_of(g)
+        try: d and show(d); self.say(f"Opening the folder of {g['name']}\u2026" if d else "That folder isn't there any more.", 4)
+        except OSError as e: self.say(f"The folder couldn't open: {e.strerror}.", 5)
     def like(self, g):
         r = next((r for r in self.flat() if r.g is g), None) if self.view == "list" else None
         if r: self.star_row(r)
