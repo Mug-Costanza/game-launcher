@@ -1123,14 +1123,18 @@ def rom_games():
             discs = [found[k][1] for k in sorted(found) if k[0] == key]; name = nice(n) + own_tags(n); c = f"{COVERS}/{s}/{n}.png"
             yield game(f"rom:{s}:{key}", name, title, rom_command(s, discs), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
             if s in ("gc", "wii") and key.startswith("metroid prime") and installed(PRIMEHACK):          # once more with mouse and keyboard, in PrimeHack
-                yield game(f"rom:{s}:{key}:mouse", name + " (Mouse)", title, flat(PRIMEHACK, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
+                yield game(f"rom:{s}:{key}:mouse", name + " (Mouse)", title, flat(PRIMEHACK, *dolphin_says(PRIMEHACK), "-e", f), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
 def rom_command(s, discs):
     if SYS == "win": discs = [os.path.normpath(d) for d in discs]
     app = SYSTEMS[s][2]; f = discs[0]
     if s in MORE: return flat(app, "-f", "-L", core(s) or f"{cores()}{(MORE[s][4] or ['none'])[0]}_libretro{LIB}", f) if app == RETRO else flat(app, *OTHERS[app][1](f))
-    return {"gc": lambda: flat(app, "-b", "-C", "Dolphin.Display.Fullscreen=True", *[x for d in discs for x in ("-e", d)]), "wii": lambda: flat(app, "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f),
+    return {"gc": lambda: flat(app, *dolphin_says(app), *[x for d in discs for x in ("-e", d)]), "wii": lambda: flat(app, *dolphin_says(app), "-e", f),
             "wiiu": lambda: flat(app, "-f", "-g", f), "n64": lambda: flat(app, "-f", "-n", "-q", f), "n3ds": lambda: flat(app, "--command=azahar", "-f", f),
             "ps2": lambda: flat(app, "-batch", "-fullscreen", "--", f), "xbox360": lambda: [XENIA, f] if not app else flat(app, "--fullscreen=true", f)}[s]()
+def dolphin_says(app):
+    """What Dolphin is told besides the game: close when the game ends, and fill the screen. Windows: a Dolphin from before 2017 (version 5.0 and older, still on many computers) knows no -C and closes at once when it gets one; it fills the screen if its own settings say so."""
+    e = emulator(app) if SYS == "win" else None; old = bool(e) and not glob.glob(glob.escape(os.path.dirname(e)) + "/Qt*Core*.dll") and not os.path.isdir(os.path.dirname(e) + "/QtPlugins")
+    return ("-b",) if old else ("-b", "-C", "Dolphin.Display.Fullscreen=True")
 def emulators():
     seen = set()
     for s, (_, name, app, _, _) in SYSTEMS.items():
@@ -1973,6 +1977,20 @@ def launch(g, text):
 def brief(path):
     """A path as people know it: ~ for the user's own folder, or as Windows writes it."""
     return path.replace("/", "\\") if SYS == "win" else path.replace(HOME, "~")
+DOORS = {"Steam": "steam://open/games", "Epic Games": "com.epicgames.launcher://store", "GOG": "goggalaxy://openGameView", "EA": "origin2://library/open", "Ubisoft": "uplay://", "Battle.net": "battlenet://", "Amazon Games": "amazon-games://", "Microsoft Store": "ms-windows-store://home", "itch.io": "https://itch.io/my-purchases", "Game Jolt": "https://gamejolt.com"}      # where each store's own program or website opens
+@functools.lru_cache(None)
+def door(group):
+    """An entry for a store's tab that opens the store itself, or None where this computer can't: Windows knows each store's program by its kind of link."""
+    u = DOORS.get(group)
+    if not u: return None
+    if not u.startswith("https://"):
+        if SYS == "win":
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, u.partition(":")[0]) as k: winreg.QueryValueEx(k, "URL Protocol")
+            except OSError: return None
+        elif group != "Steam": return None
+    return {"id": "open:" + group, "name": "Open " + group, "group": group, "cmd": [], "cover": None, "icon": None, "played": 0, "stamp": 0, "wide": 0, "door": u}
 def show(what):
     """Open a folder or a web page in the program for it."""
     return spawn(["xdg-open", what] if SYS == "linux" else ["open", what if "://" in what else os.path.normpath(what)])
@@ -3666,7 +3684,7 @@ class Deeds(Gtk.Box):
         """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
         g = g or self.who()
         if not g: return
-        b = self.all["play"]; get = g.get("get"); new = bool(get) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get else "Get it" if new else "Play"
+        b = self.all["play"]; get = g.get("get"); new = bool(get) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get else "Get it" if new else "Open" if g.get("door") else "Play"
         if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(110, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
         if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%"))
@@ -6900,7 +6918,7 @@ class Saver(Gtk.EventBox):
         return bool(w and w.get_mapped() and w.is_active() and not (self.locked or self.hidden or a.panel.get_visible() or a.menu.get_visible() or a.guide.get_visible() or a.starting or a.updating == "busy" or a.shelf.spin) and (asked or not (w.get_focus() is a.search or a.search.get_text() or a.count or a.g)) and self.pool())
     def pool(self):
         """The games of the open tab; never hidden ones, and the emulators themselves only where there is nothing else."""
-        a = self.app; l = [g for g in (a.hits if a.group != "Hidden" else a.games) if g["id"] not in a.hidden]; return [g for g in l if g["group"] != "Emulators"] or l
+        a = self.app; l = [g for g in (a.hits if a.group != "Hidden" else a.games) if g["id"] not in a.hidden]; return [g for g in l if g["group"] != "Emulators" and not g.get("door")] or l
     def start(self, asked=False):
         if self.on or not self.may(asked): return False
         self.drop(); self.on = True; self.run += 1; self.games = random.sample(self.pool(), len(self.pool())); N = len(self.games); self.t = 0.; self.fade = 0.; self.before = 0; self.looked = self.kept_at = -9.; self.front = None; self.next = 3.; self.scenes = []; self.turn = 0; self.recent = collections.deque(maxlen=max(0, min(12, N // 2)))
@@ -8658,7 +8676,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def random(self):
         """Pick one of the games shown, with a short spin. It never starts anything."""
         if self.group == "Hidden": self.say("Hidden games are left out of this", 2); return
-        here = self.here(); games = [g for g in self.hits if g["group"] != "Emulators"] or self.hits
+        here = self.here(); games = [g for g in self.hits if g["group"] != "Emulators" and not g.get("door")] or self.hits
         if not games: self.say("No games here to pick from", 2); return
         other = [g for g in games if g is not here] or games; new = [g for g in other if g["id"] not in self.picked] or other[:]
         g = random.choice(new); self.picked.append(g["id"]); self.typing() and self.normal()
@@ -8799,6 +8817,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             b = told(Gtk.Button(can_focus=False, tooltip_text="Tabs: choose which ones show here"), "Tabs"); b.add(emblem("more_horiz", 22)); b.connect("clicked", lambda *_: self.tabs_panel()); self.tabs.add(b); b.get_parent().set_can_focus(False)
             self.tabs.show_all()
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
+        if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
         elif self.group in (FREE, DEMOS): self.seek_offers(); hits.sort(key=lambda g: g.get("rank", 0)); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # as a store's page: a heading for each list, in the store's own order
@@ -8842,7 +8861,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             (self.lscroll if self.view == "list" else self.scroll).get_vadjustment().set_value(0)      # from the top, as far as needed: the places from before don't count
         self.cur = None; self.unglass()
         n = sum(g["group"] != "Emulators" and g["group"] not in ASIDE for g in seen); self.lit(); self.hint()      # the games that are here to play: not what could be installed or got, not the programs that play them, not the hidden ones
-        text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{len(hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
+        text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{sum(not g.get('door') for g in hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
         self.drives()
         self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if SYS == "linux" and os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
         self.void_show(self.lost()); self.wait_show(hits)
@@ -8940,6 +8959,10 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.say(f"{cover.g['name']} {'added to' if i in self.fav else 'removed from'} favorites", 2); self.stale = True
     @listens
     def start(self, g):
+        if g.get("door"):
+            try: spawn(steam_link(g["door"])) if g["group"] == "Steam" else show(g["door"]); self.say(f"Opening {g['group']}\u2026", 4)
+            except OSError as e: self.say(f"{g['group']} couldn't open: {e.strerror}.", 5)
+            return
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
