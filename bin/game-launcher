@@ -474,7 +474,7 @@ def steam_uninstalled():
     """Steam's games that this user has but didn't install, as the section "Not installed": choosing one asks Steam to install it. They are in no other section and in no search outside their own."""
     if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a, look=a, row="In Steam") for a, name in steam_library())
 # --- games to get for nothing, and demos: two sections of their own, filled once a day from what Steam, Epic and itch.io say openly. Nothing is bought or signed in to here: Steam installs its own, the others open their page.
-FREE, DEMOS, DEALS, WEB = "Free games", "Demos", "On sale", "Web games"; ASIDE = (WAITING, FREE, DEMOS, DEALS, WEB); OFFERS = DATA + "/offers.json"; OFFER_ART = DATA + "/offers"      # ASIDE: sections whose games are in no other section and in no search outside their own
+LOADS = "Downloads"; FREE, DEMOS, DEALS, WEB = "Free games", "Demos", "On sale", "Web games"; ASIDE = (WAITING, FREE, DEMOS, DEALS, WEB); OFFERS = DATA + "/offers.json"; OFFER_ART = DATA + "/offers"      # ASIDE: sections whose games are in no other section and in no search outside their own
 def offer_art(i): return f"{OFFER_ART}/{hashlib.sha1(i.encode()).hexdigest()[:20]}"
 def offers():
     """The saved list, as games: {id "offer:...", get: Steam's number if Steam installs it, page: where it is from}."""
@@ -5398,9 +5398,38 @@ class Updates:
         e = Gtk.Entry(text=self.search.get_text()); e.connect("changed", lambda *_: self.search.set_text(e.get_text())); p = self.panel; k = PADS.get(self.kind, {})
         p.open("Search your games", [[e], [self.update_choice("Done", p.close), self.update_choice("Clear", lambda: e.set_text(""))]], "The games change as you type." + (f" {k['random']} deletes a letter, {k['favorite']} makes a space." if k.get("random") and k.get("favorite") else ""), entry=e, ok=p.close, wide=560)
         if p.board: [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]; e.set_position(-1); p.board.get_mapped() and p.aim(p.board.rows[1][0])
+    def loading(self):
+        """The games that are being installed right now, for the tab Downloads: Steam's that are on their way, and the one the Epic Games Launcher works on."""
+        return {g["id"] for g in self.games if g.get("get") and g["get"] in self.coming} | ({self.epic_at} if getattr(self, "epic_me", None) else set())
+    def loads_news(self):
+        """The tab Downloads comes when something is being installed and goes when nothing is any more."""
+        k = frozenset(self.loading())
+        if k == getattr(self, "loads_was", frozenset()) or self.panel.get_visible(): return
+        self.loads_was = k; self.cur = self.here_id(); self.show()
+    def watch_loads(self):
+        """Every few seconds: what Steam and the Epic Games Launcher are installing, also where that was begun in their own windows and not here."""
+        def look():
+            try: st = steam_state() if not self.fetching else None
+            except Exception: st = None
+            name = None
+            try: name = next(((o.get("app_id") or {}).get("appName") for o in json_in(os.environ.get("LOCALAPPDATA", "") .replace("\\", "/") + "/com.epicgames.eglv2/download/queue.json")["operations"] if isinstance(o, dict) and o.get("kind") == "Install"), None) if SYS == "win" and not getattr(self, "epic_me", None) else None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+            GLib.idle_add(tell, st, name)
+        def tell(st, name):
+            if not self.win: return False
+            if st is not None and not self.fetching and (st[0] or self.coming):
+                had = set(self.coming); self.coming = {c[0]: c[2] for c in self.inflow(self.far_along(*st)[0])}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
+                had - set(self.coming) and had & st[1] and self.refresh()      # one of them is whole
+            g = name and next((g for g in self.games if g["id"] == "getepic:" + name), None)
+            g and not getattr(self, "epic_me", None) and self.epic_watch(g)
+            self.loads_news(); return False
+        def tick():
+            if not self.win: return False
+            self.busy or threading.Thread(target=look, daemon=True).start(); return True
+        GLib.timeout_add_seconds(5, tick)
     def epic_watch(self, g):
         """A game that the Epic Games Launcher is installing: how far it is shows in the bar over the games, as for Steam's, until it is whole and moves to Epic Games' section."""
-        name = g["id"].partition("epic:")[2]; me = self.epic_me = object(); began = time.monotonic(); was = [None]; q = self.seek
+        name = g["id"].partition("epic:")[2]; me = self.epic_me = object(); self.epic_at = g["id"]; began = time.monotonic(); was = [None]; q = self.seek; self.loads_news()
         def free(): return not getattr(self, "seeking", False) and not getattr(self, "gauged", False)
         def clear(): free() and (q.hide(), q.word.set_max_width_chars(44), q.word.set_width_chars(44))
         def look():
@@ -5411,7 +5440,7 @@ class Updates:
             if self.epic_me is not me or not self.win: return False
             if not x:
                 if not whole and time.monotonic() - began < 40: GLib.timeout_add(3000, tick); return False      # the launcher hasn't written it down yet
-                clear(); self.epic_me = None; self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
+                clear(); self.epic_me = None; self.loads_news(); self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
             have, all_, going = x; part = min(have / all_, .999) if all_ else 0; now = time.monotonic(); k = "epic:" + name
             if not hasattr(self, "flowing"): self.flowing = {}
             if was[0] and now > was[0][0]: v = max(0, have - was[0][1]) / (now - was[0][0]); self.flowing[k] = v if not self.flowing.get(k) else .6 * self.flowing[k] + .4 * v
@@ -7616,7 +7645,7 @@ def merged(web, disk):
         if b.get("text"): d.pop("source", 0); d.pop("page", 0)
         d["genres"] = sorted(d.get("genres", []), key="Indie".__eq__)
     return out
-TAKEN = {same(n) for n in ("All", "Recent", "Recently played", "Favorites", "Hidden", "Others", "All games", "PC", "Steam", "Emulators", "Not installed", *STORES.values())} | {same(n) for s in SYSTEMS for n in called(s)}
+TAKEN = {same(n) for n in ("All", "Downloads", "Recent", "Recently played", "Favorites", "Hidden", "Others", "All games", "PC", "Steam", "Emulators", "Not installed", *STORES.values())} | {same(n) for s in SYSTEMS for n in called(s)}
 class Details:
     """Part of the launcher: what is known about each game, filters by it, and the user's own collections."""
     web, disk, facts = {}, {}, {}                                              # not in recall: a thread may have read them by then
@@ -9207,7 +9236,7 @@ class Welcome:
 
 class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.fetching = None; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -9321,7 +9350,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             else: g = scan(far if shown else None); self.times()
             GLib.idle_add(done, g)
         def done(g):
-            self.busy = False; self.looked = True
+            self.busy = False; self.looked = True; getattr(self, "loads_on", False) or (setattr(self, "loads_on", True), self.watch_loads())
             if self.more: self.refresh(); return
             if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
@@ -9902,11 +9931,11 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def bare(self, t): return re.sub(r"[^\w\s]", "", t.casefold())
     def wanted_here(self):
         """The games of the open tab that the search finds, before any filter."""
-        words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
-        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden")) and (g["group"] != "Emulators" or n != "All" or bool(words)) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
+        words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = self.loading() if n == LOADS else set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
+        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden", LOADS)) and (g["group"] != "Emulators" or n != "All" or bool(words)) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS, DEALS, WEB) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *([LOADS] if self.loading() else []), *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS, DEALS, WEB) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
         self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
         if self.group not in groups: self.group = "All"
