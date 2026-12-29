@@ -2760,6 +2760,18 @@ def prepare(games):
         [os.remove(e.path) for e in list(os.scandir(SMALL)) if e.name.split(".")[0] not in used and time.time() - e.stat().st_mtime > 14 * 86400]
     except OSError: pass
 KEPT = CACHE
+def kept_known(tell=None):
+    """What kept_files() said last, at once, or None the first time. Going through thousands of files takes a second or two, so that is done beside the window, at most every minute; tell is called when the first answer is there."""
+    k = kept_known
+    if not k.busy and time.monotonic() - k.at > 60:
+        k.busy = True; first = k.files is None
+        def work():
+            try: k.files = list(kept_files())
+            except OSError: k.files = k.files or []
+            k.at = time.monotonic(); k.busy = False; first and tell and tell()
+        threading.Thread(target=work, daemon=True).start()
+    return k.files
+kept_known.busy = False; kept_known.at = -999.; kept_known.files = None
 def kept_files():
     """What is only there to be faster, or can be fetched again: small covers, achievement pictures, the program's own preparation. Nothing that anyone chose. Trailers are only there if someone switched that on."""
     for d in ("covers", "badges", "code", "trailers"):
@@ -4789,7 +4801,7 @@ class Extras:
             ("Start in full screen", "All Games fills the screen each time it opens. Off: it opens the way you left it", flip("Start in full screen", lambda: self.fullstart, self.switch_fullstart)),
             *([("Get the stores ready", "Starts Steam and the other stores quietly when All Games opens, so their games start faster", flip("Get the stores ready", lambda: self.ready, self.switch_ready))] if SYS == "win" and any(store_program(x[1]) for x in READY) else []),
             *([("Open when the computer starts", "All Games is there when you sign in to Windows", flip("Open when the computer starts", self.opens_itself, self.switch_open))] if self.can_open_itself() else [])]
-        kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
+        kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if any(f.startswith(HOARD + "/") and f.endswith(".mp4") for f, _ in kept_known(self.kept_news) or ()) else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
         check = [button("Update", f"Shows what is new in {self.newer['version']}. Nothing is installed until you say so", lambda: self.beyond(self.update_panel))] if self.newer and not self.updating else [button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))]      # once a newer version is known the button is for that: after "Check now" it was only at the top, behind this sheet
@@ -4800,10 +4812,14 @@ class Extras:
     def beyond(self, do):
         """Another sheet, from the settings. When it is closed, the settings are there again."""
         k = self.chosen_part; self.panel.home = lambda: self.settings(k); do()
-    def stored(self): n = sum(s for _, s in kept_files()); return room(n) + (" on the disk. Comes back when needed" if n else " on the disk right now")
+    def stored(self):
+        l = kept_known(self.kept_news)
+        if l is None: return "Counting\u2026"
+        n = sum(s for _, s in l); return room(n) + (" on the disk. Comes back when needed" if n else " on the disk right now")
+    def kept_news(self): GLib.idle_add(lambda: self.panel.get_visible() and self.panel.turn and getattr(self, "chosen_part", "") == "more" and self.panel.rows and self.panel.rows[0] and "part" in self.panel.rows[0][0].get_style_context().list_classes() and self.settings("more") and False)      # the first count is there: the General settings show it, if they are still open
     def clear_stored(self, back=True):
         """Covers that are on screen stay there; the small ones are made again when they are next needed."""
-        n = 0; self.let_go()
+        n = 0; self.let_go(); kept_known.at = -999.; kept_known.files = []
         for f, s in list(kept_files()):
             try: os.remove(f); n += s
             except OSError: pass
@@ -7640,13 +7656,13 @@ class Details:
                     if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): pass      # no sheet about how much they take: the pages where games are installed say it when the drive is nearly full
             finally: self.hoarding = False
         threading.Thread(target=work, daemon=True).start()
-    def hoarded(self): n, s = saved_films(); return f"{n} saved, {room(s)} of at most 6 GB" if n else "They start faster, also offline. Up to 6 GB"
+    def hoarded(self): l = [s for f, s in kept_known(self.kept_news) or () if f.startswith(HOARD + "/") and f.endswith(".mp4")]; n, s = len(l), sum(l); return f"{n} saved, {room(s)} of at most 6 GB" if n else "They start faster, also offline. Up to 6 GB"
     def let_go(self):
         """Stop the trailer behind the games. Windows deletes no file that is still open, so there this waits until the player has let go of it."""
         b = self.behind; b.kept = None; b.stop(); b.key = None; SYS == "win" and Reel.one.acquire(timeout=3) and Reel.one.release()
     def purge(self):
         """All saved trailers go, with one press. The switch stays as it is."""
-        self.next_film = None; self.near_films = []; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
+        self.next_film = None; self.near_films = []; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; kept_known.at = -999.; kept_known.files = [x for x in kept_known.files or () if not x[0].startswith(HOARD + "/")]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
     def weigh(self):
         """Say once that the saved trailers take a lot of room, and offer to delete them right there. Again only after they were deleted. Never over anything else."""
         if not self.win or self.first or self.heavy or not self.win.is_active() or not self.behind.free(): return False
