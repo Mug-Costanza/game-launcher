@@ -594,6 +594,9 @@ def find_offers(owned=()):
     def ea():
         """EA's games that cost nothing. It publishes no list to ask either: they are named here, and choosing one opens its page at EA."""
         for k, name, page in (("apex-legends", "Apex Legends", "https://www.ea.com/games/apex-legends"), ("the-sims-4", "The Sims 4", "https://www.ea.com/games/the-sims/the-sims-4"), ("skate", "skate.", "https://www.ea.com/games/skate/skate")): add("offer:ea:" + k, name, page, None, row="Free from EA", shot=page, **{"from": "EA"})
+    def ubisoft():
+        """Ubisoft's games that cost nothing and aren't free on Steam as well. It publishes no list to ask either: they are named here, and choosing one opens its page at Ubisoft."""
+        for k, name, page in (("trackmania", "Trackmania", "https://www.ubisoft.com/en-us/game/trackmania/trackmania"), ("siege", "Tom Clancy's Rainbow Six Siege", "https://www.ubisoft.com/en-us/game/rainbow-six/siege")): add("offer:ubisoft:" + k, name, page, None, row="Free from Ubisoft", shot=page, **{"from": "Ubisoft"})
     def blizzard():
         """Windows, with Battle.net installed: the games it has let everyone play for nothing for years. It publishes no list to ask, so they are named here; choosing one opens Battle.net at it."""
         for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", shot="https://" + {"prometheus": "overwatch", "hs_beta": "hearthstone", "s2": "starcraft2", "heroes": "heroesofthestorm", "anbs": "diabloimmortal", "gryphon": "warcraftrumble", "s1": "starcraft"}[k] + ".blizzard.com/", **{"from": "Battle.net"})
@@ -603,7 +606,10 @@ def find_offers(owned=()):
         for page in range(6):                                              # six pages of sixty, its best offers first
             for d in ask(f"deals?pageSize=60&sortBy=DealRating&onSale=1&metacritic=60&pageNumber={page}"): found.setdefault(str(d["gameID"]), d)
             time.sleep(1)
-        ids = list(found)[:300]
+        theirs = []                                                          # Ubisoft's own shop sells only its own games, so it is seldom among the best sixty of all shops: its best offers are asked for by themselves
+        try: theirs = [str(d["gameID"]) for d in ask("deals?storeID=13&pageSize=30&sortBy=DealRating&onSale=1&metacritic=70") if found.setdefault(str(d["gameID"]), d)]
+        except (OSError, ValueError, KeyError, TypeError): pass
+        ids = list(dict.fromkeys(list(found)[:270] + theirs))[:300]
         for n in range(0, len(ids), 25):
             for i, g in ask("games?ids=" + ",".join(ids[n:n + 25])).items():
                 deals = sorted((float(d["price"]), float(d["retailPrice"]), SELLERS[d["storeID"]], d["dealID"]) for d in g.get("deals") or [] if d.get("storeID") in SELLERS and float(d["retailPrice"]) > 0)
@@ -614,7 +620,7 @@ def find_offers(owned=()):
             time.sleep(1)
     def bundles():
         for u, name, says, pic in humble_bundles(web("https://www.humblebundle.com/bundles", 3 << 20).decode("utf-8", "replace")): add("offer:bundle:" + u, name, "https://www.humblebundle.com/games/" + u, pic and pic + "?w=600", deal=True, price=says or "Pay what you want", row="Bundles at Humble Bundle", **{"from": "Humble Bundle"})
-    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((riot, ea) if SYS != "linux" else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io")), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 30, f"{r} to play in the browser", True))) for g, r in (("platformer", "Platformers"), ("puzzle", "Puzzle games"), ("action", "Action games"), ("adventure", "Adventures"), ("strategy", "Strategy games"), ("racing", "Racing games")))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((riot, ea, ubisoft) if SYS != "linux" else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io")), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 30, f"{r} to play in the browser", True))) for g, r in (("platformer", "Platformers"), ("puzzle", "Puzzle games"), ("action", "Action games"), ("adventure", "Adventures"), ("strategy", "Strategy games"), ("racing", "Racing games")))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
