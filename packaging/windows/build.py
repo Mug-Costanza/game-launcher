@@ -21,8 +21,9 @@ asks = re.compile(r"^[ \t]*(?:import[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*|from[ \t]+)(%
 for x in glob.glob(f"{rt}/lib/{py}/**/*.py", recursive=True) + [f"{repo}/bin/game-launcher", f"{repo}/bin/game-artwork", here + "/test-3d.py"]:
     if m := asks.search(open(x, encoding="utf-8", errors="replace").read()): sys.exit(f"{x} imports {m[1] or m[2]}, which this build leaves out: take that name out of UNUSED")
 # Of the readers for kinds of pictures only SVG's: gdk-pixbuf has all the others built in as well (checked below). Of the icons only Adwaita, where every icon is that GTK's own parts ask for: the programs draw theirs themselves
-for d in ("lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/icons/hicolor", "share/fontconfig", "share/themes", "etc/ssl"):
+for d in ("lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/schemas", "share/icons/Adwaita", "share/fontconfig", "share/themes", "etc/ssl"):
     if os.path.isdir(f"{src}/{d}"): shutil.copytree(f"{src}/{d}", f"{rt}/{d}", ignore=shutil.ignore_patterns("*.a", "cursors", "libpixbufloader-*"))
+os.makedirs(rt + "/share/icons/hicolor"); open(rt + "/share/icons/hicolor/index.theme", "w").write("[Icon Theme]\nName=Hicolor\nComment=Fallback icon theme\nHidden=true\nDirectories=\n")      # GTK opens every folder of this theme at each start: 705 of them, with nothing in them that is used, took half a second
 # --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs (isomp4 also saves it as one file), the menu sounds, and videos and sound files of one's own, out of some 240
 PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 matroska avi vpx aiff id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
 for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"])):

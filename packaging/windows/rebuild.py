@@ -14,6 +14,7 @@ shutil.rmtree(pack, ignore_errors=True)
 with zipfile.ZipFile(old) as z: z.extractall(pack)
 assert os.path.exists(rt + "/bin/python.exe") and os.path.exists(top + "/All Games.exe"), "that zip has no All Games in it"
 shutil.rmtree(app + "/bin/__pycache__", ignore_errors=True)
+shutil.rmtree(rt + "/share/icons/hicolor", ignore_errors=True); os.makedirs(rt + "/share/icons/hicolor"); open(rt + "/share/icons/hicolor/index.theme", "w").write("[Icon Theme]\nName=Hicolor\nComment=Fallback icon theme\nHidden=true\nDirectories=\n")      # GTK opens every folder of this theme at each start: 705 of them, with nothing in them that is used, took half a second
 for n in ("game-launcher", "game-artwork"): shutil.copy(f"{repo}/bin/{n}", app + "/bin")
 shutil.copy(here + "/start.py", app + "/bin")
 for d in ("logos", "icons"):                                                  # what is new or changed; the .ico files that build.py drew stay
