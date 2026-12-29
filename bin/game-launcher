@@ -2702,7 +2702,7 @@ class Covers(Gtk.Box):
     def furnish(self, app):
         """Spotlight's buttons."""
         self.behind = app.behind; self.tools = t = Deeds(app, self.here); t.get_style_context().add_class("deeds"); self.tally = t.all["tally"] = Tally(app); self.can_show = app.has_trailer; t.pack_start(self.tally, False, False, 12); self.over.add_overlay(t); self.over.connect("size-allocate", lambda _w, a: self.mode == "spotlight" and a.width != self.fits and (setattr(self, "fits", a.width), GLib.idle_add(lambda: self.tooled() and False)))
-        self.hand = h = Deeds(app, self.here); h.set_halign(Gtk.Align.CENTER); h.set_margin_bottom(8); d = h.all["about"] = Gtk.Button(label="Details", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, visible=True); d.get_style_context().add_class("do"); d.connect("clicked", lambda *_: self.here() and app.about_game(self.here())); h.pack_start(d, False, False, 0); h.reorder_child(d, 4); self.cap.pack_start(h, False, False, 0); self.deep = 0
+        self.hand = h = Deeds(app, self.here); h.set_halign(Gtk.Align.CENTER); h.set_margin_bottom(8); d = h.all["about"] = Gtk.Button(label="Details", can_focus=False, valign=Gtk.Align.CENTER, no_show_all=True, visible=True); d.get_style_context().add_class("do"); d.connect("clicked", lambda *_: self.here() and app.about_game(self.here())); h.pack_start(d, False, False, 0); h.reorder_child(d, 4); h.tally = Tally(app); h.pack_start(h.tally, False, False, 12); self.cap.pack_start(h, False, False, 0); self.deep = 0
         def low(_w, a):                                                       # the Wheel: a name of several lines needs more height than the box says before it is laid out; its last row tells how much
             need = a.y - self.cap.get_allocation().y + a.height + 8
             if self.side and need != self.deep: self.deep = need; GLib.idle_add(lambda: self.over.queue_resize() and False)      # not from within the laying out itself: that is dropped
@@ -2714,6 +2714,7 @@ class Covers(Gtk.Box):
         h = self.hand; mine = self.here() if self.mode != "spotlight" and not self.spin else None
         if mine:
             h.lead(mine); h.all["star"].hide(); busy = hasattr(h, "bar") and h.bar.get_visible(); tight = self.side and busy; h.all["trailer"].set_visible(bool(self.can_show(mine)) and not tight); h.all["about"].set_visible(not tight and not (self.side and self.beside.get_allocated_width() < 440)); h.set_halign(Gtk.Align.START if self.side else Gtk.Align.CENTER); h.set_margin_top(10 if self.side else 0); small = self.get_allocated_width() < 760 or self.side; h.set_spacing(6 if self.side else 12)      # beside the Wheel's cover there is less room: the store's page is behind the three dots there
+            h.tally.tell(mine); self.side and h.tally.hide()             # how many achievements, as in List and Spotlight; beside the Wheel's cover there is no room, there the three dots have them
             h.all["cover"].set_visible(not tight); h.all["page"].set_visible(not small and bool(page_of(mine)))
         h.set_visible(bool(mine))
         if g:
@@ -4949,7 +4950,7 @@ class Achievements:
                 except OSError as e: print("achievements:", e.strerror, file=sys.stderr)
             if self.feat_more: self.look_feats()
         threading.Thread(target=work, daemon=True).start()
-    def tell_feats(self): self.view == "spotlight" and self.shelf.tooled(); self.view == "list" and self.page.tally.tell(self.page.g)
+    def tell_feats(self): self.view in MOVING and self.shelf.tooled(); self.view == "list" and self.page.tally.tell(self.page.g)
     def count_steam(self, games, old):
         who = steam_account(); new = {}
         for g in games:
