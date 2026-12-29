@@ -590,13 +590,13 @@ def find_offers(owned=()):
             add("offer:ms:" + i.upper(), re.sub(r"\s+-\s+Windows$", "", str(x.get("title") or "")), "ms-windows-store://pdp/?ProductId=" + i.upper(), pic and pic + ("?w=600" if tall else "?w=512"), row="Free in the Microsoft Store", **{"from": "Microsoft Store"})
     def riot():
         """Riot's games cost nothing, and it publishes no list to ask: they are named here. Choosing one opens its page, where the Riot Client is to be had."""
-        for k, name, page in (("valorant", "VALORANT", "https://playvalorant.com/"), ("league_of_legends", "League of Legends", "https://www.leagueoflegends.com/"), ("tft", "Teamfight Tactics", "https://teamfighttactics.leagueoflegends.com/"), ("bacon", "Legends of Runeterra", "https://playruneterra.com/"), ("lion", "2XKO", "https://2xko.riotgames.com/")): add("offer:riot:" + k, name, page, None, row="Free from Riot Games", **{"from": "Riot Games"})
+        for k, name, page in (("valorant", "VALORANT", "https://playvalorant.com/"), ("league_of_legends", "League of Legends", "https://www.leagueoflegends.com/"), ("tft", "Teamfight Tactics", "https://teamfighttactics.leagueoflegends.com/"), ("bacon", "Legends of Runeterra", "https://playruneterra.com/"), ("lion", "2XKO", "https://2xko.riotgames.com/")): add("offer:riot:" + k, name, page, None, row="Free from Riot Games", shot=page, **{"from": "Riot Games"})
     def ea():
         """EA's games that cost nothing. It publishes no list to ask either: they are named here, and choosing one opens its page at EA."""
-        for k, name, page in (("apex-legends", "Apex Legends", "https://www.ea.com/games/apex-legends"), ("the-sims-4", "The Sims 4", "https://www.ea.com/games/the-sims/the-sims-4"), ("skate", "skate.", "https://www.ea.com/games/skate/skate")): add("offer:ea:" + k, name, page, None, row="Free from EA", **{"from": "EA"})
+        for k, name, page in (("apex-legends", "Apex Legends", "https://www.ea.com/games/apex-legends"), ("the-sims-4", "The Sims 4", "https://www.ea.com/games/the-sims/the-sims-4"), ("skate", "skate.", "https://www.ea.com/games/skate/skate")): add("offer:ea:" + k, name, page, None, row="Free from EA", shot=page, **{"from": "EA"})
     def blizzard():
         """Windows, with Battle.net installed: the games it has let everyone play for nothing for years. It publishes no list to ask, so they are named here; choosing one opens Battle.net at it."""
-        for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", **{"from": "Battle.net"})
+        for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", shot="https://" + {"prometheus": "overwatch", "hs_beta": "hearthstone", "s2": "starcraft2", "heroes": "heroesofthestorm", "anbs": "diabloimmortal", "gryphon": "warcraftrumble", "s1": "starcraft"}[k] + ".blizzard.com/", **{"from": "Battle.net"})
     def sales():
         """Games that are cheaper now, with their price in each shop: from CheapShark, which watches the launchers' shops and those that sell keys for them. Only games the press has reviewed well, so the list is what a shop's front page would show."""
         ask = lambda path: json.loads(web("https://www.cheapshark.com/api/1.0/" + path)); found = {}
@@ -619,11 +619,23 @@ def find_offers(owned=()):
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
     os.makedirs(OFFER_ART, exist_ok=True); keep = set()
+    def shown(page):
+        """The picture that a game's own website names for itself (the one that goes along when the page is shared), for the games that are named here by hand; as a kind of picture that can be read here."""
+        import html
+        t = web(page, 2 << 20).decode("utf-8", "replace"); m = re.search(r'<meta[^>]*property="og:image"[^>]*content="([^"]+)"', t) or re.search(r'<meta[^>]*content="([^"]+)"[^>]*property="og:image"', t); u = html.unescape(m[1]) if m else ""
+        if not u.startswith("https://"): return None
+        host = urllib.parse.urlsplit(u).netloc; bare = u.split("?")[0]
+        return bare + "?format=jpg" if host.startswith("blz-contentstack") else bare + "?fm=jpg&w=1200" if host == "cmsassets.rgpub.io" else u
     def cover(o):
-        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art, art2 = o.pop("art"), o.pop("art2", None); part = f"{to}.{threading.get_ident()}"
+        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art, art2 = o.pop("art"), o.pop("art2", None); part = f"{to}.{threading.get_ident()}"; page = o.pop("shot", None)
+        if not art and page and not os.path.exists(to):
+            try: art = shown(page)
+            except (OSError, ValueError) as e: print("offers:", page, repr(e)[:100], file=sys.stderr)
         if art and art.startswith("https://") and not os.path.exists(to):
             try:
-                d = web(art, 3 << 20); open(part, "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(part)      # some are 600 KB each, or move: one still picture, no higher than a cover is shown
+                d = web(art, 3 << 20); open(part, "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(part)
+                if page and p.get_width() < 300: raise ValueError("a small sign, not a picture of the game")
+                # some are 600 KB each, or move: one still picture, no higher than a cover is shown
                 if p.get_height() > 640: p = p.scale_simple(max(1, p.get_width() * 640 // p.get_height()), 640, GdkPixbuf.InterpType.BILINEAR)
                 p.savev(part, "jpeg", ["quality"], ["88"]); os.replace(part, to)
             except (OSError, ValueError, GLib.Error) as e: os.path.exists(part) and os.remove(part); cover({"id": o["id"], "art": art2}) if art2 else print("offers:", repr(e)[:120], file=sys.stderr)      # Steam names an upright cover for some demos that isn't there: then its wide one
@@ -1005,15 +1017,15 @@ def gamejolt_downloads():
     same = lambda f: f.replace("\\", "/").casefold(); mine = tuple(same(str(o.get("file") or "")) for o in own_list().values()); had = set()
     def make(z):
         try: note = open(z + ":Zone.Identifier", encoding="utf-8", errors="replace").read(4000)
-        except OSError: return None
-        if not re.search(r"^(?:ReferrerUrl|HostUrl)=https://(?:[\w-]+\.)*(?:gamejolt\.com|gamejolt\.net|gjcdn\.net)/", note, re.M | re.I): return None
+        except OSError: note = ""                                                # no note: the zip was copied here from elsewhere. Then only its own name can say it
+        if not re.search(r"^(?:ReferrerUrl|HostUrl)=https://(?:[\w-]+\.)*(?:gamejolt\.com|gamejolt\.net|gjcdn\.net)/", note, re.M | re.I) and not (not note and re.search(r"game[-_. ]?jolt", os.path.basename(z), re.I)): return None
         d = unzipped_to(z)
         if not d or any(x.startswith(same(d) + "/") for x in mine): return None
         m = re.search(r"https://gamejolt\.com/games/([\w-]{1,80})/(\d{1,12})", note, re.I) or re.search(r"^HostUrl=https://[\w.-]*gamejolt\.net/\S*?/data/games/\d+/\d+/(x?)(\d{1,12})/files/", note, re.M | re.I)      # the second: Windows only notes "gamejolt.com" as where it came from, but the file's own address has the game's number in it
         page = f"https://gamejolt.com/games/{m[1].lower() or 'x'}/{m[2]}" if m else ""; i = m[2] if m else "dl-" + re.sub(r"\W+", "-", os.path.basename(d).casefold())[:60]
         if i in had: return None
         known = names.get(page) if page and isinstance(names, dict) else None; known = known[0] if isinstance(known, list) and known and isinstance(known[0], str) else known if isinstance(known, str) else ""
-        name = known or " ".join(w.capitalize() for w in re.split(r"[-_]+", m[1] if m and m[1] not in ("", "x") else re.sub(r"[\s._-]*(v?\d+(\.\d+)*|win(dows)?(32|64)?|x64|x86|pc)$", "", os.path.basename(d), flags=re.I)) if w); got = pc_program(d, name)
+        name = known or " ".join(w.capitalize() for w in re.split(r"[-_]+", m[1] if m and m[1] not in ("", "x") else re.sub(r"[\s._-]*(v?\d+(\.\d+)*|win(dows)?(32|64)?|x64|x86|pc)$", "", re.sub(r"[\s._-]*game[-_. ]?jolt", "", os.path.basename(d), flags=re.I), flags=re.I)) if w); got = pc_program(d, name)
         if not got or not name: return None
         had.add(i); x = got[0]; return installed_game("gamejolt:" + i, name, "Game Jolt", ["open", os.path.normpath(x), "", os.path.normpath(os.path.dirname(x))], d, alone=True, file=x, **({"page": page} if page else {}))
     yield from each(sorted(z.replace("\\", "/") for top in (HOME + "/Downloads", HOME + "/Desktop") for z in glob.glob(glob.escape(top) + "/*.zip")), make)

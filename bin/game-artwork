@@ -214,14 +214,14 @@ def find(e, quick=False):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one. quick: Microsoft's store, which takes seconds to answer, is only asked if nobody before it has a cover."""
     out, broken, own = [], None, []
     if e["group"] == "Emulators": return emulator_art(e)
-    try: own = itch_page(e)                                                  # first: it also says what the game is really called
+    try: own = itch_page(e) or gamejolt_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
-    for source in ((libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
+    for source in ((libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (own_store, steam_store, steamgriddb) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, gog_store, steam_store, steamgriddb, ms_store) if e["group"] == "GOG" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # each store's own picture first, then Steam's box for the same name
         try: out += [] if quick and source is ms_store and any(m.get("p") for m in out) else source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
-    out += own
+    out = own + out                                                          # the store or site that the game came from first: its own picture, before another store's of the same name
     if not out and not e["system"]:                                          # nothing anywhere else: perhaps it is from itch.io's website
         for last in (wikipedia, itch_site, gamejolt_site):
             try: out += [] if out else last(e)
