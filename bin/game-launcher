@@ -862,15 +862,19 @@ def mac_app(name):
             if os.path.exists(f): return f
     return None
 def windows_app(dirs, exes):
-    """An emulator's program: where its installer puts it, unpacked in one of the usual places or in the emulator folders, or on the PATH."""
+    """An emulator's program: where its installer puts it, unpacked in one of the usual places or in the emulator folders, or on the PATH. Of several copies, one in the emulator folders wins, then the newest: an old one from years ago often still sits in Program Files beside a current one."""
     import shutil
-    drive = os.environ.get("SystemDrive", "C:") + "/"
+    def age(f):
+        try: return os.path.getmtime(f)
+        except OSError: return 0
+    found = []; drive = os.environ.get("SystemDrive", "C:") + "/"
     for top in (*EMUS, PF, PF86, LOCAL + "/Programs", LOCAL, LOCAL + "/Microsoft/WinGet/Packages", drive, HOME, HOME + "/scoop/apps", *(x + "/steamapps/common" for x in steam_folders())):
         t = glob.escape(top.rstrip("/"))
         for d in (*(f"{t}/{d}{deep}" for d in dirs.split() for deep in ("", "/*")), *([t] if top in EMUS else [])):
             for e in exes.split():
                 f = sorted(glob.glob(f"{d}/{e}"))
-                if f and not (e == "Dolphin.exe" and "primehack" in f[0].lower() and "PrimeHack" not in dirs): return os.path.normpath(f[0])
+                if f and not (e == "Dolphin.exe" and "primehack" in f[0].lower() and "PrimeHack" not in dirs): found.append((top in EMUS, age(f[0]), -len(found), os.path.normpath(f[0])))
+    if found: return max(found)[3]
     return next((f for f in map(shutil.which, exes.split()) if f), None) if "PrimeHack" not in dirs else None
 def emulator(app):
     if app not in FOUND: dirs, exes, bundle = EMULATORS[app]; FOUND[app] = windows_app(dirs, exes) if SYS == "win" else mac_app(bundle) if bundle else None
