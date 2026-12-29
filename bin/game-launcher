@@ -5284,7 +5284,7 @@ class XPad(Pad):
             b = ctypes.create_string_buffer(16)
             if self.lib.XInputGetState(n, b): (o := self.down.pop(n, None)) and any(o[1:]) and self.pull(None); continue
             _, keys, lt, rt, x, y, side, _ = struct.unpack("<IHBBhhhh", b.raw); now = (keys, lt > 100, rt > 100); old = self.down.get(n) or now; self.down[n] = now      # what is held as the window comes up doesn't count
-            if any(now) or max(abs(x), abs(y), abs(side)) > 8000: self.kind = "xbox"; self.stir()
+            if any(now) or max(abs(x), abs(y), abs(side)) > 8000: self.kind = "xbox"; self.stir(); DRIVER[0] = n      # the controller in somebody's hands: the first player's in a game
             for mask, what in self.MASKS.items(): keys & mask and not old[0] & mask and self.act(what)
             for i, what in ((1, "letter-"), (2, "letter+")): now[i] != old[i] and self.pull(what if now[i] else None)
             out = abs(side) > (9000 if n in self.leant else 22000); out and n not in self.leant and self.act("tilt"); (self.leant.add if out else self.leant.discard)(n)
@@ -5917,6 +5917,49 @@ def gear_set(g, s, name):
         ini_write(f, b, made)
         if name is not None: d["set"][k] = new
         keep(GEAR_FILE, d)
+PS2_PAD = {"Up": "DPadUp", "Right": "DPadRight", "Down": "DPadDown", "Left": "DPadLeft", "Triangle": "Y", "Circle": "B", "Cross": "A", "Square": "X", "Select": "Back", "Start": "Start", "L1": "LeftShoulder", "L2": "+LeftTrigger", "R1": "RightShoulder", "R2": "+RightTrigger", "L3": "LeftStick", "R3": "RightStick",
+           "LUp": "-LeftY", "LRight": "+LeftX", "LDown": "+LeftY", "LLeft": "-LeftX", "RUp": "-RightY", "RRight": "+RightX", "RDown": "+RightY", "RLeft": "-RightX"}      # PCSX2's own names, as its Automatic Mapping writes them for the first controller
+GC_PAD = """[GCPad1]\nDevice = XInput/0/Gamepad\nButtons/A = `Button A`\nButtons/B = `Button B`\nButtons/X = `Button X`\nButtons/Y = `Button Y`\nButtons/Z = `Shoulder R`\nButtons/Start = Start\nMain Stick/Up = `Left Y+`\nMain Stick/Down = `Left Y-`\nMain Stick/Left = `Left X-`\nMain Stick/Right = `Left X+`\nC-Stick/Up = `Right Y+`\nC-Stick/Down = `Right Y-`\nC-Stick/Left = `Right X-`\nC-Stick/Right = `Right X+`\nTriggers/L = `Trigger L`\nTriggers/R = `Trigger R`\nTriggers/L-Analog = `Trigger L`\nTriggers/R-Analog = `Trigger R`\nD-Pad/Up = `Pad N`\nD-Pad/Down = `Pad S`\nD-Pad/Left = `Pad W`\nD-Pad/Right = `Pad E`\n"""
+DRIVER = [None]                                                               # which controller All Games was last steered with (Windows' number for it)
+def pads_plugged():
+    """Windows: the controllers of the Xbox kind that are connected now, by Windows' numbers for them, the one All Games is steered with first: that is the first player's."""
+    if SYS != "win": return []
+    try: lib = ctypes.windll.xinput1_4
+    except OSError: return []
+    return sorted((n for n in range(4) if lib.XInputGetState(n, ctypes.create_string_buffer(16)) == 0), key=lambda n: (n != DRIVER[0], n))
+def pad_ready(g, cmd):
+    """Before a console game starts, with controllers connected: its emulator is made to use them where it would still wait for the keyboard, the first for the first player and so on, so nobody has to open the emulator's settings. Only where no controller was ever chosen; what somebody set is left alone. (the command to start with, a line for the user or "")"""
+    app = g.get("app"); pads = pads_plugged() if app in (DOLPHIN, PRIMEHACK, "net.pcsx2.PCSX2") and g.get("file") else []; many = len(pads); rank = {n: i for i, n in enumerate(sorted(pads))}; who = g.get("emulator") or "The emulator"; word = lambda n: "your controller" if n == 1 else f"your {n} controllers"
+    if not many: return cmd, ""
+    if app == "net.pcsx2.PCSX2":
+        home = emulator_home(app); f = f"{home}/inis/PCSX2.ini"; b = read_bytes(f) if home else None
+        if b is None or emulator_open(app, True) or ini_get(b, "InputSources", "SDL") == "false": return cmd, ""
+        lines = b.decode("utf-8", "replace").split("\n"); done = 0; taken = {int(x) for x in re.findall(r"(?m)^\w+ *= *SDL-(\d)/", b.decode("utf-8", "replace"))}; free = [rank[p] for p in pads if rank[p] not in taken]      # a controller that has a player already isn't given a second one
+        for port in range(1, min(many, 2) + 1):                              # the console has two ports; more players need its multitap, which is the user's to switch on
+            at = next((n for n, l in enumerate(lines) if l.strip() == f"[Pad{port}]"), None)      # PCSX2 counts the connected controllers from 0, in Windows' order
+            if at is None or not free: continue
+            end = next((n for n in range(at + 1, len(lines)) if lines[n].startswith("[")), len(lines)); mine = [(n, *(p.strip() for p in lines[n].split("=", 1))) for n in range(at + 1, end) if "=" in lines[n]]; binds = [(n, k, v) for n, k, v in mine if k in PS2_PAD]; have = {k: (n, v) for n, k, v in mine}
+            if any(not v.startswith("Keyboard/") for _, _, v in binds) or not binds and have.get("Type", (0, "NotConnected"))[1] not in ("NotConnected", "None"): continue      # somebody chose something there already
+            dev = free.pop(0)
+            if binds:
+                for n, k, v in reversed(binds): lines.insert(n + 1, f"{k} = SDL-{dev}/{PS2_PAD[k]}")      # beside the keys, which go on working
+                end += len(binds); lines[end:end] = [f"{k} = SDL-{dev}/{k}" for k in ("LargeMotor", "SmallMotor") if k not in have]
+            else:
+                if "Type" in have: lines[have["Type"][0]] = "Type = DualShock2"
+                lines[end:end] = [*([] if "Type" in have else ["Type = DualShock2"]), *(f"{k} = SDL-{dev}/{v}" for k, v in PS2_PAD.items()), *(f"{k} = SDL-{dev}/{k}" for k in ("LargeMotor", "SmallMotor"))]
+            done += 1
+        if done: ini_write(f, "\n".join(lines).encode())
+        return cmd, f"{who} now uses {word(done)}" if done else ""
+    if g.get("system") != "gc": return cmd, ""                               # a Wii game's controls are a Wii Remote's: another matter
+    top = place(app, "config/dolphin-emu"); d = read_bytes(f"{top}/Dolphin.ini") if top else None
+    if d is None: return cmd, ""
+    pad = read_bytes(f"{top}/GCPadNew.ini"); new = pad or b""; wrote = plugged = 0; taken = {int(x) for x in re.findall(rb"(?m)^Device *= *XInput/(\d)/", new)}; free = [p for p in pads if p not in taken]
+    for k in range(many):
+        if ini_get(new, f"GCPad{k + 1}", "Device") is None and free: new += (b"\n" if new and not new.endswith(b"\n") else b"") + GC_PAD.replace("[GCPad1]", f"[GCPad{k + 1}]").replace("XInput/0/", f"XInput/{free.pop(0)}/").encode(); wrote += 1
+        if ini_get(d, "Core", f"SIDevice{k}") == "0" and "-e" in cmd: n = cmd.index("-e"); cmd = [*cmd[:n], "-C", f"Dolphin.Core.SIDevice{k}=6", *cmd[n:]]; plugged += 1      # no controller in that port of the console: plugged in for this start only, nothing is written
+    if wrote and not emulator_open(app, True): ini_write(f"{top}/GCPadNew.ini", new, pad is None)
+    else: wrote = 0
+    return cmd, f"{who} now uses {word(wrote)}" if wrote else ""           # said when it is set up, not at every start
 def gear_ready(g):
     """Before a game starts: a profile that was chosen here and is gone, or that has changed in RMG. Returns the name of one that is gone."""
     if not any(x.get("game") == g["id"] for x in gear_kept()["set"].values()): return ""
@@ -9497,6 +9540,8 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             early = f"{g['name']} stopped right away. Details are in {brief(LOG)}." + (" It has launch options of its own; check those too." if text else "")
             if not why:
                 self.gear_before(g); self.saves_before(g)
+                try: cmd, told_ = pad_ready(g, cmd); told_ and GLib.idle_add(self.say, told_, 6)
+                except Exception as e: print("controller:", repr(e), file=sys.stderr)      # whatever goes wrong here must not keep a game from starting
                 try: p = spawn(cmd, g.get("at"))
                 except OSError as e: why = f"{g['name']} couldn't start: {e.strerror}."
             try:
