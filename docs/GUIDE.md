@@ -118,7 +118,7 @@ Games that have a trailer get a **Trailer** button, in List if there is room and
 
 The launcher looks for them by itself, together with the details. Not every game has one: if it isn't certain that a video belongs to exactly this game, and not to a sequel or a remake, there is no button. After a month it looks again.
 
-Trailers can also play in the background: switch on **Trailers** in the view menu, below Console colors, or in Settings, under **Looks**, where you also choose how long the picture stays first. **Views** there has a switch for each view: List, Spotlight, Cover Flow, Carousel, Stack and Wheel at first, and Channels, Shelf and Stadium if you like. When you rest on a game in one of them for that long, its trailer softly takes the place of the large picture, without sound; it needs the internet, and it stops by itself when you move on, start a game or use another window.
+Trailers can also play in the background: switch on **Trailers in the background** in Settings, under **Looks**, where you also choose how long the picture stays first. **Views** there has a switch for each view: List, Spotlight, Cover Flow, Carousel, Stack and Wheel at first, and Channels, Shelf and Stadium if you like. When you rest on a game in one of them for that long, its trailer softly takes the place of the large picture, without sound unless you choose a loudness for **Trailer sound behind the games** in Settings, under **Sound**; it needs the internet, and it stops by itself when you move on, start a game or use another window.
 
 **Another trailer for a game**: open the game's menu and press **Choose the trailer**, or drag a video file onto the window while the game is chosen. The usual one, or none at all, is one press away there too. The video isn't copied, so leave it where it is.
 
@@ -212,7 +212,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | Keys | |
 |---|---|
 | `h` `j` `k` `l`, `w` `a` `s` `d`, arrows | Move |
-| `Enter` | Play |
+| `Enter` or `Space` | Play |
 | `/` | Search |
 | `F` | Filter by genre, decade or played |
 | `m` | Mark a favorite |
@@ -231,7 +231,7 @@ The mouse works too: one click selects, a double-click plays. `?` shows all keys
 | `z` | Tilt the Infinite Wall |
 | `,` | Settings: looks, sound, games, and everything else. Also in the view menu |
 | `M` | Mute the menu sounds and the background, or bring them back |
-| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu and in Settings. `Esc` and the button at the top right leave it |
+| `F11` | Full screen on or off; it stays so for the next start. Also in the view menu and in Settings. `Esc` and the button at the top right leave it. In a window, `Esc` asks whether to close All Games |
 | `f` | Open the ROMs folder |
 | `P` | Your friends list in Steam |
 
