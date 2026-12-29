@@ -597,7 +597,26 @@ def itch_games():
         return installed_game(f"itch:{i}", name, "itch.io", ["open", f] if SYS == "mac" else ["open", f, "", os.path.dirname(f)], d, alone=True, art=art) if f and os.path.exists(f) else None
     top = HOME + "/Library/Application Support" if SYS == "mac" else roaming()
     yield from each(rows(top + "/itch/db/butler.db", "SELECT g.id, g.title, c.custom_install_folder, l.path, c.install_folder_name, c.verdict, g.cover_url, g.still_cover_url FROM caves c JOIN games g ON g.id = c.game_id LEFT JOIN install_locations l ON l.id = c.install_location_id WHERE g.classification = 'game'"), make)
-SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games) if SYS != "linux" else ()
+ITCH_NAMES = DATA + "/itch.json"                                               # {page: title}, which the artwork program writes when it has read a game's page
+def itch_downloads():
+    """Games downloaded from itch.io's website and unpacked beside the download, as "Extract all" does: Windows notes on the zip file which page it came from. Nobody has to add them.
+    Until the artwork program has read the page, the game is called like the last part of its address."""
+    if SYS != "win": return
+    try: names = json_in(ITCH_NAMES)
+    except (OSError, ValueError): names = {}
+    same = lambda f: f.replace("\\", "/").casefold(); mine = tuple(same(str(o.get("file") or "")) for o in own_list().values()); had = set()
+    def make(z):
+        d = z[:-4]
+        if not os.path.isdir(d): return None
+        try: note = open(z + ":Zone.Identifier", encoding="utf-8", errors="replace").read(4000)
+        except OSError: return None
+        m = re.search(r"^ReferrerUrl=(https://([a-z0-9-]{1,60})\.itch\.io/([a-z0-9_-]{1,80}))", note, re.M | re.I)
+        if not m or m[1].lower() in had or any(x.startswith(same(d) + "/") for x in mine): return None
+        page = m[1].lower(); name = names.get(page) if isinstance(names, dict) and isinstance(names.get(page), str) else " ".join(w.capitalize() for w in re.split(r"[-_]+", m[3]) if w); got = pc_program(d, name)
+        if not got: return None
+        had.add(page); f = got[0]; return installed_game(f"itch:{m[2].lower()}.{m[3].lower()}", name, "itch.io", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))], d, alone=True, page=page, file=f)
+    yield from each(sorted(z.replace("\\", "/") for top in (HOME + "/Downloads", HOME + "/Desktop") for z in glob.glob(glob.escape(top) + "/*.zip")), make)
+SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games, itch_downloads) if SYS != "linux" else ()
 def once(games):
     """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
     title = lambda g: re.sub(r"[\W_]+", "", re.sub("[™®©]", "", g["name"]).casefold()) or g["name"]; ours = {f.__name__[:-6] for f in (*SHOPS, heroic_games)}; store = lambda g: g["id"].split(":")[0] in ours

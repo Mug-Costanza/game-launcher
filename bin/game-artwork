@@ -53,7 +53,7 @@ def entries():
     out = {}
     for g in L.scan():
         if g["group"] == "Emulators": continue
-        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), grid=None, missing=set() if g["cover"] else {"p"})
+        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
     for i, name, d in shortcuts():
@@ -101,22 +101,37 @@ def gog_store(e):
     def at(k, form, ext):
         u = (g.get(k) or {}).get("url_format") if isinstance(g.get(k), dict) else None; return u.replace("{formatter}", form).replace("{ext}", ext) if isinstance(u, str) and u.startswith("https://images.gog.com/") else None
     return [{"source": "GOG", "title": e["name"], "p": at("vertical_cover", "_glx_vertical_cover", "jpg"), "_hero": at("background", "", "jpg"), "_logo": at("logo", "", "png")}] if at("vertical_cover", "", "jpg") else []
+def itch_page(e):
+    """A game's own page on itch.io, where it is known (a download that Windows noted the address of): its cover, and its title, which is kept for the launcher. Such a game is first called like its address."""
+    u = e.get("page") or ""
+    if not re.fullmatch(r"https://[a-z0-9-]+\.itch\.io/[a-z0-9_-]+", u): return []
+    page = (fetch(u, 400000) or b"").decode("utf-8", "replace"); meta = lambda k: (re.search(r'<meta[^>]*property="og:%s"[^>]*content="([^"<>]+)"' % k, page) or re.search(r'<meta[^>]*content="([^"<>]+)"[^>]*property="og:%s"' % k, page) or [0, ""])[1]
+    import html; pic = html.unescape(meta("image")); title = json.loads(fetch(u + "/data.json", 1 << 20) or "{}").get("title") if page else ""; title = " ".join(title.split())[:120] if isinstance(title, str) else ""      # the page's own heading has "by ..." after it
+    if title:
+        try: names = json.load(open(L.ITCH_NAMES, encoding="utf-8"))
+        except (OSError, ValueError): names = {}
+        if isinstance(names, dict) and names.get(u) != title: names[u] = title; os.makedirs(L.DATA, exist_ok=True); write(L.ITCH_NAMES, json.dumps(names).encode())
+        e["name"] = title                                                    # the other sources are asked for the real title
+    return [{"source": "itch.io", "title": title or e["name"], "p": pic}] if pic.startswith("https://img.itch.zone/") else []
 def itch_site(e):
-    """The cover from the game's page on itch.io, for a game that was downloaded from the website: nothing on the PC says where it is from, so the site is searched for its name.
+    """The cover from the game's page on itch.io, for a game that was downloaded from the website: where nothing says which page it is from, the site is searched for its name.
     Many small games there share a name. One of itch.io's app is taken by its name; any other PC game only if exactly one game there is called so."""
-    if e["system"] or re.match(r"(steam|gog|epic|ea|ubisoft|battlenet|amazon|heroic|lutris):", e["id"]): return []
+    if e["system"] or e.get("page") or re.match(r"(steam|gog|epic|ea|ubisoft|battlenet|amazon|heroic|lutris):", e["id"]): return []
     hits = [x for x in json.loads(fetch("https://itch.io/autocomplete?" + urllib.parse.urlencode({"query": e["name"]}), 1 << 20) or "{}").get("games") or [] if isinstance(x, dict) and key(str(x.get("name") or "")) == key(e["name"]) and re.fullmatch(r"https://[\w-]+\.itch\.io/[\w-]+", str(x.get("url") or ""))]
     if not hits or len(hits) > 1 and e["group"] != "itch.io": return []
-    page = (fetch(hits[0]["url"], 400000) or b"").decode("utf-8", "replace"); m = re.search(r'<meta[^>]*property="og:image"[^>]*content="(https://img\.itch\.zone/[^"<>\s]+)"', page) or re.search(r'<meta[^>]*content="(https://img\.itch\.zone/[^"<>\s]+)"[^>]*property="og:image"', page)
-    return [{"source": "itch.io", "title": hits[0]["name"], "p": m[1].replace("&amp;", "&")}] if m else []
+    return itch_page({**e, "page": hits[0]["url"].lower(), "name": hits[0]["name"]})
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
 def find(e):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
-    out, broken = [], None
+    out, broken, own = [], None, []
+    try: own = itch_page(e)                                                  # first: it also says what the game is really called
+    except Offline as x: broken = x
+    except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
     for source in ((libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (own_store, steam_store, gog_store, steamgriddb)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
         try: out += source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
+    out += own
     if not out and not e["system"]:                                          # nothing anywhere else: perhaps it is from itch.io's website
         try: out += itch_site(e)
         except Offline as x: broken = broken or x
