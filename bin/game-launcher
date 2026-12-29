@@ -9562,8 +9562,8 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if self.view in MOVING and self.view != "spotlight": return [b for b in self.shelf.hand.get_children() if isinstance(b, Gtk.Button) and b.get_mapped()]
         return [b for b in (self.page.buttons if self.view == "list" else self.shelf.tools.all if self.view == "spotlight" else {}).values() if b.get_mapped()]
     def to_deeds(self, a):
-        """The controller, in a moving view: down goes to the game's buttons under its name, and where they are beside the cover, right does. In a view with rows of games down first goes down the rows, and to the buttons from the last one."""
-        if self.view not in MOVING or self.view == "spotlight" or a != ("right" if self.shelf.side else "down") or self.pad.again: return False
+        """The controller, in a moving view: down goes to the game's buttons under its name, and where they are beside the wheel, to its left, left does. In a view with rows of games down first goes down the rows, and to the buttons from the last one."""
+        if self.view not in MOVING or self.view == "spotlight" or a != ("left" if self.shelf.side else "down") or self.pad.again: return False
         row = self.page_row()
         if not row: return False
         if a == "down" and self.view in ("grid", "wall", "shelf", "channels", "stadium", "infinite"):
@@ -9583,6 +9583,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             elif self.view in MOVING and not self.shelf.side:                  # under the name: up goes back to the game
                 if a in ("up", "down"): a == "up" and self.aim(None); return True
                 x = max(0, x)
+            elif self.view in MOVING and a in ("left", "right"): return self.aim(row[max(0, x)] if x < len(row) else None)      # beside the wheel, to its left: right, past the last one, goes back to the game
             if a in ("left", "right"): return self.aim(row[min(x, len(row) - 1)] if x >= 0 else None)
             if a == "play" and w in (self.page.buttons["star"], self.shelf.tools.all["star"]): w.clicked(); return True      # stays there, to change it back
             self.aim(None); a == "play" and w.clicked(); return a in ("play", "back")          # up and down go on in the list
