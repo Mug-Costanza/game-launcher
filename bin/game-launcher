@@ -3089,7 +3089,7 @@ class Covers(Gtk.Box):
     LINE = ("flow", "carousel", "wheel", "stack", "spotlight"); LOOPS = ("flow", "carousel", "wheel", "wall", "spotlight"); ENDLESS = ("infinite", "stadium"); WHOLE = (*ENDLESS, "spotlight"); SW, GAP, ROW = .16, .008, 1.2; TW, TH, TG = .70, 1., .12
     def __init__(self, play, star, is_fav, info):
         super().__init__(orientation=Gtk.Orientation.VERTICAL); self.play, self.info, self.is_fav = play, info, is_fav; self.games = []; self.clicked = None; self.mode = "flow"; self.pos = self.aim = 0.; self.base = 0; self.tick = 0; self.last = 0; self.rest = 0; self.lane = None; self.part = (0, 0); self.side_click = -9
-        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0; self.behind = self.front = None; self.filmed = (None, 0); self.gtop = 0.; self.gvis = 3.; self.labels = {}; self.failed = self.zoom = None; self.heads = []; self.plan = None
+        self.cell = (0, 0); self.off = 0; self.stride = 5; self.beat = 1 / 60; self.aims = None; self.sink = 0.; self.swing = (0., 0.); self.hit = None; self.tilted = False; self.turning = None; self.lean = 0.; self.tall = 5.5; self.rows = self.columns = 5; self.sides = (9, 9); self.laid = None; self.loops = False; self.pace, self.turned, self.aside = self.STEP, .6, 0.; self.size = "t:"; self.cam = 0.; self.pop = {}; self.spin = None; self.cols = 12; self.span = 9; self.bent = (0, 9, .72, 13.); self.side = False; self.margins = None; self.gl = None; self.tex = {}; self.pics = {}; self.shape = {}; self.want = []; self.first = set(); self.lock = threading.Lock(); self.more = threading.Condition(self.lock); self.slow = False; self.loading = 0; self.kept = {}; self.born = {}; self.frames = []; self.reading = set(); self.littles = {}; self.stepped = 0.; self.quick = False; self.late = 0; self.large = 0.; self.pace_of = {}; self.speeds = {}; self.lasts = .17; self.hover = Hover(); self.mouse = None; self.tools = self.strip = self.told = None; self.scenes = []; self.words = []; self.shapes = {}; self.lacks = {}; self.plain = {}; self.fits = 0; self.behind = self.front = None; self.filmed = (None, 0); self.gtop = 0.; self.gvis = 3.; self.labels = {}; self.failed = self.zoom = None; self.heads = []; self.plan = None
         self.over = Gtk.Overlay(); self.pack_start(self.over, True, True, 0); self.area = None; self.holder = Gtk.EventBox(can_focus=True); self.holder.set_above_child(True); self.holder.set_visible_window(False); self.over.add(self.holder)
         self.holder.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); self.holder.connect("button-press-event", self.click); self.holder.connect("scroll-event", self.wheel)
         self.arrows = []
@@ -3782,14 +3782,21 @@ class Covers(Gtk.Box):
             self.first = {k for k, _ in self.need(0, False) + (self.all_little(0) if self.quick else [])} - self.born.keys()      # these are waited for: the rest comes after them, one at a time
             self.want.sort(key=lambda x: (x[0] not in self.first, x[0][:2] != "b:" and (self.little(x[0]) in self.born or self.quick and self.little(x[0]) != x[0])))      # and of these, those with nothing to stand in
             while self.loading < min(3, len(self.want)): self.loading += 1; threading.Thread(target=self.load, daemon=True).start()
+            self.more.notify_all()
         old = [k for k in self.born if k not in keep]
         if old and self.gl and self.area.get_realized(): self.area.make_current(); [self.gl.forget(self.tex.pop(k)) for k in old if k in self.tex]
         for k in old: self.born.pop(k); self.tex.pop(k, None)
     def load(self):
+        mine = idle = False                                                   # mine: this is the one that reads what isn't on screen yet. They stay for 3 seconds with nothing to do: starting one for each step took the window 0.2 to 40 ms each
         while True:
             with self.lock:
-                rest = self.want and self.want[0][0] not in self.first
-                if not self.want or rest and self.loading > 1: self.loading -= 1; return
+                rest = bool(self.want) and self.want[0][0] not in self.first
+                if mine and not rest: mine = self.slow = False
+                if not self.want or rest and self.slow and not mine:
+                    if idle: self.loading -= 1; return
+                    idle = not self.more.wait(3); continue
+                idle = False
+                if rest: mine = self.slow = True
                 if rest and not self.first <= self.born.keys(): k = None         # not on screen yet
                 else: k, g = self.want.pop(0); self.reading.add(k)
             if k is None: time.sleep(.03); continue
@@ -3981,7 +3988,7 @@ class Page(Gtk.Box):
             self.facts.show_all()
         now_ = lambda g: (g["id"], g["stamp"], g.get("wide", 0))
         if self.g and now_(self.g) == now_(g): self.g = g; return
-        self.g = g; self.want += 1; mine = self.want; key = now_(g)
+        self.g = g; self.want += 1; mine = self.want; key = now_(g); self.due = key not in self.known      # its pictures are still being read: until then the page stays as it is
         if key in self.known: self.known.move_to_end(key); self.wide, self.cover = self.known[key]; self.area.queue_draw(); return
         def read():
             wide = wide_pic(g); c = g["cover"]; big = None      # at the size it is shown, also on a large screen
@@ -3993,7 +4000,7 @@ class Page(Gtk.Box):
         def got(p):
             if mine != self.want: return
             wide, big = p or (None, None); big = big or text_tile(g); wide = wide or mean_color(big, g["group"])      # one color of the cover for a game without a wide picture
-            self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
+            self.due = False; self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
         now = time.monotonic(); fast = now - self.before < .3; self.before = now
         def hand():                                                            # only the last one read waits to be shown: while a direction is held nothing idle runs, and a picture of 5 MB for every game passed by waited for that
             try: p = read() if mine == self.want else None
@@ -4008,6 +4015,7 @@ class Page(Gtk.Box):
         """Drawn once for each game and size, then only copied."""
         if not self.g or not self.wide: self.sheet = None; return
         key = (id(self.wide), id(self.cover), self.g["name"], w.get_allocated_width(), w.get_allocated_height(), w.get_scale_factor(), GL.BACK, home(self.g), LOOK.get("logo"), self.app.gist(self.g), self.app.text)
+        if self.due and self.sheet and self.sheet[0][3:7] == key[3:7] and self.sheet[0][8] == key[8] and self.sheet[0][10] == key[10]: key = self.sheet[0]      # the new game's name over the old game's picture was put together for 90 ms, and took 85 at 2560x1440
         if not self.sheet or self.sheet[0] != key:
             old, was = self.sheet, getattr(self, "was", None); sheet = c.get_target().create_similar(cairo.CONTENT_COLOR, key[3], key[4]); self.compose(cairo.Context(sheet), key[3], key[4], key[5]); self.sheet = key, sheet; self.was = None
             if old and old[0][3:6] == key[3:6] and (old[0][2] != key[2] or old[0][:2] != key[:2]):      # another game, or its picture has arrived: the page goes over into it, as a trailer comes
@@ -4021,7 +4029,7 @@ class Page(Gtk.Box):
         if not b.of(self.g): self.veil = None; return
         if not self.veil or self.veil[0] != key: v = c.get_target().create_similar(cairo.CONTENT_COLOR_ALPHA, key[3], key[4]); self.cloak(cairo.Context(v), key[3], key[4], key[5], film=True); self.veil = key, v      # all that lies over the trailer, drawn once
         b.paint(c, key[3], key[4], self.veil[1])
-    veil = None
+    veil = None; due = False
     def compose(self, c, W_, H_, scale=1):
         p = self.wide; c.set_source_rgb(*GL.BACK); c.paint(); flat = isinstance(p, tuple)
         if flat: c.set_source_rgb(*under_words(p, LOOK.get("ink", (.95, .95, .96)), (LOOK.get("logo", (.87, .88, .9)),))); c.paint()
@@ -8286,6 +8294,13 @@ class Welcome:
         if now - self.screen_hz[1] > 1: w = self.win and self.win.get_window(); m = w and w.get_display().get_monitor_at_window(w); self.screen_hz = (m.get_refresh_rate() / 1000 if m else 0, now)
         hz = self.fps or self.screen_hz[0]
         if hz and abs(hz - 60) > 1: keep_pace(clock, hz)
+    def under_covers(self, w, c):
+        """All that is to be drawn now lies under the covers' own picture, which hides it: the background there was filled for nothing, 1 to 1.5 ms for each picture at 2560x1440."""
+        a = self.shelf.area
+        if self.view not in MOVING or not self.shelf.gl or not a.get_mapped(): return False
+        at = a.translate_coordinates(w, 0, 0)
+        if not at: return False
+        x0, y0, x1, y1 = c.clip_extents(); return x0 >= at[0] and y0 >= at[1] and x1 <= at[0] + a.get_allocated_width() and y1 <= at[1] + a.get_allocated_height()
     def regrid(self):
         """Grid is drawn by the graphics card, or by GTK: as 3D acceleration says, and by GTK if the card can't."""
         was = "grid" in MOVING; grid_moves()
@@ -8472,7 +8487,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def save(self):
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
+        if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: False if self.under_covers(w, c) else Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -8873,7 +8888,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         l = cairo.SurfacePattern(s); l.set_extend(cairo.EXTEND_REPEAT); l.set_filter(cairo.FILTER_NEAREST); c.set_source(l); c.rectangle(0, 0, w.get_allocated_width(), h); c.fill(); return False
     def backdrop(self, _w, c):
         """The window's own background, where a theme has more than one plain color."""
-        if not LOOK.get("own"): return False
+        if not LOOK.get("own") or self.under_covers(_w, c): return False
         c.set_source_rgb(*GL.BACK); c.paint()
         if "scan" in LOOK: s = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 3); q = cairo.Context(s); q.set_source_rgba(0, 0, 0, LOOK["scan"]); q.rectangle(0, 2, 1, 1); q.fill(); l = cairo.SurfacePattern(s); l.set_extend(cairo.EXTEND_REPEAT); l.set_filter(cairo.FILTER_NEAREST); c.set_source(l); c.paint()
         return False
