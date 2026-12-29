@@ -986,6 +986,37 @@ def gog_owned(have=()):
     galaxy = opens("goggalaxy")
     for p in l:
         if isinstance(p, dict) and isinstance(p.get("id"), int) and isinstance(p.get("name"), str) and str(p["id"]) not in have: yield game(f"getgog:{p['id']}", p["name"], WAITING, ["open", f"goggalaxy://openGameView/{p['id']}" if galaxy else "https://www.gog.com/account"], fetch="GOG", row="In GOG")
+ITCH_OWNED = DATA + "/itch-owned.json"; ITCH_KEYS = "https://itch.io/user/settings/api-keys"
+def itch_sync(force=False, key=None):
+    """Ask itch.io which games the account of this key has, at most every six hours, and keep the list. True if it changed. key: one to try, before it is kept. A key itch.io doesn't know raises ValueError. itch.io has no sign-in that tells another program the owned games: a key the user makes there does."""
+    import urllib.request, urllib.error
+    try: was = json_in(ITCH_OWNED)
+    except (OSError, ValueError): was = {}
+    was = was if isinstance(was, dict) else {}; key = key or (account("itch") or {}).get("key")
+    if not isinstance(key, str) or not force and time.time() - (was.get("at") or 0) < 6 * 3600: return False
+    out = []
+    for page in range(1, 41):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://api.itch.io/profile/owned-keys?page={page}", headers={"User-Agent": "game-launcher/" + VERSION, "Authorization": key}), timeout=20) as r: d = json.loads(r.read(8 << 20).decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403): raise ValueError("itch.io doesn't know this key")
+            raise
+        if not isinstance(d, dict) or d.get("errors"): raise ValueError("itch.io doesn't know this key")
+        l = d.get("owned_keys") if isinstance(d.get("owned_keys"), list) else []
+        for k in l:
+            g = k.get("game") if isinstance(k, dict) and isinstance(k.get("game"), dict) else {}; m = re.fullmatch(r"https://([\w-]{1,80})\.itch\.io/([\w-]{1,120})", str(g.get("url") or ""))
+            if m and isinstance(g.get("title"), str) and g.get("classification", "game") == "game": out.append({"at": f"{m[1].lower()}.{m[2].lower()}", "name": " ".join(g["title"].split())[:160], "page": m[0]})
+        if len(l) < (d.get("per_page") if isinstance(d.get("per_page"), int) else 50): break
+        time.sleep(.5)
+    with open(ITCH_OWNED + ".part", "w", encoding="utf-8") as o: json.dump({"at": time.time(), "games": out}, o)
+    os.replace(ITCH_OWNED + ".part", ITCH_OWNED); return out != was.get("games")
+def itch_owned(have=()):
+    """The games of the itch.io account whose key is kept that aren't on this computer, for "Not installed": from the kept list. have: the installed ones, as "maker.game". Choosing one opens its page, where it is downloaded."""
+    try: l = json_in(ITCH_OWNED).get("games") or []
+    except (OSError, ValueError, AttributeError): return
+    if not os.path.exists(ACCOUNTS + "/itch"): return
+    for p in l:
+        if isinstance(p, dict) and all(isinstance(p.get(k), str) for k in ("at", "name", "page")) and re.fullmatch(r"https://[\w-]+\.itch\.io/[\w-]+", p["page"]) and p["at"] not in have: yield game("getitch:" + p["at"], p["name"], WAITING, ["open", p["page"]], fetch="itch.io", row="In itch.io", page=p["page"])
 def sign_in_window(start, back, wait=900):
     """Open a store's own sign-in page alone in a small window of the web browser, with nothing of the user's other browsing in it, and wait until the store sends it back to its "signed in" address; that address is returned, or None when the window was closed first. Only the window's address is read, never what is typed into the page."""
     import urllib.request
@@ -2516,7 +2547,7 @@ def scan(far=None):
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
     try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
     except Exception as e: print("epic_uninstalled", repr(e), file=sys.stderr)
-    try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")])) + list(gog_owned({g["id"][4:] for g in out if g["id"].startswith("gog:")}))
+    try: out += list(battlenet_uninstalled({g["id"] for g in out if g["id"].startswith("battlenet:")})) + list(ea_uninstalled([g.get("folder") for g in out if g["id"].startswith("ea:")])) + list(gog_owned({g["id"][4:] for g in out if g["id"].startswith("gog:")})) + list(itch_owned({g["id"][5:] for g in out if g["id"].startswith("itch:")}))
     except Exception as e: print("uninstalled", repr(e), file=sys.stderr)
     far and far(len(places) + 1, len(places) + 2)
     try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; ids = {g["id"] for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names and not (o["id"].startswith("offer:battlenet:") and {"battlenet:" + o["id"][16:], "getbattlenet:" + o["id"][16:]} & ids)]      # what is here already isn't offered
@@ -6396,6 +6427,43 @@ class Achievements:
             except (OSError, ValueError) as e: print("gog:", repr(e)[:200], file=sys.stderr); new = False
             GLib.idle_add(lambda: (then and then(), new and self.win and self.refresh()) and False)
         threading.Thread(target=work, daemon=True).start()
+    def itch_look(self):
+        """A key for itch.io is kept: ask for the account's games off the window's thread, and look again if the list changed."""
+        if not os.path.exists(ACCOUNTS + "/itch") or not may_fetch(): return
+        def work():
+            try: new = itch_sync()
+            except (OSError, ValueError) as e: print("itch:", repr(e)[:200], file=sys.stderr); new = False
+            new and GLib.idle_add(lambda: (self.win and self.refresh()) and False)
+        threading.Thread(target=work, daemon=True).start()
+    def itch_panel(self):
+        """A key the user makes at itch.io, pasted here: it shows the games owned there. Only the user can enter it; it is never looked for anywhere."""
+        self.settle(); p = self.panel; ask = "On itch.io, sign in, open Settings, then API keys, and press Generate new API key. Copy the key and paste it here. It isn't your password.\n\nIt stays on this PC, kept by Windows for you alone, and is sent only to itch.io."
+        e = Gtk.Entry(placeholder_text="API key", hexpand=True, max_length=200, visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD); e.get_accessible().set_name("API key")
+        def paste(): Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(lambda _c, t: p.entry is e and (e.set_text((t or "").strip()[:200]), e.set_position(-1)))
+        def enter():
+            key = e.get_text().strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", key): p.tell(ask + "\n\nThat can't be a key. It is a long row of letters and digits."); return
+            p.tell(ask + "\n\nAsking itch.io\u2026")
+            def work():
+                why = ""
+                try: itch_sync(True, key)
+                except ValueError as x: why = str(x) + ". Copy it again from itch.io's page."
+                except OSError as x: why = f"itch.io didn't answer: {getattr(x, 'reason', None) or x.strerror or 'try again later'}."
+                self.soon(done, why)
+            def done(why):
+                if not self.win or p.entry is not e: return                       # closed meanwhile: nothing is kept
+                if not why:
+                    try: account("itch", {"key": key})
+                    except OSError as x: why = f"The key can't be kept: {x.strerror}."
+                if why: p.tell(ask + "\n\n" + why); return
+                e.set_text(""); p.close(); self.refresh(); self.say("Connected to itch.io. Your games there that aren't on this PC are under Not installed", 7)
+            threading.Thread(target=work, daemon=True).start()
+        p.open("itch.io: your key", [[e], [self.update_choice(*b) for b in (("Connect", enter), ("Paste", paste), ("Open itch.io's page", lambda: (show(ITCH_KEYS), self.say("Opening itch.io\u2026", 3))), ("Cancel", p.close))]], ask, entry=e, ok=enter, wide=560)
+    def itch_forget(self):
+        account("itch", None)
+        try: os.remove(ITCH_OWNED)
+        except OSError: pass
+        self.say("The itch.io key is deleted here. To end it at itch.io too, delete it on its API keys page", 8); self.refresh(); self.settings("accounts")
     def gog_sign_in(self):
         """GOG's own sign-in page in a small window. The password is typed there, to GOG; All Games gets only the pass GOG hands out afterwards."""
         if getattr(self, "signing", False): self.say("The sign-in window is open already"); return
@@ -6430,6 +6498,9 @@ class Achievements:
             try: n = len(json_in(GOG_OWNED).get("games") or [])
             except (OSError, ValueError, AttributeError): n = 0
             on = os.path.exists(ACCOUNTS + "/gog"); lines.append(("Your GOG account", (f"Signed in \u00b7 {n} game{'s' * (n != 1)} in your library" if on else "Sign in to see the games you own there. The password goes to GOG, not to All Games"), [button("Sign out" if on else "Sign in\u2026", "", self.gog_sign_out if on else self.gog_sign_in)]))
+        try: n = len(json_in(ITCH_OWNED).get("games") or [])
+        except (OSError, ValueError, AttributeError): n = 0
+        on = os.path.exists(ACCOUNTS + "/itch"); lines.append(("Your itch.io account", (f"Connected \u00b7 {n} game{'s' * (n != 1)} in your library" if on else "Paste a key you make at itch.io to see the games you own there"), [button("Disconnect", "", self.itch_forget)] if on else away("Connect\u2026", self.itch_panel)))
         lines.append(("RetroAchievements", "Achievements for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)))
         if missing: lines.append(("Not on this computer", ", ".join(missing), [button("Look again", "Looks for games once more", self.refresh)]))
         return lines
@@ -9107,7 +9178,7 @@ class Sounds:
             else: c.arc(8.5, 8, 4, -.8, .8); c.stroke(); c.arc(8.5, 8, 7.4, -.8, .8); c.stroke()
         b = self.muter = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(18, 16); a.connect("draw", draw); a.show(); b.add(a); captioned(b, "Sound"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.mute()); self.ends.add(b); self.ends.reorder_child(b, 1); self.tip(b, self.mute_says); self.mute_lit()
         def out(w, c): c.set_source_rgba(*LOOK.get("ink", (.87, .88, .9)), .95); c.translate(w.get_allocated_width() / 2, w.get_allocated_height() / 2); icon(c, "fullscreen_exit" if self.full else "fullscreen", 24)
-        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); captioned(b, "Window" if self.full else "Full screen"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: ("Leave full screen" if self.full else "Full screen") + self.paren("full")); b.get_accessible().set_name("Leave full screen" if self.full else "Full screen"); b.show()      # always there: into full screen with one click, and out of it, where there is no title bar
+        b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); captioned(b, "Window" if self.full else "Full screen"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: ("Leave full screen" if self.full else "Full screen") + self.paren("full")); b.get_accessible().set_name("Leave full screen" if self.full else "Full screen"); b.show(); b = told(Gtk.Button(can_focus=False), "Exit"); b.add(emblem("close", 22)); captioned(b, "Exit"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; self.tip(b, lambda: "Exit: close All Games"); b.connect("clicked", lambda *_: self.win.close()); self.ends.add(b); b.show_all()      # Exit: the last one, after the window button. always there: into full screen with one click, and out of it, where there is no title bar
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
     def caps(self):
         out = []; walk = lambda w: (out.append(w) if isinstance(w, Gtk.Label) and w.get_style_context().has_class("cap") else None, [walk(c) for c in w.get_children()] if isinstance(w, Gtk.Container) else None); walk(self.top); return out
@@ -9651,7 +9722,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); captioned(b, "Add game"); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); captioned(b, "Find art"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); captioned(b, "Covers"); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0)
-        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Exit"); b.add(emblem("close", 22)); captioned(b, "Exit"); self.tip(b, lambda: "Exit: close All Games"); b.connect("clicked", lambda *_: self.win.close()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
+        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); captioned(b, "Random"); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
@@ -9711,7 +9782,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             else: g = scan(far if shown else None); self.times()
             GLib.idle_add(done, g)
         def done(g):
-            self.busy = False; self.looked = True; getattr(self, "loads_on", False) or (setattr(self, "loads_on", True), self.watch_loads(), self.gog_look())
+            self.busy = False; self.looked = True; getattr(self, "loads_on", False) or (setattr(self, "loads_on", True), self.watch_loads(), self.gog_look(), self.itch_look())
             if self.more: self.refresh(); return
             if self.gauged: self.gauged = False; getattr(self, "seeking", False) or q.hide()                                # something changed while it was looking
             self.shelf.caption() if self.view in MOVING and self.games else self.tell_game() if self.games else None
