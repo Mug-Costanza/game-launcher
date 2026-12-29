@@ -5111,16 +5111,21 @@ def ask(who, **q):
     at = ASK[who]
     if who == "archive": at += "metadata/" + urllib.parse.quote(q.pop("item")) if "item" in q else "advancedsearch.php?"
     elif who != "steam": q = {"action": "query", "format": "json", "formatversion": 2, "maxlag": 5, **q}
-    if not ask.go(): raise Later("switched off")
-    time.sleep(max(0, ask.next - time.monotonic())); ask.next = time.monotonic() + PACE
-    try:
-        with urllib.request.build_opener(Stay).open(urllib.request.Request(at + urllib.parse.urlencode(q, doseq=True), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
-    except urllib.error.HTTPError as e: raise Later(f"{who}: {e.code}") from e
-    if packed: z = zlib.decompressobj(31); b = z.decompress(b, LARGEST + 1)
-    if len(b) > LARGEST: raise Later(who + ": too much")
-    d = json.loads(b)
-    if not isinstance(d, dict) or "error" in d: raise Later(f"{who}: {str(d)[:200]}")
-    return d
+    for turn in range(3):                                                     # "too many questions" or "busy": a pause as long as it asks for, then once more. Only the third time is it left alone
+        if not ask.go(): raise Later("switched off")
+        time.sleep(max(0, ask.next - time.monotonic())); ask.next = time.monotonic() + PACE
+        try:
+            with urllib.request.build_opener(Stay).open(urllib.request.Request(at + urllib.parse.urlencode(q, doseq=True), headers={"User-Agent": "game-launcher/" + VERSION, "Accept-Encoding": "gzip"}), timeout=20) as r: b = r.read(LARGEST + 1); packed = r.headers.get("Content-Encoding") == "gzip"
+        except urllib.error.HTTPError as e:
+            wait = str(e.headers.get("Retry-After") or ""); wait = int(wait) if wait.isdigit() else 0
+            if e.code not in (429, 503) or turn == 2 or wait > 120: raise Later(f"{who}: {e.code}") from e
+            ask.next = time.monotonic() + max(wait, 10 * (turn + 1)); continue
+        if packed: z = zlib.decompressobj(31); b = z.decompress(b, LARGEST + 1)
+        if len(b) > LARGEST: raise Later(who + ": too much")
+        d = json.loads(b)
+        if isinstance(d, dict) and isinstance(d.get("error"), dict) and d["error"].get("code") == "maxlag" and turn < 2: ask.next = time.monotonic() + 10 * (turn + 1); continue      # Wikipedia's servers are behind
+        if not isinstance(d, dict) or "error" in d: raise Later(f"{who}: {str(d)[:200]}")
+        return d
 ask.next = 0.; ask.go = lambda: True
 PLAYED_ON = {k: set(v.split()) for k, v in dict(                               # Wikidata's numbers for each console: a game counts only if it came out for the one it is here for
     pc="Q1406 Q388 Q14116 Q47604", nes="Q172742 Q491640 Q135321", famicom="Q172742 Q491640 Q135321", fds="Q172742 Q491640 Q135321", snes="Q183259", sfc="Q183259", gb="Q186437 Q203992", gbc="Q203992 Q186437", gba="Q188642", vb="Q164651", nds="Q170323", n3ds="Q203597", switch="Q19610114", n64="Q184839", gc="Q182172", wii="Q8079", wiiu="Q56942",
@@ -5168,8 +5173,9 @@ def store_film(x):
         p = {a.get("encoding"): a.get("cdn_path") for a in v.get("adaptive_trailers") or []}.get("hls_h264")
         if isinstance(p, str) and re.fullmatch(r"[\w./-]{1,300}\.m3u8", p) and ".." not in p: return p
     return ""
-def look_up_steam(games):
-    """{id: facts} for some of Steam's games: the store has the text and the trailer, Wikidata when it first came out."""
+def look_up_steam(games, late=None):
+    """{id: facts} for some of Steam's games: the store has the text and the trailer, Wikidata when it first came out.
+    late: a list. If Wikidata wants to be left alone, why goes in there and the store's answer still counts; while it has something, only the store is asked."""
     n = [int(g["id"][6:]) for g in games]; out = {f"steam:{i}": {} for i in n}; by = {str(i): g for i, g in zip(n, games)}
     d = ask_store(n)
     for x in (d.get("response") or {}).get("store_items") or []:
@@ -5178,6 +5184,14 @@ def look_up_steam(games):
         t = words((x.get("basic_info") or {}).get("short_description"), 700); t and o.update(text=t, source="Steam")
         t = store_film(x); t and o.update(trailer=t)
     ids = []
+    if late: return out
+    try: steam_years(n, by, out)
+    except Later as e:
+        if late is None: raise
+        late.append(e)
+    return out
+def steam_years(n, by, out):
+    """What Wikidata and Wikipedia add to that: the first year, the genres, who made it, and a text if the store has none."""
     for k in range(0, len(n), 18): ids += [s["title"] for s in (ask("data", list="search", srlimit=50, srprop="", srsearch="haswbstatement:" + "|".join(f"P1733={i}" for i in n[k:k + 18])).get("query") or {}).get("search") or [] if re.fullmatch(r"Q\d+", s.get("title", ""))]
     found = {}
     for x in items(ids).values():
@@ -5188,8 +5202,7 @@ def look_up_steam(games):
     for i, x in pick.items(): f = item_facts(x, names); out["steam:" + i].update({k: v for k, v in f.items() if v and k != "year"}, **({"year": f["year"], "sure": x["sure"]} if f["year"] else {}))
     less = {i: x["article"] for i, x in pick.items() if x["article"] and x["sure"] and "text" not in out["steam:" + i]}; text = articles(list(less.values()))
     for i, t in less.items(): text.get(t) and out["steam:" + i].update(text=text[t], source="Wikipedia", page=t)
-    return out
-def look_up(games):
+def look_up(games, late=None):
     """{id: facts} for games that have only a title: the Wikipedia article and the Wikidata item with exactly that name, if that is a game that came out for this system. Else nothing."""
     out = {g["id"]: {} for g in games}; may = {g["id"]: {} for g in games}; ask_ = {g["id"]: searched(g) for g in games}
     def pages(q, wanted):
@@ -5870,10 +5883,14 @@ class Details:
                 reel()
                 if not here() or time.monotonic() < self.quiet: return
                 t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {}).keys() - {"looked", "archive"}) > 1]]
-                for look, l, n in ((look_up, [g for g in todo if not g["id"].startswith("steam:")], 12), (look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36)):
+                late = []                                                     # Steam's store first: it has the trailers, in one question for many games. If Wikidata then wants to be left alone, those stay, and the rest is asked again later
+                for look, l, n in ((look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:")], 12)):
                     for k in range(0, len(l), n):
                         if not here(): return
-                        some = look(l[k:k + n]); web = {**web, **{g["id"]: fine({**({k: v for k, v in web.get(g["id"], {}).items() if k in ("trailer", "archive", "looked")} if look is look_up else {}), **some.get(g["id"], {}), "at": int(time.time())}) for g in l[k:k + n]}}; keep(web, disk); reel()
+                        if late and look is look_up: break
+                        some = look(l[k:k + n], late); old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if late else k in ("trailer", "archive", "looked") and look is look_up)}
+                        web = {**web, **{g["id"]: fine({**old(g["id"]), **some.get(g["id"], {}), **({} if late else {"at": int(time.time())})}) for g in l[k:k + n]}}; keep(web, disk); reel()
+                if late: raise late[0]
                 l = [g for g in games if not g["id"].startswith("steam:") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
                 for k in range(0, len(l), 5):
                     if not here(): return
@@ -7374,8 +7391,6 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             GLib.idle_add(done, r)
         def some(names): return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
         def done(r):
-            if not self.win: return
-            self.finder.set_sensitive(True)
             if r is None: self.say("Looking for artwork didn't work. Try again later.", 7); return
             t = [f"New artwork for {some(r['added'])}."] if r["added"] else []
             if r["offline"]: t.append("Not every site could be reached, so try again later.")
