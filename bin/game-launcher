@@ -398,6 +398,22 @@ def steam_state():
             if n("StateFlags") & 4: whole.add(int(i)); continue
             all_ = n("BytesToDownload") + n("BytesToStage"); coming.append((int(i), field(t, "name").strip().replace("™", "").replace("®", "") or "A game", min(1., (n("BytesDownloaded") + n("BytesStaged")) / all_) if all_ else None, all_))
     return sorted(coming, key=lambda x: x[1].casefold()), whole
+def steam_wrote():
+    """How many bytes Steam's program has written since it started, or None. Windows: Steam's own notes stay at 0 for as long as it fetches a game, and its files have their full size from the first moment, so this is the only thing that moves."""
+    if SYS != "win": return None
+    try:
+        from ctypes import wintypes as W
+        class Entry(ctypes.Structure): _fields_ = [("size", W.DWORD), ("usage", W.DWORD), ("pid", W.DWORD), ("heap", ctypes.c_void_p), ("module", W.DWORD), ("threads", W.DWORD), ("parent", W.DWORD), ("pri", W.LONG), ("flags", W.DWORD), ("exe", W.WCHAR * 260)]
+        k = ctypes.WinDLL("kernel32", use_last_error=True); k.CreateToolhelp32Snapshot.restype = k.OpenProcess.restype = W.HANDLE; k.CreateToolhelp32Snapshot.argtypes = (W.DWORD, W.DWORD); k.OpenProcess.argtypes = (W.DWORD, W.BOOL, W.DWORD); k.CloseHandle.argtypes = (W.HANDLE,); k.Process32FirstW.argtypes = k.Process32NextW.argtypes = (W.HANDLE, ctypes.POINTER(Entry)); io = (ctypes.c_ulonglong * 6)(); k.GetProcessIoCounters.argtypes = (W.HANDLE, ctypes.c_void_p)
+        snap = k.CreateToolhelp32Snapshot(2, 0); e = Entry(); e.size = ctypes.sizeof(Entry); ok = k.Process32FirstW(snap, ctypes.byref(e)); pid = None
+        while ok and pid is None: pid = e.pid if e.exe.lower() == "steam.exe" else None; ok = k.Process32NextW(snap, ctypes.byref(e))
+        k.CloseHandle(snap)
+        if pid is None: return None
+        h = k.OpenProcess(0x1000, False, pid)
+        if not h: return None
+        try: return io[4] if k.GetProcessIoCounters(h, io) else None      # 4: bytes written
+        finally: k.CloseHandle(h)
+    except (OSError, AttributeError, ValueError): return None
 def steam_library():
     """Steam's games on this account that are not installed here: [(number, name)] by name. Without a login: the games that Steam's program has listed for this user on this computer, which is nearly all of the library.
     Tools, demos and games for another kind of computer are left out. A game that was only tried for a free weekend can be among them; Steam then offers to buy it."""
@@ -4620,6 +4636,13 @@ class Updates:
             except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr); n = 0
             self.soon(done, n)
         threading.Thread(target=work, daemon=True).start(); return False
+    def far_along(self, coming, whole):
+        """Steam's list of what it is fetching, with how far the one it works on really is. Its notes say 0 until the end; what its program has written to the disk since the game was first seen here says more. Only while there is one game with a size: with several, nobody knows whose bytes they are."""
+        sized = [c for c in coming if c[3]]; n = steam_wrote(); was = getattr(self, "wrote", {}); self.wrote = {}
+        if len(sized) != 1 or n is None: return coming, whole
+        a, name, part, all_ = sized[0]; base = was.get(a) or (n, part or 0.); self.wrote = {a: base}
+        if n < base[0]: self.wrote = {a: (n, part or 0.)}; return coming, whole      # Steam was started again
+        far = max(part or 0., min(.99, base[1] + (n - base[0]) / all_)); return [(a, name, far, all_) if c[0] == a else c for c in coming], whole
     def install(self, g):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = g["get"]
@@ -4638,7 +4661,7 @@ class Updates:
             q.word.set_text(f"Installing {x[1]}" + (f"  \u00b7  {room(x[3])}" if x[3] else "") + ("  \u00b7  waiting" if x[2] is None else "")); q.bar.set_fraction(x[2] or 0); q.show(); self.say(""); return True
         def watch():
             if self.fetching is not me or not self.win: return False
-            coming, whole = steam_state(); x = next((c for c in coming if c[0] == a), None); self.coming = {c[0]: c[2] for c in coming}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
+            coming, whole = self.far_along(*steam_state()); x = next((c for c in coming if c[0] == a), None); self.coming = {c[0]: c[2] for c in coming}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
             if a in whole: gauge(None); self.say(f"{g['name']} is installed", 6); self.refresh(); self.coming or setattr(self, "fetching", None); return bool(self.coming) and (GLib.timeout_add(2000, rest), False)[1]
             if x: gauge(x) or self.say(f"Installing {x[1]}: " + ("waiting" if x[2] is None else f"{int(x[2] * 100)}% of {room(x[3])}"))
             else: gauge(None)
@@ -4646,7 +4669,7 @@ class Updates:
         def rest():
             """Others are still on their way: their bars go on."""
             if self.fetching is not me or not self.win: return False
-            self.coming = {c[0]: c[2] for c in steam_state()[0]}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled(); return bool(self.coming)
+            self.coming = {c[0]: c[2] for c in self.far_along(*steam_state())[0]}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled(); return bool(self.coming)
         GLib.timeout_add(2000, watch)
     def shut_tab(self, n):
         """A right-click on a tab at the top: put it away. All stays."""
