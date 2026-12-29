@@ -6937,11 +6937,21 @@ class Film:
             u, g, P = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.c_void_p; u.GetDC.restype = g.GetStockObject.restype = P; r = (ctypes.c_long * 4)(); h = P(xid); d = P(u.GetDC(h)); u.GetClientRect(h, r); u.FillRect(d, r, P(g.GetStockObject(4))); u.ReleaseDC(h, d); return      # 4: black
         try: X = ctypes.CDLL("libX11.so.6"); g = ctypes.CDLL("libgdk-3.so.0").gdk_x11_get_default_xdisplay; g.restype = ctypes.c_void_p; d = ctypes.c_void_p(g()); n = ctypes.c_ulong(xid); X.XSetWindowBackground(d, n, ctypes.c_ulong(0xff000000 if self.app.win.get_visual().get_depth() == 32 else 0)); X.XClearWindow(d, n); X.XFlush(d)
         except (OSError, AttributeError): pass
+    def fit_film(self, w):
+        """Windows: the film's output has a window of its own inside this one, and doesn't always hear that this one changed its size: in full screen the film stayed small in the corner. So it is told."""
+        w = self.own_window                                                   # whichever part's news this is (the bar over the film has a window too): the film's own window counts
+        if SYS != "win" or not self.own or not w.get_realized() or self.app.film is not self: return False
+        try:
+            u = ctypes.windll.user32; mine = ctypes.c_void_p(window_id(w.get_window())); r = (ctypes.c_long * 4)(); u.GetClientRect(mine, r); c = ctypes.create_unicode_buffer(40)
+            def each(h, _): u.GetClassNameW(ctypes.c_void_p(h), c, 40); c.value.startswith("GSTD3D") and u.MoveWindow(ctypes.c_void_p(h), 0, 0, r[2], r[3], True); return True
+            u.EnumChildWindows(mine, ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(each), 0)
+        except Exception as e: print("film size:", repr(e), file=sys.stderr)
+        return False
     def sized(self, w, _a=None):
         """The film's output asks its window for the size, so the window has to have the new one first. It also draws again what something over it leaves behind."""
         k = w.get_frame_clock()
         if self.told_ or not k: return                                         # once is enough for everything that moves in the meantime
-        def tell(_k): k.disconnect(self.told_); self.told_ = 0; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(window_id(w.get_window())), self.calmly(self.own.expose))
+        def tell(_k): k.disconnect(self.told_); self.told_ = 0; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(window_id(w.get_window())), self.fit_film(w), self.calmly(self.own.expose))
         if SYS == "win" and not self.begun and not getattr(self, "inked", 0):      # Windows: until the first picture comes, whatever is painted around the film can leave its window empty again, and the desktop shows in it. Black, again and again, until then
             def ink():
                 on = self.app.film is self and not self.begun and w.get_realized()
@@ -7037,6 +7047,7 @@ class Film:
         if on: self.was = bool(win.get_window().get_state() & Gdk.WindowState.FULLSCREEN); self.was or win.fullscreen(); bar.set_valign(Gtk.Align.END); self.room.add_overlay(bar); self.raised(bar); self.tag.get_visible() and self.raised(self.tag); self.head.hide(); a.note.hide(); self.credit.hide(); a.foot.hide(); self.base.set_size_request(-1, -1); box.set_size_request(-1, -1); box.set_spacing(0)
         else: self.was or win.unfullscreen(); bar.set_valign(Gtk.Align.FILL); box.add(bar); box.reorder_child(bar, 3); self.head.show(); a.note.set_visible(bool(a.note.get_text())); self.credit.set_visible(bool(self.credit.get_text())); a.foot.show(); self.base.set_size_request(*self.size); box.set_size_request(self.size[0], -1); box.set_spacing(6)
         box.child_set_property(self.room, "expand", on); box.child_set_property(self.room, "fill", True); self.b["full"].queue_draw(); self.wake()
+        if self.own: [GLib.timeout_add(ms, lambda: self.fit_film(self.own_window) or self.app.film is self and self.calmly(self.own.expose) and False) for ms in (60, 300, 900)]      # the window has its new size by then, also where the whole window changed with it
     # --- keys and the controller; True: done here
     def steer(self, a):
         hidden = self.wake()
