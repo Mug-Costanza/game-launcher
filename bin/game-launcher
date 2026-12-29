@@ -4442,8 +4442,15 @@ class Updates:
     def shut_tab(self, n):
         """A right-click on a tab at the top: put it away. All stays."""
         if n == "All": return
-        def do(): self.shut.add(n); self.save(); self.panel.close(); self.show(); self.say(f"{n} is put away. Settings brings it back", 5)
-        self.settle(); self.update_sheet(n, "Take this tab away from the top? " + ("" if n in (WAITING, "Hidden", "Recent", "Favorites") else "Its games stay under All. ") + "Settings, Games, Tabs at the top brings it back.", ("Take it away", do), ("Keep it", self.panel.close))
+        def do(): self.shut.add(n); self.save(); self.panel.close(); self.show(); self.say(f"{n} is put away. The three dots after the tabs bring it back", 5)
+        self.settle(); self.update_sheet(n, "Take this tab away from the top? " + ("" if n in (WAITING, "Hidden", "Recent", "Favorites") else "Its games stay under All. ") + "The three dots after the tabs bring it back.", ("Take it away", do), ("Keep it", self.panel.close))
+    def tabs_panel(self, at=None):
+        """The three dots after the tabs: a switch for each tab. All is always there."""
+        self.settle(); p = self.panel
+        def turn(n, b): (self.shut.discard if n in self.shut else self.shut.add)(n); self.save(); self.show(); b.queue_draw(); told(b, f"{n}: {'off' if n in self.shut else 'on'}")
+        def line(n): b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: n not in self.shut)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text = n; b.room = 190; told(b, f"{n}: {'off' if n in self.shut else 'on'}"); b.connect("clicked", lambda *_: turn(n, b)); return [b]
+        rows = [[self.update_choice("Done", p.close)], *(line(n) for n in dict.fromkeys([*self.every, *sorted(self.shut)]))]
+        p.open("Tabs at the top", rows, "Switch off the ones you don't want up there. Their games stay under All.", wide=380, fixed=1)
     def open_tabs(self): self.shut.clear(); self.save(); self.show(); self.say("All tabs are back at the top", 4); self.settings(self.chosen_part)
     def switch_open(self):
         on = not self.opens_itself(); ok = self.open_itself(on); self.lit(); self.say(("All Games opens when you sign in to Windows" if on else "All Games no longer opens by itself") if ok else "Windows didn't let that be changed", 4)
@@ -8310,7 +8317,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
         order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), WAITING, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
-        groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were put away with a right-click; their games stay under All
+        self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
         if self.group not in groups: self.group = "All"
         if groups == self.tabbed:                                             # the same tabs: only another one is lit
@@ -8321,6 +8328,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.tabbed = groups; [c.destroy() for c in self.tabs.get_children()]
             for n in groups:
                 b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5, n == self.group)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and ((self.edit_set(n) if n in self.sets else self.shut_tab(n)) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
+            b = told(Gtk.Button(can_focus=False, tooltip_text="Tabs: choose which ones show here"), "Tabs"); b.add(emblem("more_horiz", 22)); b.connect("clicked", lambda *_: self.tabs_panel()); self.tabs.add(b); b.get_parent().set_can_focus(False)
             self.tabs.show_all()
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
