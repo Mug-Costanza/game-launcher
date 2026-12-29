@@ -3889,7 +3889,8 @@ class Extras:
             *([("Show on Discord what you play", "Your friends there see the game and for how long", flip("Show on Discord what you play", lambda: self.discord, self.switch_discord))] if DISCORD else [])]
         keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             *([("3D acceleration", "The graphics card draws the moving views and the screensaver. Turn it off if they look wrong", flip("3D acceleration", lambda: with_gl.on is not False, self.switch_gl))] if SYS in ("linux", "win") else []),
-            *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else [])]
+            *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else []),
+            *([("Open when the computer starts", "All Games is there when you sign in to Windows", flip("Open when the computer starts", self.opens_itself, self.switch_open))] if self.can_open_itself() else [])]
         kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
@@ -4251,6 +4252,35 @@ class Updates:
         super().recall(); self.newer = None; self.updating = ""; self.again = self.looking = False; self.asked = 0
         try: self.updates = json.load(open(STATE)).get("news") is not False      # "updates" was a button that was easily pressed by mistake
         except (OSError, ValueError, AttributeError): self.updates = True
+    RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"; ALLOWED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; RUN_AS = "All Games"
+    @staticmethod
+    def opener(): return os.path.normpath(WINHOME + "/All Games.exe")
+    def can_open_itself(self=None):
+        """Windows: can All Games be opened when the computer starts? From the setup file or the zip, which have All Games.exe; not from the source or a test copy."""
+        return SYS == "win" and bool(winreg) and not COPY and os.path.basename(os.path.dirname(sys.argv[0])) == "bin" and os.path.isfile(Updates.opener())
+    def opens_itself(self=None):
+        """Does Windows open this All Games when you sign in? As Windows has it, not as it was once set here: Task Manager's Startup page can turn it off too, and the folder can have moved."""
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, Updates.RUN) as k: v = winreg.QueryValueEx(k, Updates.RUN_AS)[0]
+        except OSError: return False
+        if not isinstance(v, str) or os.path.normcase(os.path.normpath(v.strip().strip('"'))) != os.path.normcase(Updates.opener()): return False
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, Updates.ALLOWED) as k: b = winreg.QueryValueEx(k, Updates.RUN_AS)[0]
+        except OSError: return True
+        return not (isinstance(b, bytes) and b and b[0] & 1)                   # Task Manager writes 3 there for "Disabled"
+    def open_itself(self, on):
+        try:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, Updates.RUN) as k:
+                if on: winreg.SetValueEx(k, Updates.RUN_AS, 0, winreg.REG_SZ, '"%s"' % Updates.opener())
+                else: winreg.DeleteValue(k, Updates.RUN_AS)
+        except FileNotFoundError: pass
+        except OSError as e: print("start with Windows:", e, file=sys.stderr); return False
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, Updates.ALLOWED, 0, winreg.KEY_SET_VALUE) as k: winreg.DeleteValue(k, Updates.RUN_AS)      # what Task Manager's "Disabled" left
+        except OSError: pass
+        return True
+    def switch_open(self):
+        on = not self.opens_itself(); ok = self.open_itself(on); self.lit(); self.say(("All Games opens when you sign in to Windows" if on else "All Games no longer opens by itself") if ok else "Windows didn't let that be changed", 4)
     def soon(self, *a): GLib.idle_add(*a, priority=GLib.PRIORITY_DEFAULT)      # from a thread; not after all the drawing, which can take all the time there is
     def ours(self=None):
         """Is this the installed copy, which an update can replace? Not one that runs from its source, and on Windows not one from the zip or a test copy: only what the setup file put there has an Uninstall.exe."""

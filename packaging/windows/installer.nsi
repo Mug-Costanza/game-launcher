@@ -105,4 +105,6 @@ Section Uninstall
     Delete "$DESKTOP\All Games.lnk"
     Delete "$SMPROGRAMS\Game Artwork.lnk"
     DeleteRegKey HKCU "${KEY}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "All Games"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "All Games"
 SectionEnd
