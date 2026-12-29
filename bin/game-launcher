@@ -432,6 +432,9 @@ def steam_library():
     return sorted(out, key=lambda x: x[1].casefold())
 WAITING = "Not installed"
 AUTO_HIDDEN = {"steam:250820"}                                               # SteamVR: found like a game, but under Hidden until the user takes it out of there. Once: what was hidden this way is remembered
+def home(g):
+    """Where a game is from, in words: its section, but for one that isn't installed or is offered for nothing, the launcher or store that has it."""
+    return (g.get("fetch") or "Steam") if g["group"] == WAITING else (g.get("source") or g["group"]) if g["group"] in (FREE, DEMOS) else g["group"]
 def steam_uninstalled():
     """Steam's games that this user has but didn't install, as the section "Not installed": choosing one asks Steam to install it. They are in no other section and in no search outside their own."""
     if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a, row="In Steam") for a, name in steam_library())
@@ -1231,9 +1234,36 @@ def steam_minutes():
             elif mark: at and at.pop(); key = None
             elif key is None: key = word
             else:
-                if key == "Playtime" and at[-2:-1] == ["apps"] and word.isdigit(): out[at[-1]] = max(out.get(at[-1], 0), int(word))
+                if key.lower() == "playtime" and [x.lower() for x in at[-2:-1] if x] == ["apps"] and word.isdigit(): out[at[-1]] = max(out.get(at[-1], 0), int(word))      # Steam writes "Playtime" on some computers and "playtime" on others
                 key = None
     return out
+def other_times():
+    """Seconds played as other launchers and emulators count them: {"epic": {its name for the game: s}, "retro": {a ROM's file name without ending, small letters: s}, "dolphin": {a disc's six letters: s}}. What isn't there is left out."""
+    out = {"epic": {}, "retro": {}, "dolphin": {}}
+    for f in glob.glob(glob.escape(os.environ.get("LOCALAPPDATA", "").replace("\\", "/")) + "/com.epicgames.eglv2/cache/prod/account/*/playtime-cache.json") if SYS == "win" else ():
+        try:
+            for x in json_in(f)["items"]:
+                if isinstance(x.get("totalTime"), (int, float)) and isinstance(x.get("artifactId"), str): out["epic"][x["artifactId"]] = max(out["epic"].get(x["artifactId"], 0), x["totalTime"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
+    try:
+        top = f"{HOME}/.var/app/{RETRO}/config/retroarch" if SYS == "linux" else HOME + "/Library/Application Support/RetroArch" if SYS == "mac" else os.path.dirname(emulator(RETRO) or "")
+        for f in glob.glob(glob.escape(top) + "/playlists/logs/*/*.lrtl") if top else ():      # RetroArch's own diary, one file for each game and core: "runtime": "1:02:03"
+            try: h, m, sec = (int(x) for x in str(json_in(f)["runtime"]).split(":")); k = os.path.basename(f)[:-5].lower(); out["retro"][k] = out["retro"].get(k, 0) + h * 3600 + m * 60 + sec
+            except (OSError, ValueError, KeyError, TypeError): pass
+    except Exception as e: print("retroarch times:", repr(e)[:120], file=sys.stderr)
+    try:
+        top = f"{HOME}/.var/app/{DOLPHIN}/config/dolphin-emu" if SYS == "linux" else (emulator_home(DOLPHIN) or "") + "/Config"
+        for k, v in re.findall(r"^\s*([0-9A-Z]{6})\s*=\s*(0x[0-9a-fA-F]+|\d+)\s*$", read(top + "/TimePlayed.ini"), re.M): out["dolphin"][k] = int(v, 0) / 1000      # Dolphin counts in thousandths of a second
+    except Exception as e: print("dolphin times:", repr(e)[:120], file=sys.stderr)
+    return out
+@functools.lru_cache(2048)
+def disc_letters(f, _changed):
+    """The six letters a GameCube or Wii disc calls itself by, or "". They stand at the start of the disc; in a .wbfs, .ciso, .rvz or .wia a little further in."""
+    try:
+        with open(f, "rb") as o:
+            h = o.read(4); o.seek({b"WBFS": 0x200, b"CISO": 0x8000, b"RVZ\x01": 0x58, b"WIA\x01": 0x58}.get(h, 0)); i = o.read(6).decode("ascii")
+        return i if re.fullmatch(r"[0-9A-Z]{6}", i) else ""
+    except (OSError, ValueError): return ""
 def played_for(seconds):
     m = int(seconds // 60)
     if m < 1: return ""
@@ -3810,7 +3840,7 @@ class Page(Gtk.Box):
         self.low.set_visible(bool(g)); self.row.set_visible(bool(g))
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
         app = self.app; self.tally.tell(g); self.which(g)
-        self.row.mark(g["id"] in app.fav); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", g["group"]), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
+        self.row.mark(g["id"] in app.fav); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("SYSTEM", home(g)), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
         if facts != getattr(self, "told", None):
             self.told = facts; [w.destroy() for w in self.facts.get_children()]
             for k, t in facts:
@@ -4409,7 +4439,7 @@ class Extras:
     # --- the order, and what a jump goes to in it
     def ordered(self, games): return games if self.sort == "name" else sorted(games, key={"group": lambda g: g["group"], "when": lambda g: -self.when(g), "time": lambda g: -self.spent(g)}[self.sort])
     def arrange(self, k): self.cur = self.here_id(); self.sort = k; self.save(); self.show(); self.say(f"Sorted by {dict(ORDERS)[k].lower()}", 1.5)
-    def detail(self, g): t = (played_for(self.spent(g)) if self.sort == "time" else "") or (ago(self.when(g)) if self.when(g) else ""); return g["group"] + (f"  \u00b7  {t}" if t else "")
+    def detail(self, g): t = (played_for(self.spent(g)) if self.sort == "time" else "") or (ago(self.when(g)) if self.when(g) else ""); return home(g) + (f"  \u00b7  {t}" if t else "")
     def by(self): return "when" if self.sort == "name" and self.group == "Recent" else self.sort
     def span(self, g):
         """The stretch of time that a game belongs to, for jumping."""
@@ -8545,9 +8575,21 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
                 if n >= 2e8: k = Gtk.Button(label=f"Free up {room(n)}", focus_on_click=False, can_focus=False); k.get_style_context().add_class("do"); k.set_tooltip_text("Deletes the saved trailers and small pictures All Games keeps to be faster. They come back when needed. Your games, covers and saves stay."); k.connect("clicked", lambda *_: self.clear_stored(False)); b.add(k)
         b.set_visible(bool(seen)); b.show_all() if seen else None
     def spent(self, g):
-        i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
+        i = g["id"]; own = self.time_in.get(i, 0); o = getattr(self, "others", None) or {}
+        if g.get("minutes"): return max(g["minutes"] * 60, own)
+        if i.startswith("steam:"): return max(self.minutes.get(i[6:], 0) * 60, own)
+        if i.startswith("epic:"): return max(o.get("epic", {}).get(i[5:], 0), own)
+        if i.startswith("rom:") and g.get("file"):                            # the larger of the emulator's count and All Games' own: both count the same hours, each only those it saw
+            theirs = o.get("retro", {}).get(os.path.splitext(os.path.basename(g["file"]))[0].lower(), 0) if g.get("app") == RETRO else 0
+            if g.get("system") in ("gc", "wii") and o.get("dolphin"):
+                try: theirs = o["dolphin"].get(disc_letters(g["file"], os.stat(g["file"]).st_mtime_ns), 0)
+                except OSError: pass
+            return max(theirs, own)
+        return own
     def times(self):
         self.minutes = steam_minutes()
+        try: self.others = other_times()
+        except Exception as e: self.others = {}; print("times:", repr(e)[:160], file=sys.stderr)
         try: self.time_in = {k: v for k, v in json.load(open(DATA + "/time.json")).items() if isinstance(v, (int, float))}
         except (OSError, ValueError, AttributeError): self.time_in = {}
     def watch_saves(self):
