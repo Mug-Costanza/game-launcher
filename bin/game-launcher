@@ -4193,8 +4193,7 @@ class Extras:
             *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else []),
             *([("Get the stores ready", "Starts Steam and the other stores quietly when All Games opens, so their games start faster", flip("Get the stores ready", lambda: self.ready, self.switch_ready))] if SYS == "win" and any(store_program(x[1]) for x in READY) else []),
             *([("Open when the computer starts", "All Games is there when you sign in to Windows", flip("Open when the computer starts", self.opens_itself, self.switch_open))] if self.can_open_itself() else [])]
-        def murmur(): self.murmur = not self.murmur; self.save(); self.lit(); self.behind.stop(); self.behind.key = None; self.behind.look(); self.say("Trailers behind the games play their sound faintly" if self.murmur else "Trailers behind the games are silent again", 3)
-        kept = [("Trailer sound behind the games", "Faintly, while a trailer plays behind the covers. Muting All Games mutes it too", flip("Trailer sound behind the games", lambda: self.murmur, murmur)), ("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
+        kept = [("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if saved_films()[0] else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
         news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
         check = [button("Update", f"Shows what is new in {self.newer['version']}. Nothing is installed until you say so", lambda: self.beyond(self.update_panel))] if self.newer and not self.updating else [button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))]      # once a newer version is known the button is for that: after "Check now" it was only at the top, behind this sheet
@@ -5934,7 +5933,7 @@ def landed_at(uri):
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
 HOARD, HOARDED, EACH = KEPT + "/trailers", 6 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
 TIGHT = 30e9      # a drive with less free than this is nearly full for installing a game
-FAINT = .12           # how loud a trailer behind the games is, of its full sound, where that is switched on
+FAINT = .06, .12, .25           # how loud a trailer behind the games is, of its full sound: quiet, normal, loud
 NEAR = 3              # the trailers of that many games on each side of the chosen one are saved ahead
 HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
 def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
@@ -6424,7 +6423,7 @@ class Behind:
                 w = a.page.area if a.view == "list" else a.shelf.area; gl = a.view != "list" and bool(a.shelf.gl); high = w.get_allocated_height() * w.get_scale_factor(); lost = lambda r: GLib.idle_add(self.lost, r, g["id"]); old = self.reel; old and old.quit()      # the picture stays until the trailer's first one is there
                 if not old: self.frame = self.new = None
                 if due == "still": self.kept = True; self.reel = Still(a.films, GLib.filename_to_uri(os.path.abspath(hero(g)), None), gl, high, self.got, lost)
-                else: uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, gl, high, self.got, lost, loud=FAINT if a.murmur and not a.hushed else 0., speaker=a.speaker)
+                else: uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, gl, high, self.got, lost, loud=FAINT[a.murmur] if a.murmur is not None and not a.hushed else 0., speaker=a.speaker)
                 self.kind = due
         elif key and self.kind != "film": times = [self.at + soon] * bool(still and self.kind is None) + [self.at + a.linger] * bool(film); wait = max(.005, min([.5, *(t - now for t in times)]))
         if a.hoard and g and self.reel and self.kind == "film" and not self.kept and self.begun and now - self.begun > 3: self.kept = True; a.save_soon(a.film_of(g))
@@ -6535,7 +6534,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.trails = s.get("trailers") is True; self.screens = {k for k in s["screens"] if k in FILMABLE} if isinstance(s.get("screens"), list) else set(FILMED); self.backs = {k for k in s["backs"] if k in FILMABLE} if isinstance(s.get("backs"), list) else set(); self.tallies = {k for k in s["tallies"] if k in dict(VIEWS)} if isinstance(s.get("tallies"), list) and set(s["tallies"]) != TALLIED_ONCE else set(TALLIED); self.padmap = {k: v for k, v in s["pad"].items() if k in dict(PAD_FREE) and v in dict(PAD_DOES) and v != k} if isinstance(s.get("pad"), dict) else {}; self.casting = None; self.hoard = s.get("hoard") is not False; self.murmur = s.get("murmur") is True; self.hoarding = False; self.heavy = s.get("heavy") is True; self.shut = {n for n in s["shut"] if isinstance(n, str)} if isinstance(s.get("shut"), list) else set(); self.ready = s.get("ready") is not False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), 1.2); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.screens = {k for k in s["screens"] if k in FILMABLE} if isinstance(s.get("screens"), list) else set(FILMED); self.backs = {k for k in s["backs"] if k in FILMABLE} if isinstance(s.get("backs"), list) else set(); self.tallies = {k for k in s["tallies"] if k in dict(VIEWS)} if isinstance(s.get("tallies"), list) and set(s["tallies"]) != TALLIED_ONCE else set(TALLIED); self.padmap = {k: v for k, v in s["pad"].items() if k in dict(PAD_FREE) and v in dict(PAD_DOES) and v != k} if isinstance(s.get("pad"), dict) else {}; self.casting = None; self.hoard = s.get("hoard") is not False; m = s.get("murmur"); self.murmur = 1 if m is True else m if type(m) is int and 0 <= m < len(FAINT) else None; self.hoarding = False; self.heavy = s.get("heavy") is True; self.shut = {n for n in s["shut"] if isinstance(n, str)} if isinstance(s.get("shut"), list) else set(); self.ready = s.get("ready") is not False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), 1.2); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -7585,11 +7584,11 @@ class Sounds:
         def was(k): d = s.get(k); d = d if isinstance(d, dict) else {}; l = [x for x, _ in STYLES[k]]; return {"on": d.get("on") is True if k in s else CALM and k == "ambience", "loud": d["loud"] if type(d.get("loud")) is int and 0 <= d["loud"] < len(LOUD) else 1, "style": d["style"] if d.get("style") in (*l, "own") else l[0]}
         self.noises = {k: was(k) for k in STYLES}; self.hushed = s.get("muted") is True and self.wanted_any(); self.afar = s.get("afar") is True; self.connect("shutdown", lambda *_: self.hush())
     # --- the mute: one for all of it, and beside that nothing changes
-    def wanted_any(self): return any(d["on"] for d in self.noises.values())
+    def wanted_any(self): return any(d["on"] for d in self.noises.values()) or getattr(self, "murmur", None) is not None      # the trailers' sound behind the games counts: Mute silences it too
     def heard(self, k): return self.noises[k]["on"] and not self.hushed
     def mute(self):
         if not self.wanted_any(): self.say("Sounds are off. You can turn them on in the settings" + self.paren("settings") + ", under Sound", 5); return
-        self.hushed = not self.hushed; self.save(); self.tune(); self.mute_lit(); self.lit(); k = self.plain_key("mute")
+        self.hushed = not self.hushed; self.save(); self.tune(); self.mute_lit(); self.lit(); k = self.plain_key("mute"); self.murmur is None or self.murmur_again()
         if self.hushed: self.say("Sounds muted. " + (f"{k} turns them on again" if k else "The speaker at the top turns them on again"), 4)
         else: self.say("Sounds on", 1.5); self.rung.pop("open", None); self.chime("open")
     def mute_button(self):
@@ -7700,16 +7699,21 @@ class Sounds:
         """k: sounds or ambience. Whatever is new is heard at once, so choosing something takes the mute off."""
         d = self.noises[k]; other = "style" in new and (new["style"] != d["style"] or new["style"] == "own"); d.update(new); self.wished = time.monotonic(); self.hushed = self.hushed and not new.get("on") and self.wanted_any(); self.save(); self.mute_lit(); self.lit(); other and self.chimes and self.chimes.wear(*(self.noises[x]["style"] for x in STYLES)); self.tune(); self.panel.get_visible() or self.say(("Menu sounds: " if k == "sounds" else "Background sound: ") + ("on" if d["on"] else "off"), 2)
         if k == "sounds" and d["on"]: self.rung.pop(example, None); self.chime(example)
+    def switch_murmur(self, n):
+        """How loud the trailers behind the games are: None for silent, or one of FAINT. The one that plays starts again with it."""
+        self.murmur = n; self.save(); self.lit(); self.murmur_again(); self.panel.get_visible() or self.say("Trailers behind the games are silent" if n is None else "Trailers behind the games play their sound", 3)
+    def murmur_again(self): b = getattr(self, "behind", None); b and b.reel and (b.stop(), setattr(b, "key", None), b.look())
     def sound_lines(self, pick, flip, away):
         """The section Sound of the settings: what most people need is loud or soft, and off."""
-        self.louds = {}; loud = lambda k: pick(self.louds.setdefault(k, {}), [("", "Off", "", lambda: self.switch(k, on=False)), *((n, t, "", lambda n=n: self.switch(k, on=True, loud=n)) for n, (t, _) in enumerate(LOUD))])
-        self.hushers = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds and no background" + self.paren("mute"), self.hushers), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Background in other windows", "It goes on while you use something else", flip("Background in other windows", lambda: self.afar, self.switch_afar)), ("Kind of sound", "Deep, wood or glass; hum or air", away("Choose\u2026", self.sound_panel)), ("Your own sounds", "Drag your sound files in", away("Open", self.own_panel))]
+        self.louds = {}; self.murmurs = {}; loud = lambda k: pick(self.louds.setdefault(k, {}), [("", "Off", "", lambda: self.switch(k, on=False)), *((n, t, "", lambda n=n: self.switch(k, on=True, loud=n)) for n, (t, _) in enumerate(LOUD))])
+        self.hushers = flip("Mute", lambda: self.hushed, self.mute); return [("Mute", "No menu sounds, no background and no trailer sound behind the games" + self.paren("mute"), self.hushers), ("Menu sounds", "When you move, choose or go back", loud("sounds")), ("Background", "A calm sound while you look around", loud("ambience")), ("Background in other windows", "It goes on while you use something else", flip("Background in other windows", lambda: self.afar, self.switch_afar)), ("Trailer sound behind the games", "Faintly, while a trailer plays behind the covers", pick(self.murmurs, [("", "Off", "", lambda: self.switch_murmur(None)), *((n, t, "", lambda n=n: self.switch_murmur(n)) for n, (t, _) in enumerate(LOUD))])), ("Kind of sound", "Deep, wood or glass; hum or air", away("Choose\u2026", self.sound_panel)), ("Your own sounds", "Drag your sound files in", away("Open", self.own_panel))]
     def lit(self):
         super().lit(); self.date_fits()
         for k, l in self.louds.items():
             for n, b in l.items(): (b.get_style_context().add_class if n == (self.noises[k]["loud"] if self.noises[k]["on"] else "") else b.get_style_context().remove_class)("on")
+        [(b.get_style_context().add_class if n == ("" if self.murmur is None else self.murmur) else b.get_style_context().remove_class)("on") for n, b in getattr(self, "murmurs", {}).items()]
         [b.set_sensitive(self.wanted_any()) for b in self.hushers]
-    def unlist(self): super().unlist(); self.louds = {}; self.hushers = []
+    def unlist(self): super().unlist(); self.louds = {}; self.murmurs = {}; self.hushers = []
     def sound_panel(self):
         """The kinds of both. What is pressed is heard at once."""
         own = own_sounds(); rows = []
