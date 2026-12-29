@@ -603,6 +603,14 @@ def find_offers(owned=()):
         """Web games that most people have heard of, each on its own website. No list of those can be asked, so they are named here; choosing one opens it alone, filling the screen. The picture is the one its site names for itself; a site that answers no program (agar.io) or names none has just its name."""
         for k, name, page, pic in (("wordle", "Wordle", "https://www.nytimes.com/games/wordle/index.html", 1), ("connections", "Connections", "https://www.nytimes.com/games/connections", 1), ("2048", "2048", "https://play2048.co/", 1), ("tetris", "Tetris", "https://tetris.com/play-tetris", 1), ("agar", "Agar.io", "https://agar.io/", 0), ("slither", "Slither.io", "https://slither.io/", 0), ("paper2", "Paper.io 2", "https://paper-io.com/", 1), ("krunker", "Krunker", "https://krunker.io/", 1), ("venge", "Venge.io", "https://venge.io/", 1), ("skribbl", "skribbl.io", "https://skribbl.io/", 1), ("gartic", "Gartic Phone", "https://garticphone.com/", 1), ("quickdraw", "Quick, Draw!", "https://quickdraw.withgoogle.com/", 1), ("cookie", "Cookie Clicker", "https://orteil.dashnet.org/cookieclicker/", 0), ("alchemy2", "Little Alchemy 2", "https://littlealchemy2.com/", 1), ("linerider", "Line Rider", "https://www.linerider.com/", 1), ("slowroads", "Slow Roads", "https://slowroads.io/", 1), ("minesweeper", "Minesweeper Online", "https://minesweeper.online/", 1), ("lichess", "Lichess", "https://lichess.org/", 1), ("chess", "Chess.com", "https://www.chess.com/play/computer", 1)):
             add("offer:web:known." + k, name, page, None, row="Well-known web games", web=True, **({"shot": page} if pic else {}), **{"from": urllib.parse.urlsplit(page).netloc.removeprefix("www.")})
+    def gamejolt():
+        """Game Jolt's popular games that cost nothing and run on Windows, as its own front page lists them. Its rating says who a game is for: all ages, teens, or adults."""
+        for page in (1, 2, 3):
+            page > 1 and time.sleep(1)
+            for y in gamejolt_ask(f"?section=hot&page={page}").get("games") or []:
+                c, sell, pic = y.get("compatibility") or {}, y.get("sellable") or {}, (y.get("thumbnail_media_item") or {}).get("img_url")
+                if not isinstance(y.get("id"), int) or not (c.get("os_windows") or c.get("os_windows_64")) or sell.get("type") not in ("free", "pwyw") or y.get("has_adult_content") or y.get("canceled") or not re.fullmatch(r"[\w-]{1,80}", str(y.get("slug") or "")): continue
+                add(f"offer:gamejolt:{y['id']}", " ".join(str(y.get("title") or "").split())[:120], f"https://gamejolt.com/games/{y['slug']}/{y['id']}", pic if isinstance(pic, str) and re.fullmatch(r"https://i\.gjcdn\.net/[^\s\"<>]{1,300}\.(?:png|jpe?g)", pic, re.I) else None, row="Popular on Game Jolt", age={1: 0, 2: 13, 3: 17}.get(y.get("tigrs_age")), **{"from": "Game Jolt"})
     def ubisoft():
         """Ubisoft's games that cost nothing and aren't free on Steam as well. It publishes no list to ask either: they are named here, and choosing one opens its page at Ubisoft."""
         for k, name, page in (("trackmania", "Trackmania", "https://www.ubisoft.com/en-us/game/trackmania/trackmania"), ("siege", "Tom Clancy's Rainbow Six Siege", "https://www.ubisoft.com/en-us/game/rainbow-six/siege")): add("offer:ubisoft:" + k, name, page, None, row="Free from Ubisoft", shot=page, **{"from": "Ubisoft"})
@@ -636,7 +644,7 @@ def find_offers(owned=()):
             if o.get("deal") and ages.get(o.get("look")) is not None: o["age"] = ages[o["look"]]
     def bundles():
         for u, name, says, pic in humble_bundles(web("https://www.humblebundle.com/bundles", 3 << 20).decode("utf-8", "replace")): add("offer:bundle:" + u, name, "https://www.humblebundle.com/games/" + u, pic and pic + "?w=600", deal=True, price=says or "Pay what you want", row="Bundles at Humble Bundle", **{"from": "Humble Bundle"})
-    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, known, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((riot, ea, ubisoft) if SYS != "linux" else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io")), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 30, f"{r} to play in the browser", True))) for g, r in (("platformer", "Platformers"), ("puzzle", "Puzzle games"), ("action", "Action games"), ("adventure", "Adventures"), ("strategy", "Strategy games"), ("racing", "Racing games")))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    for job in (epic, lambda: steam(False), lambda: steam(True), bundles, sales, known, *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((riot, ea, ubisoft) if SYS != "linux" else ()), *((gamejolt,) if SYS == "win" else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 24, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"), ("rpg", "role-playing games"), ("shooter", "shooters"), ("strategy", "strategy games"), ("racing", "racing games"))), lambda: (time.sleep(2), itch("tag-demo", True, 36, "Demos on itch.io")), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 30, f"{r} to play in the browser", True))) for g, r in (("platformer", "Platformers"), ("puzzle", "Puzzle games"), ("action", "Action games"), ("adventure", "Adventures"), ("strategy", "Strategy games"), ("racing", "Racing games")))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
@@ -1032,6 +1040,44 @@ def gamejolt_games():
             had.add(n); slug = g.get("slug") if isinstance(g.get("slug"), str) and re.fullmatch(r"[\w-]{1,80}", g.get("slug")) else "x"; art = g.get("img_thumbnail") if str(g.get("img_thumbnail") or "").startswith("https://") else ""
             return installed_game("gamejolt:" + n, name, "Game Jolt", ["open", os.path.normpath(x)] if SYS == "mac" else ["open", os.path.normpath(x), "", os.path.normpath(os.path.dirname(x))], d, alone=True, page=f"https://gamejolt.com/games/{slug}/{n}", art=art)
         yield from each(listed(f), make)
+GJ_API = "https://gamejolt.com/site-api/web/discover/games/"
+def gamejolt_ask(path, post=False):
+    """What Game Jolt's website itself asks its server, which answers anybody."""
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(GJ_API + path, data=b"{}" if post else None, headers={"User-Agent": "game-launcher/" + VERSION, "Content-Type": "application/json"}), timeout=15) as r: d = json.loads(r.read(4 << 20).decode("utf-8", "replace"))
+    return d.get("payload") if isinstance(d, dict) and isinstance(d.get("payload"), dict) else {}
+def gamejolt_file(n):
+    """(number of the file, its name, its size) of a Game Jolt game's newest download for Windows that is a plain zip, or None: an installer, or another kind of archive, is left to its page."""
+    best = None
+    for b in gamejolt_ask(f"overview/{int(n)}").get("builds") or []:
+        p = b.get("primary_file") if isinstance(b, dict) else None
+        if not isinstance(p, dict) or b.get("type") != "downloadable" or not (b.get("os_windows") or b.get("os_windows_64")) or b.get("is_installer") or b.get("status") != "active": continue
+        name = os.path.basename(str(p.get("filename") or "")); size = p.get("filesize"); size = int(size) if str(size).isdigit() else 0
+        if isinstance(b.get("id"), int) and re.fullmatch(r"[^\\/:*?\"<>|\x00-\x1f]{1,150}\.zip", name, re.I) and 0 < size < 60 << 30 and (not best or (b.get("added_on") or 0) > best[3]): best = (b["id"], name, size, b.get("added_on") or 0)
+    return best[:3] if best else None
+def bring_file(url, to, size, tell=lambda part: None, came=""):
+    """Download a file to this place, by another name until all of it is here. size: what it must come to. came: its page, noted on the file the way a web browser does, so that the game in it is known to be from there."""
+    import urllib.request
+    part = to + ".part"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=30) as r, open(part, "wb") as o:
+            got = 0
+            while True:
+                d = r.read(1 << 18)
+                if not d: break
+                got += len(d)
+                if got > size: raise OSError(0, "The download is larger than its page says")
+                o.write(d); tell(got / size)
+        if got != size: raise OSError(0, "The download broke off")
+        os.replace(part, to)
+    except BaseException:
+        try: os.remove(part)
+        except OSError: pass
+        raise
+    if SYS == "win" and came:
+        try:
+            with open(to + ":Zone.Identifier", "w", encoding="utf-8", newline="\r\n") as z: z.write(f"[ZoneTransfer]\nZoneId=3\nReferrerUrl={came}\nHostUrl={url}\n")
+        except OSError: pass
 def gamejolt_downloads():
     """Games downloaded from Game Jolt's website and unpacked beside the download: Windows notes on the zip file where it came from. Called like its page until the artwork program has read that, or like its folder where the note has no page."""
     if SYS != "win": return
@@ -4358,7 +4404,7 @@ class Deeds(Gtk.Box):
         """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
         g = g or self.who()
         if not g: return
-        b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
+        b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") or SYS == "win" and g["id"].startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
         sale = (tuple(g["tag"]) if g.get("tag") else None, g.get("rate") if g["group"] in ASIDE else None, weigh(g) if g["group"] in ASIDE else 0) if getattr(self, "priced", True) else (None, None, 0)      # a sale's price and what players say, beside the buttons: in List the page has them already
         if sale != getattr(self, "sale_", (None, None, 0)):
             self.sale_ = sale; hasattr(self, "sale") and self.sale.destroy(); q = self.sale = Gtk.Box(spacing=14, valign=Gtk.Align.CENTER, no_show_all=True); self.pack_start(q, False, False, 0); self.reorder_child(q, 0)
@@ -5069,7 +5115,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Install" if g.get("get") or g.get("fetch") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Install" if g.get("get") or g.get("fetch") or SYS == "win" and i.startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [("Uninstall…", lambda: self.epic_uninstall(g))] if i.startswith("epic:") and SYS == "win" else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
@@ -5455,6 +5501,29 @@ class Updates:
             if not st["seen"] and time.monotonic() - began > 180: self.removing = None; return False      # nobody said yes to Steam
             return True
         threading.Thread(target=weigh, daemon=True).start(); GLib.timeout_add(700, watch)
+    def gamejolt_install(self, g):
+        """A free game from Game Jolt: its download is fetched here, into Downloads, where it is then found as that game. No web browser. A game whose download isn't a plain zip opens its page instead."""
+        if getattr(self, "bringing", None): self.say(f"{self.bringing} is still being downloaded"); return
+        self.bringing = g["name"]; self.say(f"Looking up {g['name']} on Game Jolt\u2026", 20); last = [0.]; n = int(g["id"].rsplit(":", 1)[1])
+        def end(text, page=False):
+            self.bringing = None; self.say(text, 9)
+            if page: show(g["page"])
+            else: unpacked.at = -999.; self.refresh()
+        def work():
+            try:
+                f = gamejolt_file(n)
+                if not f: GLib.idle_add(end, f"{g['name']} has no plain download for Windows. Its page opens in your web browser", True); return
+                home = HOME + "/Downloads"; os.makedirs(home, exist_ok=True); stem, to = f[1][:-4], f"{home}/{f[1]}"; k = 1
+                while os.path.exists(to): k += 1; to = f"{home}/{stem} ({k}).zip"
+                if shutil.disk_usage(home).free < f[2] * 2.2 + (1 << 30): GLib.idle_add(end, f"{g['name']} needs {room(int(f[2] * 2.2))} and this drive hasn't that much free", True); return
+                u = gamejolt_ask(f"builds/get-download-url/{f[0]}", True).get("url")
+                if not isinstance(u, str) or not re.match(r"https://[\w.-]*gamejolt\.net/", u): raise OSError(0, "Game Jolt gave no address for it")
+                def tell(part):
+                    if time.monotonic() - last[0] > .5: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Downloading {g['name']} \u00b7 {int(part * 100)}% of {room(f[2])}", 20)
+                bring_file(u, to, f[2], tell, g["page"])
+                GLib.idle_add(end, f"{g['name']} is in your games, under Game Jolt. It is unpacked the first time you play it" if zip_game(to) else f"{g['name']} was downloaded to Downloads, but no game that All Games knows how to start is in it")
+            except (OSError, ValueError) as e: GLib.idle_add(end, f"{g['name']} couldn't be downloaded: {getattr(e, 'strerror', None) or getattr(e, 'reason', None) or 'Game Jolt did not answer'}. Its page opens in your web browser", True)
+        threading.Thread(target=work, daemon=True).start()
     def unzip(self, g):
         """A game that is still in its zip: unpacked into the PC games folder, shown as it goes, then started."""
         if getattr(self, "unzipping", None): self.say(f"{self.unzipping} is still being unpacked"); return
@@ -9448,7 +9517,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); captioned(b, "Add game"); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
         b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); captioned(b, "Find art"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); captioned(b, "Covers"); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0)
-        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
+        self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Exit"); b.add(emblem("close", 22)); captioned(b, "Exit"); self.tip(b, lambda: "Exit: close All Games"); b.connect("clicked", lambda *_: self.win.close()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); captioned(b, "Random"); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
         self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
@@ -10272,6 +10341,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             try: spawn(g["cmd"]); self.say(f"{g['fetch']} opens to install {g['name']}. Come back here when it is done", 8)
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
             return
+        if g["id"].startswith("offer:gamejolt:") and SYS == "win": self.gamejolt_install(g); return
         if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
         if g.get("web") and g["id"].startswith("own:"):
             b = app_browser()
