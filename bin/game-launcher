@@ -4907,15 +4907,14 @@ class Extras:
             ("Clock", "At the top right", pick(self.binder, [(k, {"": "Like the system"}.get(k, n), "", lambda k=k: self.set_clock(k)) for k, n in CLOCKS])),
             ("Your own theme", "Starts from the present theme", away("Customize\u2026", self.customize)),
             ("Screensaver", "Your games drift by when you're away", away(dict(RESTS)[self.rest] + "\u2026", self.saver_panel))]
+        if k == "accounts": return self.account_lines(button, away)
         if k == "sound": return self.sound_lines(pick, flip, away)
         if k == "games": top = brief(rom_folder()); return [("Sort by", "In every view", pick(self.orders, [(k, n, "", lambda k=k: self.arrange(k)) for k, n in ORDERS])),
             *([("Emulators", "The programs that play console games", away("Get one\u2026", self.emulators_panel))] if SYS == "win" and winget() else []),
             ("ROMs folder", top if len(top) < 38 else "\u2026" + top[-36:], [button("Open", "Shows it in your files", lambda: (self.panel.close(), self.open_roms())), *away("Change\u2026", self.roms_panel)]),
             *([("Tabs at the top", f"{len(self.shut)} {'is' if len(self.shut) == 1 else 'are'} put away: " + ", ".join(sorted(self.shut)), [button("Show all", "", self.open_tabs)])] if self.shut else []),
             ("Save syncing", "Emulator saves on your other computers", away("Set up\u2026", self.saves_panel)),
-            ("Accounts", "Sign in to your game stores, if you like", away("Stores\u2026", self.accounts_panel)),
             ("Achievements under the game's name", (lambda l: "In no view" if not l else "In " + (", ".join(l) if len(l) < 3 else f"{len(l)} views"))([n for v, n in VIEWS if v in self.tallies and v != "wheel"]), away("Views\u2026", self.tally_panel)),
-            ("Achievements", "RetroAchievements, for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)),
             ("Look up details online", "Descriptions, genres, years and trailers, once per game", flip("Look up details online", lambda: self.online, self.switch_details)),
             ("Find covers and pictures by itself", "They take about 1 MB of disk space per game", flip("Find covers and pictures by itself", lambda: self.fetch, self.switch_fetch)),
             *([("Steam friends button", "At the top. It opens your friends list in Steam", flip("Steam friends button", lambda: self.friends, self.switch_friends))] if has_steam() else []),
@@ -4953,7 +4952,7 @@ class Extras:
     def settings(self, k=None):
         """The settings, at section k or where they were left. LB and RB, or Tab, go to the next section."""
         self.settle(); p = self.panel; p.home = None; self.chosen_part = k = k or self.chosen_part; names = list(SHEETS); p.shut(); top = []
-        for n in names: b = worded(Gtk.Button(), {"looks": "palette", "sound": "volume_up", "games": "videogame_asset", "more": "tune"}[n], SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
+        for n in names: b = worded(Gtk.Button(), {"looks": "palette", "sound": "volume_up", "games": "videogame_asset", "accounts": "group", "more": "tune"}[n], SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
         rows = self.chapter(k)
         for name, about, l in rows:
             l[0].text, l[0].about = name, about
@@ -6206,19 +6205,20 @@ class Achievements:
             u = w.a["icon"] if w.a["got"] else w.a["gray"] or w.a["icon"]; u and BADGE.ask(lambda u=u: badge(u, 0) if on() else None, lambda _: None, True)
         self.panel.keys.set_text("Page Up and Down for bigger steps, Esc to go back"); self.panel.pads.set([(("l2", "r2"), "Bigger steps"), (("back",), "Back")], self.kind); box = self.panel.card.get_child(); box.add(bar); box.reorder_child(bar, 2); bar.show()
     # --- the account
-    def accounts_panel(self):
+    def account_lines(self, button, away):
         """Settings, Accounts: each game store's own program on this computer, with what All Games sees of it and a button that opens it to sign in. Nobody has to: All Games asks for no account itself and never sees a password; what a store's program knows once somebody is signed in to it shows up here."""
-        rows = []; missing = []; opened = [False]
+        lines = [("Signing in is up to you", "Sign in inside a store's own program and its games show up here. All Games never sees a password", [button("Look again", "Looks for games once more", self.refresh)])]; missing = []
         def go(n, u):
-            try: spawn(["open", u]); opened[0] = True; self.panel.tell(f"{n} opens. Sign in there if you like, then come back here: its games are looked for again.")
-            except OSError as e: self.panel.tell(f"{n} couldn't open: {e.strerror}.")
+            try: spawn(["open", u]); self.say(f"{n} opens. Sign in there if you like, then come back: its games are looked for again", 8); GLib.timeout_add_seconds(45, lambda: (self.win and self.refresh()) and False)
+            except OSError as e: self.say(f"{n} couldn't open: {e.strerror}.", 5)
         for n, u in DOORS.items():
             if n == "Game Jolt": continue
             here = sum(1 for g in self.games if g["group"] == n and not g.get("door")); more = sum(1 for g in self.games if g["group"] == WAITING and (g.get("fetch") == n or n == "Steam" and g.get("get")))
             if not door(n) and not here: missing.append(n); continue
-            b = self.update_choice("See your purchases" if u.startswith("https://") else f"Open {n}", lambda n=n, u=u: go(n, u)); b.head = n + "  \u00b7  " + (" and ".join(x for x in (here and f"{here} game{'s' * (here != 1)} here", more and f"{more} not installed") if x) or "no games found yet"); rows.append([b])
-        note = "This is up to you. All Games asks for no account and never sees a password. Sign in inside a store's own program, and the games you have there show up here, also the ones that aren't installed." + (f"\n\nNot on this computer: {', '.join(missing)}." if missing else "")
-        self.panel.open("Accounts", rows + [[self.update_choice("Close", self.panel.close)]], note, wide=560, after=lambda: opened[0] and self.refresh())
+            lines.append((n, " and ".join(x for x in (here and f"{here} game{'s' * (here != 1)} here", more and f"{more} not installed") if x) or "No games found yet", [button("Your purchases" if u.startswith("https://") else "Open", f"Opens {n}", lambda n=n, u=u: go(n, u))]))
+        lines.append(("RetroAchievements", "Achievements for emulator games", away("Your account\u2026" if self.login else "Sign in\u2026", self.ra_panel)))
+        if missing: lines.append(("Not on this computer", ", ".join(missing), [button("Look again", "Looks for games once more", self.refresh)]))
+        return lines
     def ra_panel(self):
         """The user's own name and web API key. Only the user can enter them; they are never looked for anywhere."""
         self.menu.popdown(); self.settle(); p = self.panel; site = ("Open the website", lambda: (show(RA_SITE + "/settings"), self.say("Opening retroachievements.org\u2026", 3)))
@@ -8434,7 +8434,7 @@ class Saver(Gtk.EventBox):
             W_, H_ = (v * q["scale"] / n * h for v in q["s"][:2]); c.save(); c.translate(w / 2 + q["x"] / n * h - W_ / 2, h / 2 - q["y"] / n * h - H_); c.scale(W_ / p.get_width(), H_ / p.get_height()); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.paint_with_alpha(q["light"] * q["alpha"]); c.restore()
         c.pop_group_to_source(); c.paint_with_alpha(max(0., min(1., self.fade))); return True
 
-SHEETS = {"looks": "Looks", "sound": "Sound", "games": "Games", "more": "General"}
+SHEETS = {"looks": "Looks", "sound": "Sound", "games": "Games", "accounts": "Accounts", "more": "General"}
 RESTS = (0, "Off"), (2, "2 minutes"), (5, "5 minutes"), (10, "10 minutes"); SCENES = ("wall", "Wall"), ("wide", "Wide pictures"), ("films", "Trailers")
 class Night:
     """Part of the launcher: the screensaver's settings, and the full screen."""
