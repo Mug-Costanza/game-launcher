@@ -7081,6 +7081,10 @@ def look_films(games, web):
             t = store_film(x); t and out[i].update(trailer=t); t = words((x.get("basic_info") or {}).get("short_description"), 700); t and not web.get(i, {}).get("text") and out[i].update(text=t, source="Steam")
     for g in games:
         i = g["id"]; x = mine.get(i, {}); f = out[i].get("trailer") or next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
+        if f and (g.get("msid") or g["group"] == "Microsoft Store"):         # a game from Microsoft's store: its own trailer first, Steam's only if it has none
+            try: own = ms_film(g)
+            except OSError: own = ""
+            if own: out[i].pop("trailer", None); out[i]["msfilm"] = own; continue
         if f: out[i]["trailer"] = f; continue
         if not g.get("system") and g["group"] not in (FREE, DEMOS, DEALS, WEB):                    # not in Steam's store: Microsoft's has trailers too (Minecraft, Fortnite)
             try: f = ms_film(g)
