@@ -6343,7 +6343,7 @@ class Still(Reel):
         return True
 class Behind:
     """The chosen game's trailer behind the words in List and Spotlight, in place of its wide picture: only if that is switched on, once the choice has rested for a moment, and while nothing else goes on."""
-    COME, GO = .5, .18
+    GO = .18; COME = property(lambda self: .5 if self.kind == "film" else .3)      # a picture is there at once, so it comes sooner than a trailer
     def __init__(self, app): self.app = app; self.kind = None; self.key = self.reel = self.frame = self.id = self.new = self.kept = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
     def fitting(self):
         """Its newest picture. None while it is one for the other way of drawing: from List to a view with OpenGL, or back, the last one is still there for a moment."""
@@ -6372,7 +6372,7 @@ class Behind:
         if not self.app.trails and not self.app.backs and not self.key or not hasattr(self.app, "saver"): return
         a = self.app; g = self.game(); key = (g["id"], a.view) if g and self.free() else None; now = time.monotonic(); self.timer and GLib.source_remove(self.timer); self.timer = 0
         if key != self.key: self.stop(); self.key = key; self.at = now; self.kind = None
-        still = bool(key) and self.pictured(g); film = bool(key) and self.filmy(g); soon = min(.6, a.linger)
+        still = bool(key) and self.pictured(g); film = bool(key) and self.filmy(g); soon = min(.25, a.linger)      # long enough that passing by a game reads nothing, short enough not to feel like waiting
         due = "film" if film and now > self.at + a.linger - .005 else "still" if still and self.kind is None and now > self.at + soon - .005 else None; wait = .5
         if key and due and due != self.kind:
             if a.down or a.pad.timer or a.pad.pulled: wait = .15              # a direction is held, at the end of the list
@@ -8668,7 +8668,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def wanted_here(self):
         """The games of the open tab that the search finds, before any filter."""
         words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
-        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden")) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
+        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden")) and (g["group"] != "Emulators" or n != "All" or bool(words)) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
         order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
