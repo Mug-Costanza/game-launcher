@@ -5236,13 +5236,13 @@ class Updates:
     def unzip(self, g):
         """A game that is still in its zip: unpacked into the PC games folder, shown as it goes, then started."""
         if getattr(self, "unzipping", None): self.say(f"{self.unzipping} is still being unpacked"); return
-        self.unzipping = g["name"]; self.say(f"Unpacking {g['name']}\u2026"); last = [0.]
+        self.unzipping = g["name"]; to = f"{pc_home()}/{tidy_name(g['name'])}"; to = to.replace("/", "\\") if SYS == "win" else to; self.say(f"Unzipping {g['name']} into {to}\u2026"); last = [0.]
         def tell(part):
-            if time.monotonic() - last[0] > .25: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Unpacking {g['name']} \u00b7 {int(part * 100)}%")
+            if time.monotonic() - last[0] > .25: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Unzipping {g['name']} into {to} \u00b7 {int(part * 100)}%")
         def ready(exe, why):
             self.unzipping = None
             if why: self.say(why + ".", 8); return
-            g.pop("zipped"); g.pop("stray", None); g.update(file=exe, cmd=["open", os.path.normpath(exe), "", os.path.normpath(os.path.dirname(exe))], folder=os.path.dirname(exe), alone=True); pc_folder.at = -99.; unpacked.at = -999.; self.start(g)
+            g.pop("zipped"); g.pop("stray", None); g.update(file=exe, cmd=["open", os.path.normpath(exe), "", os.path.normpath(os.path.dirname(exe))], folder=os.path.dirname(exe), alone=True); pc_folder.at = -99.; unpacked.at = -999.; self.start(g); self.say(f"{g['name']} was unzipped into {to}. Starting it\u2026", 8)
         def work():
             try: exe = unpack_game(g["file"], g["zipped"], g["name"], tell); GLib.idle_add(ready, exe, "")
             except OSError as e: GLib.idle_add(ready, None, e.strerror or f"{g['name']} couldn't be unpacked")
