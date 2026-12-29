@@ -20,7 +20,15 @@ PARTS = {"p": "cover", "": "wide picture", "_hero": "banner", "_logo": "logo"}  
 
 class Offline(Exception): pass
 def fetch(url, limit=12 << 20, **headers):
-    """The bytes at an address, None if there is nothing there, Offline if the site can't be reached."""
+    """The bytes at an address, None if there is nothing there, Offline if the site can't be reached. A store's answer is kept while this runs: a game's cover and its wide picture ask the same questions."""
+    k = (url, limit, *sorted(headers.items()))
+    if k not in fetch.had:
+        d = asked(url, limit, **headers)
+        if d is not None and len(d) > 1 << 20: return d
+        len(fetch.had) > 400 and fetch.had.clear(); fetch.had[k] = d
+    return fetch.had[k]
+fetch.had = {}
+def asked(url, limit=12 << 20, **headers):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-artwork/1.0", **headers}), timeout=20) as r: return r.read(limit)
     except urllib.error.HTTPError as e:
@@ -194,15 +202,15 @@ def emulator_art(e):
         if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and "emulat" in str(p.get("description") or "").lower() and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
     return []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
-def find(e):
-    """All matches, best first. Only exact titles count: no picture is better than the wrong one."""
+def find(e, quick=False):
+    """All matches, best first. Only exact titles count: no picture is better than the wrong one. quick: Microsoft's store, which takes seconds to answer, is only asked if nobody before it has a cover."""
     out, broken, own = [], None, []
     if e["group"] == "Emulators": return emulator_art(e)
     try: own = itch_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
     for source in ((libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (steam_store, steamgriddb, own_store) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # itch.io's own covers are wide and small, and GOG's are 342 wide: a larger box from Steam first
-        try: out += source(e)
+        try: out += [] if quick and source is ms_store and any(m.get("p") for m in out) else source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
     out += own
@@ -216,11 +224,11 @@ def find(e):
 
 def get_picture(url):
     """The picture's bytes. The box art server sometimes lacks a new one that the project's GitHub copy has; there a file can also just name another."""
-    d = fetch(url); top = "https://thumbnails.libretro.com/"
+    d = asked(url); top = "https://thumbnails.libretro.com/"
     if d or not url.startswith(top): return d
     repo, kind, name = url[len(top):].split("/"); raw = "https://raw.githubusercontent.com/libretro-thumbnails/" + urllib.parse.unquote(repo).replace(" ", "_") + f"/master/{kind}/"
     for _ in range(2):
-        d = fetch(raw + name)
+        d = asked(raw + name)
         if not d or len(d) > 300: return d
         name = urllib.parse.quote(os.path.basename(d.decode("utf-8", "replace").strip()))
     return None
@@ -267,10 +275,10 @@ def padded(cover, head):
 def unpad(cover, head):
     """Only the wide picture, in its own shape."""
     w = cover.get_width(); return cover.new_subpixbuf(0, round(cover.get_height() * .1467) + 1, w, round(w * head.get_height() / head.get_width()) - 2).copy()
-def tidy(say):
-    """Cut the blur off such covers. Only the launcher's copy changes."""
+def tidy(say, all_=None):
+    """Cut the blur off such covers. Only the launcher's copy changes. all_: the games, where they were just listed."""
     done = []
-    for e in entries():
+    for e in all_ or entries():
         own = L.own_file(e["id"]); head = os.path.join(os.path.dirname(e["cover"] or ""), "header.jpg")
         if not e["id"].startswith(("steam:", "getsteam:")) or os.path.exists(own) or not os.path.basename(e["cover"] or "").startswith("library_600x900") or not os.path.exists(head): continue
         try:
@@ -292,10 +300,10 @@ def lacks_wide(e, force, state, key_time):
     """Whether a wide picture is looked for now, and whether there is only a screenshot so far: then a new key may find something better."""
     tried = state.setdefault("wide", {}); to = L.wide_file(e["id"]); small = os.path.exists(to) and state.setdefault("scenes", {}).get(e["id"]) == os.path.getmtime(to)
     return not (e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time), small
-def widen(say, force, state, key_time, step=lambda: None):
+def widen(say, force, state, key_time, step=lambda: None, all_=None):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
     tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
-    for e in entries():
+    for e in all_ or entries():
         if not force and not L.may_fetch(): break
         if e["group"] == "Emulators": continue
         to = L.wide_file(e["id"]); due, small = lacks_wide(e, force, state, key_time)
@@ -353,13 +361,13 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
         if not e["missing"]: continue
         if lately(e): left.append(e["name"]); continue
         say(f"Looking for {e['name']}\u2026"); step()
-        try: ok = any(put(e, m) for m in find(e)[:3])                       # stops at the first one that works
+        try: first = find(e, True)[:3]; ok = any(put(e, m) for m in first) or any(put(e, m) for m in [m for m in find(e) if m not in first][:3])      # stops at the first one that works; all the stores only if the quick ones had nothing that could be used
         except Offline as x: broken = x; left.append(e["name"]); continue
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); tried.pop(e["id"], None)
         else: left.append(e["name"])
         if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
-    added += tidy(say); all_ = entries(); ahead(sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    added += tidy(say, None if added else all_); all_ = entries() if added else all_; had = len(added); ahead(sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
     for e in all_:
         if broken or not go(): break
         if not blurry(e): continue
@@ -369,7 +377,7 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
         if ok: added.append(e["name"]); soft.pop(e["id"], None)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
-    if not broken and go(): ahead(sum(lacks_wide(e, force, state, key_time)[0] for e in entries())); widen(say, force, state, key_time, step)
+    if not broken and go(): all_ = entries() if len(added) > had else all_; ahead(sum(lacks_wide(e, force, state, key_time)[0] for e in all_)); widen(say, force, state, key_time, step, all_)
     far(max(at), max(at)); write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; } button:checked { background: #dfe2e7; } button:checked label { color: #111316; font-weight: bold; } stackswitcher button { margin: 0 4px; }

@@ -446,7 +446,7 @@ def home(g):
     return (g.get("fetch") or "Steam") if g["group"] == WAITING else (g.get("source") or g["group"]) if g["group"] in (FREE, DEMOS) else g["group"]
 def steam_uninstalled():
     """Steam's games that this user has but didn't install, as the section "Not installed": choosing one asks Steam to install it. They are in no other section and in no search outside their own."""
-    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a, row="In Steam") for a, name in steam_library())
+    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a, look=a, row="In Steam") for a, name in steam_library())
 # --- games to get for nothing, and demos: two sections of their own, filled once a day from what Steam, Epic and itch.io say openly. Nothing is bought or signed in to here: Steam installs its own, the others open their page.
 FREE, DEMOS = "Free games", "Demos"; ASIDE = (WAITING, FREE, DEMOS); OFFERS = DATA + "/offers.json"; OFFER_ART = DATA + "/offers"      # ASIDE: sections whose games are in no other section and in no search outside their own
 def offer_art(i): return f"{OFFER_ART}/{hashlib.sha1(i.encode()).hexdigest()[:20]}"
@@ -472,7 +472,7 @@ def find_offers(owned=()):
         for i in (json.loads(web("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + urllib.parse.quote(json.dumps(q)))).get("response") or {}).get("store_items") or []:
             a = i.get("assets") or {}; pic = a.get("library_capsule_2x") or a.get("library_capsule") or a.get("header"); n = i.get("appid"); p = i.get("platforms") or {}
             if not isinstance(n, int) or n in owned or (i.get("related_items") or {}).get("parent_appid") in owned or not (p.get("mac") if SYS == "mac" else p.get("windows") or p.get("steamos_linux")) or set(i.get("content_descriptorids") or ()) & {3, 4}: continue
-            add(f"offer:{'demo' if demos else 'steam'}:{n}", str(i.get("name") or "").replace("\u2122", "").replace("\u00ae", ""), f"https://store.steampowered.com/app/{n}", "https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", pic) if pic and a.get("asset_url_format") else None, get=n, demo=demos, row="Popular demos on Steam" if demos else "Free to play on Steam", wide="https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", a["library_hero"]) if a.get("library_hero") and a.get("asset_url_format") else None, look=(i.get("related_items") or {}).get("parent_appid") or n, **{"from": "Steam"})      # look: a demo's trailer is with the full game
+            add(f"offer:{'demo' if demos else 'steam'}:{n}", str(i.get("name") or "").replace("\u2122", "").replace("\u00ae", ""), f"https://store.steampowered.com/app/{n}", "https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", pic) if pic and a.get("asset_url_format") else None, art2="https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", a["header"]) if a.get("header") and pic != a["header"] and a.get("asset_url_format") else None, get=n, demo=demos, row="Popular demos on Steam" if demos else "Free to play on Steam", wide="https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", a["library_hero"]) if a.get("library_hero") and a.get("asset_url_format") else None, look=(i.get("related_items") or {}).get("parent_appid") or n, **{"from": "Steam"})      # look: a demo's trailer is with the full game
     def epic():
         when = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp(); now = time.time()
         for e in json.loads(web("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US"))["data"]["Catalog"]["searchStore"]["elements"]:
@@ -482,7 +482,7 @@ def find_offers(owned=()):
             add("offer:epic:" + str(e["id"]), e.get("title"), f"https://store.epicgames.com/en-US/p/{slug}" if slug else "https://store.epicgames.com/en-US/free-games", next((pics[k] for k in ("OfferImageTall", "DieselStoreFrontTall", "Thumbnail", "OfferImageWide") if pics.get(k)), None), until=min(when(o["endDate"]) for o in live), row="Free on Epic Games", wide=pics.get("OfferImageWide") or pics.get("DieselStoreFrontWide"), **{"from": "Epic Games"})
     def itch(path, demos, most, row):
         kind = {"win": "windows", "mac": "osx", "linux": "linux"}[SYS]; n = 0
-        for x in ET.fromstring(web(f"https://itch.io/games/top-rated/free/{path}/platform-{kind}.xml")).iter("item"):
+        for x in ET.fromstring(web(f"https://itch.io/games/top-rated/free/{path}/platform-{kind}.xml" if path.startswith("genre-") else f"https://itch.io/games/top-rated/free/platform-{kind}/{path}.xml")).iter("item"):
             name = html.unescape(x.findtext("plainTitle") or "").replace("\u200b", "").strip(); m = re.fullmatch(r"https://([\w-]+)\.itch\.io/([\w-]+)/?", (x.findtext("link") or "").strip())
             if m and name and n < most: n += bool(add(f"offer:itch:{m[1]}.{m[2]}", name, m[0], x.findtext("imageurl"), demo=demos, row=row, **{"from": "itch.io"}))
     def microsoft():
@@ -495,19 +495,19 @@ def find_offers(owned=()):
     def blizzard():
         """Windows, with Battle.net installed: the games it has let everyone play for nothing for years. It publishes no list to ask, so they are named here; choosing one opens Battle.net at it."""
         for k in "prometheus hs_beta s2 heroes anbs gryphon s1".split(): add("offer:battlenet:" + k, {"prometheus": "Overwatch 2", "s1": "StarCraft: Remastered"}.get(k, BLIZZARD[k][1]), "battlenet://" + BLIZZARD[k][0], None, row="Free in Battle.net", **{"from": "Battle.net"})
-    for job in (epic, lambda: steam(False), lambda: steam(True), *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    for job in (epic, lambda: steam(False), lambda: steam(True), *((microsoft,) if SYS == "win" else ()), *((blizzard,) if SYS == "win" and opens("battlenet") else ()), *((lambda g=g, r=r: (time.sleep(2 * (g != "platformer")), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
     os.makedirs(OFFER_ART, exist_ok=True); keep = set()
     def cover(o):
-        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art = o.pop("art"); part = f"{to}.{threading.get_ident()}"
+        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art, art2 = o.pop("art"), o.pop("art2", None); part = f"{to}.{threading.get_ident()}"
         if art and art.startswith("https://") and not os.path.exists(to):
             try:
                 d = web(art, 3 << 20); open(part, "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(part)      # some are 600 KB each, or move: one still picture, no higher than a cover is shown
                 if p.get_height() > 640: p = p.scale_simple(max(1, p.get_width() * 640 // p.get_height()), 640, GdkPixbuf.InterpType.BILINEAR)
                 p.savev(part, "jpeg", ["quality"], ["88"]); os.replace(part, to)
-            except (OSError, ValueError, GLib.Error) as e: print("offers:", repr(e)[:120], file=sys.stderr); os.path.exists(part) and os.remove(part)
+            except (OSError, ValueError, GLib.Error) as e: os.path.exists(part) and os.remove(part); cover({"id": o["id"], "art": art2}) if art2 else print("offers:", repr(e)[:120], file=sys.stderr)      # Steam names an upright cover for some demos that isn't there: then its wide one
     import concurrent.futures
     with concurrent.futures.ThreadPoolExecutor(6) as pool: list(pool.map(cover, list(out.values())))      # six at a time: one after another they take a minute
     [os.remove(f"{OFFER_ART}/{x}") for x in os.listdir(OFFER_ART) if x not in keep]
@@ -6213,10 +6213,22 @@ def save_film(G, uri, on):
     to = saved_at(uri); parts = [f"{to}.{n}" for n in ("video", "audio", "whole")]; had = 0
     if shutil.disk_usage(HOME).free < 5 * 10 ** 9: return False                # never the last of the disk
     os.makedirs(HOARD, exist_ok=True); drop_oldest(HOARDED)
+    line = {}                                                                 # one connection to each server, kept open: a trailer comes in about 60 pieces, and every new connection takes 60 ms
+    def again(u):
+        import http.client; s = urllib.parse.urlsplit(u)
+        for turn in range(2):
+            c = line.get(s.netloc) or line.setdefault(s.netloc, http.client.HTTPSConnection(s.netloc, timeout=20))
+            try:
+                c.request("GET", s.path + ("?" + s.query) * bool(s.query), headers={"User-Agent": "game-launcher/" + VERSION}); r = c.getresponse()
+                if r.status == 200: return r
+                r.read(); raise OSError(f"answered {r.status}")
+            except (http.client.HTTPException, ConnectionError) as e:        # the server closed it meanwhile: once more, on a new one
+                c.close(); line.pop(s.netloc, None)
+                if turn: raise OSError(str(e))
     def fetch(u, f):
         nonlocal had
         far = u.startswith(ARCHIVE); u = landed_at(u) if far else u
-        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20) as i:
+        with (again(u) if not far and u.startswith("https://") else urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20)) as i:
             if far and int(i.headers.get("Content-Length") or 0) > EACH: raise ValueError("too large")
             while b := i.read(1 << 18):
                 had += len(b)
@@ -6251,6 +6263,7 @@ def save_film(G, uri, on):
         swap_in(parts[2], to); drop_oldest(HOARDED); return True
     except Exception as e: print("saving a trailer:", repr(e)[:200], file=sys.stderr); return False
     finally:
+        [c.close() for c in line.values()]
         for f in parts:
             try: os.remove(f)
             except OSError: pass
@@ -6833,7 +6846,7 @@ class Details:
                 def look_shop(l, late):
                     ask = [f"steam:{g['look']}" if g.get("look") else g["id"] for g in l]; r = look_up_steam([dict(g, id=i) for g, i in zip(l, ask)], late); return {g["id"]: r.get(i, {}) for g, i in zip(l, ask)}
                 late = []                                                     # Steam's store first: it has the trailers, in one question for many games. If Wikidata then wants to be left alone, those stay and the console games still get their turn; what Steam's games lack is asked again later
-                for look, l, n in ((look_shop, [g for g in todo if g.get("look") or int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:") and (not g["id"].startswith("offer:") or g["id"].startswith("offer:epic:"))], 12)):      # itch.io's free games are left alone: nobody knows them by name
+                for look, l, n in ((look_shop, [g for g in todo if g.get("look") or int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:") and not g.get("look") and (not g["id"].startswith("offer:") or g["id"].startswith("offer:epic:"))], 12)):      # itch.io's free games are left alone: nobody knows them by name
                     for k in range(0, len(l), n):
                         if not here(): return
                         some = look(l[k:k + n], late); half = bool(late) and look is look_shop; old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if half else k in ("trailer", "archive", "looked") and look is look_up)}
@@ -6843,7 +6856,10 @@ class Details:
                     if not i.startswith(("itch:", "gamejolt:")) or not p or web.get(i, {}).get("paged") == p + " 2": continue      # " 2": read once more, for its video
                     if not here(): return
                     try: f = page_facts(p)
-                    except (OSError, ValueError) as e: print("page:", repr(e)[:120], file=sys.stderr); continue
+                    except (OSError, ValueError) as e:
+                        print("page:", repr(e)[:120], file=sys.stderr)
+                        if getattr(e, "code", 0) not in (404, 410): continue
+                        f = {}                                                # the page is gone: noted, or it would be asked for again at every pass
                     web = {**web, i: {**fine({**web.get(i, {}), **f}), "paged": p + " 2"}}; keep(web, disk); time.sleep(1)
                 l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO if not g["id"].startswith(("itch:", "gamejolt:")) or web[g["id"]].get("looked", 0) > RELOOK else 0)]
                 for k in range(0, len(l), 5):
