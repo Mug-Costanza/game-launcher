@@ -387,7 +387,7 @@ def steam_games():
         for f in glob.glob(glob.escape(lib) + "/steamapps/appmanifest_*.acf"):
             t = read(f); i, name = field(t, "appid"), field(t, "name").strip().replace("™", "").replace("®", "")
             if not i.isdigit() or i in seen or NOT_GAMES.search(name) or not int(field(t, "StateFlags") or 0) & 4 or not os.path.isdir(f"{lib}/steamapps/common/{field(t, 'installdir')}"): continue
-            seen.add(i); yield game("steam:" + i, name, "Steam", steam_link("steam://rungameid/" + i), capsule(i), played=int(field(t, "LastPlayed") or 0), lib=lib, **({"folder": f"{lib}/steamapps/common/{field(t, 'installdir')}"} if SYS == "mac" else {}))
+            seen.add(i); yield game("steam:" + i, name, "Steam", steam_link("steam://rungameid/" + i), capsule(i), played=int(field(t, "LastPlayed") or 0), lib=lib, size=int(field(t, "SizeOnDisk") or 0), **({"folder": f"{lib}/steamapps/common/{field(t, 'installdir')}"} if SYS == "mac" else {}))
 def steam_state():
     """What Steam has on this computer: ([(number, name, share done or None, bytes in all)] that it is fetching or has waiting, {numbers} that are whole). From its own notes on the disk, which it keeps up to date while it works."""
     coming, whole = [], set()
@@ -426,8 +426,12 @@ def offers():
     """The saved list, as games: {id "offer:...", get: Steam's number if Steam installs it, page: where it is from}."""
     try: l = json.load(open(OFFERS, encoding="utf-8"))["games"]
     except (OSError, ValueError, KeyError, TypeError): return
-    for o in l if isinstance(l, list) else ():
-        try: f = offer_art(o["id"]); get = o.get("get") if has_steam() else None; yield game(o["id"], o["name"], DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.exists(f) else None, page=o["page"], get=get, source=o.get("from", ""))
+    for n, o in enumerate(l if isinstance(l, list) else ()):
+        try:
+            f = offer_art(o["id"]); get = o.get("get") if has_steam() else None; row = o.get("row") or "From " + (o.get("from") or "other stores"); t = o.get("until")
+            if t and t < time.time(): continue                               # Epic's free game of last week
+            if t: d = datetime.datetime.fromtimestamp(t); row += f" until {d:%A}, {d:%B} {d.day}"
+            yield game(o["id"], o["name"], DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.exists(f) else None, page=o["page"], get=get, source=o.get("from", ""), row=row, rank=n, banner=o.get("wide"), look=o.get("look") if isinstance(o.get("look"), int) else None)      # row: the heading it stands under, as on a store's page; rank: the store's own order
         except (KeyError, TypeError): continue
 def find_offers(owned=()):
     """Ask the three stores, save the list and its covers. owned: Steam's numbers that this user has already. One store that doesn't answer leaves the others' games."""
@@ -440,32 +444,34 @@ def find_offers(owned=()):
         for i in (json.loads(web("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + urllib.parse.quote(json.dumps(q)))).get("response") or {}).get("store_items") or []:
             a = i.get("assets") or {}; pic = a.get("library_capsule_2x") or a.get("library_capsule") or a.get("header"); n = i.get("appid"); p = i.get("platforms") or {}
             if not isinstance(n, int) or n in owned or (i.get("related_items") or {}).get("parent_appid") in owned or not (p.get("mac") if SYS == "mac" else p.get("windows") or p.get("steamos_linux")) or set(i.get("content_descriptorids") or ()) & {3, 4}: continue
-            add(f"offer:{'demo' if demos else 'steam'}:{n}", str(i.get("name") or "").replace("\u2122", "").replace("\u00ae", ""), f"https://store.steampowered.com/app/{n}", "https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", pic) if pic and a.get("asset_url_format") else None, get=n, demo=demos, **{"from": "Steam"})
+            add(f"offer:{'demo' if demos else 'steam'}:{n}", str(i.get("name") or "").replace("\u2122", "").replace("\u00ae", ""), f"https://store.steampowered.com/app/{n}", "https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", pic) if pic and a.get("asset_url_format") else None, get=n, demo=demos, row="Popular demos on Steam" if demos else "Free to play on Steam", wide="https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", a["library_hero"]) if a.get("library_hero") and a.get("asset_url_format") else None, look=(i.get("related_items") or {}).get("parent_appid") or n, **{"from": "Steam"})      # look: a demo's trailer is with the full game
     def epic():
         when = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp(); now = time.time()
         for e in json.loads(web("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US"))["data"]["Catalog"]["searchStore"]["elements"]:
             live = [o for p in (e.get("promotions") or {}).get("promotionalOffers") or [] for o in p.get("promotionalOffers") or [] if (o.get("discountSetting") or {}).get("discountPercentage") == 0 and when(o["startDate"]) <= now < when(o["endDate"])]      # 0: nothing of the price is left. Next week's, and what is always free, have none
             if not live: continue
             slugs = [m.get("pageSlug") for m in [*((e.get("catalogNs") or {}).get("mappings") or []), *(e.get("offerMappings") or [])]] + [str(e.get("productSlug") or "").removesuffix("/home")]; slug = next((x for x in slugs if x and re.fullmatch(r"[\w-]+", x)), None); pics = {k.get("type"): k.get("url") for k in e.get("keyImages") or []}
-            add("offer:epic:" + str(e["id"]), e.get("title"), f"https://store.epicgames.com/en-US/p/{slug}" if slug else "https://store.epicgames.com/en-US/free-games", next((pics[k] for k in ("OfferImageTall", "DieselStoreFrontTall", "Thumbnail", "OfferImageWide") if pics.get(k)), None), until=min(when(o["endDate"]) for o in live), **{"from": "Epic Games"})
-    def itch(path, demos, most):
+            add("offer:epic:" + str(e["id"]), e.get("title"), f"https://store.epicgames.com/en-US/p/{slug}" if slug else "https://store.epicgames.com/en-US/free-games", next((pics[k] for k in ("OfferImageTall", "DieselStoreFrontTall", "Thumbnail", "OfferImageWide") if pics.get(k)), None), until=min(when(o["endDate"]) for o in live), row="Free on Epic Games", wide=pics.get("OfferImageWide") or pics.get("DieselStoreFrontWide"), **{"from": "Epic Games"})
+    def itch(path, demos, most, row):
         kind = {"win": "windows", "mac": "osx", "linux": "linux"}[SYS]; n = 0
         for x in ET.fromstring(web(f"https://itch.io/games/top-rated/free/{path}/platform-{kind}.xml")).iter("item"):
             name = html.unescape(x.findtext("plainTitle") or "").replace("\u200b", "").strip(); m = re.fullmatch(r"https://([\w-]+)\.itch\.io/([\w-]+)/?", (x.findtext("link") or "").strip())
-            if m and name and n < most: n += bool(add(f"offer:itch:{m[1]}.{m[2]}", name, m[0], x.findtext("imageurl"), demo=demos, **{"from": "itch.io"}))
-    for job in (lambda: steam(False), lambda: steam(True), epic, lambda: itch("tag-demo", True, 24), *((lambda g=g: (time.sleep(2), itch("genre-" + g, False, 8))) for g in ("platformer", "action", "puzzle", "adventure"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+            if m and name and n < most: n += bool(add(f"offer:itch:{m[1]}.{m[2]}", name, m[0], x.findtext("imageurl"), demo=demos, row=row, **{"from": "itch.io"}))
+    for job in (epic, lambda: steam(False), lambda: steam(True), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
     os.makedirs(OFFER_ART, exist_ok=True); keep = set()
-    for o in out.values():
-        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art = o.pop("art")
+    def cover(o):
+        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art = o.pop("art"); part = f"{to}.{threading.get_ident()}"
         if art and art.startswith("https://") and not os.path.exists(to):
             try:
-                d = web(art, 3 << 20); open(to + ".part", "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(to + ".part")      # some are 600 KB each, or move: one still picture, no higher than a cover is shown
+                d = web(art, 3 << 20); open(part, "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(part)      # some are 600 KB each, or move: one still picture, no higher than a cover is shown
                 if p.get_height() > 640: p = p.scale_simple(max(1, p.get_width() * 640 // p.get_height()), 640, GdkPixbuf.InterpType.BILINEAR)
-                p.savev(to + ".part", "jpeg", ["quality"], ["88"]); os.replace(to + ".part", to)
-            except (OSError, ValueError, GLib.Error) as e: print("offers:", repr(e)[:120], file=sys.stderr)
+                p.savev(part, "jpeg", ["quality"], ["88"]); os.replace(part, to)
+            except (OSError, ValueError, GLib.Error) as e: print("offers:", repr(e)[:120], file=sys.stderr); os.path.exists(part) and os.remove(part)
+    import concurrent.futures
+    with concurrent.futures.ThreadPoolExecutor(6) as pool: list(pool.map(cover, list(out.values())))      # six at a time: one after another they take a minute
     [os.remove(f"{OFFER_ART}/{x}") for x in os.listdir(OFFER_ART) if x not in keep]
     with open(OFFERS + ".part", "w", encoding="utf-8") as t: json.dump({"at": time.time(), "games": list(out.values())}, t)
     os.replace(OFFERS + ".part", OFFERS); return len(out)
@@ -2808,9 +2814,9 @@ class Covers(Gtk.Box):
     def target(self): return max(0, min(round(self.aim), len(self.games) - 1))
     def caption(self):
         g = self.here(); n, t = len(self.games), self.target()
-        named = bool(g) and not self.spin and show_logo(self.mark, g["group"], 28 if self.side else 18); self.mark.set_visible(named)      # the system: its logo, or its name in the text
+        named = bool(g) and not self.spin and show_logo(self.mark, g.get("source") or g["group"], 28 if self.side else 18); self.mark.set_visible(named)      # the system: its logo, or its name in the text
         if self.spin: self.title.set_text("\u2026"); self.under.set_text("Picking a game")
-        else: self.title.set_text(g["name"] if g else "" if self.quiet else "Nothing here"); s = ("" if named else g["group"] + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "" if self.quiet else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
+        else: waits = Gio.Application.get_default().empty_store(); self.title.set_text(g["name"] if g else "" if self.quiet or waits else "Nothing here"); s = ("" if named else (g.get("source") or g["group"]) + "  \u00b7  ") + self.info(g) + f"  \u00b7  {t + 1} of {n}" + (f"  \u00b7  Page {t // 12 + 1} of {(n + 11) // 12}" if self.mode == "channels" else "") if g else "" if self.quiet or waits else "Try another word or section"; self.under.set_text(s.replace("  \u00b7  ", "\n") if self.side else s)
         on = bool(g and self.is_fav(g)); self.star.set_visible(bool(g) and not self.spin); self.star.set_label("\u2605" if on else "\u2606")
         c = self.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
         self.tooled(); self.mode == "spotlight" and self.go()
@@ -4517,13 +4523,29 @@ class Updates:
         """Once the games are known. Not at the very first start, before anything was asked."""
         if not self.win or not self.ready or self.first: return False
         groups = {g["group"] for g in self.games}; threading.Thread(target=lambda: get_ready(groups), daemon=True).start(); return False
+    def seek_quietly(self):
+        """The free games and demos are asked for in the background, but only once the user's own games, their pictures and what is known about them are all there. Until then: look again later."""
+        if not self.win: return False
+        if self.busy or self.unsure or self.hello or self.first or self.arting or self.learning or self.starting or {FREE, DEMOS} <= set(self.shut): return True
+        self.seek_offers(); return False
     def seek_offers(self, now=False):
-        """Once a day, and only where looking things up was allowed: the free games and demos. Not while both of their tabs are put away."""
+        """When one of the two tabs is chosen, at most once a day, and only where looking things up was allowed: ask the stores for their free games and demos. Nothing is asked before somebody looks."""
         try: age = time.time() - json.load(open(OFFERS, encoding="utf-8"))["at"]
         except (OSError, ValueError, KeyError, TypeError): age = 1e9
-        if not self.win or self.first or not may_fetch() or {FREE, DEMOS} <= self.shut or age < 20 * 3600 and not now: return False
+        if not self.win or getattr(self, "seeking", False) or not may_fetch() or age < 20 * 3600 and not now: return False
+        self.seeking = True; first = age > 1e8
         owned = {int(g["id"].partition(":")[2]) for g in self.games if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}
-        threading.Thread(target=lambda: find_offers(owned) and self.soon(lambda: self.win and self.refresh() and False), daemon=True).start(); return False
+        def done(n):
+            self.seeking = False
+            if not self.win: return False
+            if n: self.refresh(); first and self.say(f"{n} free games and demos", 4)
+            else: self.wait_show(self.hits)
+            return False
+        def work():
+            try: n = find_offers(owned)
+            except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr); n = 0
+            self.soon(done, n)
+        threading.Thread(target=work, daemon=True).start(); return False
     def install(self, g):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = g["get"]
@@ -4582,7 +4604,7 @@ class Updates:
         n = number(new["version"]) if new else None; self.newer = new if n and n > number(VERSION) else None
         if self.newer: self.fresher.set_tooltip_text(f"All Games {new['version']} is here. You have {VERSION}")
         self.bar is self.fresher and not self.newer and self.aim(None); self.fresher.set_visible(bool(self.newer))
-    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); GLib.timeout_add_seconds(12, self.seek_offers); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
+    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); GLib.timeout_add_seconds(25, self.seek_quietly); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
     def check_updates(self, now=False):
         """Ask GitHub, at most once a day, or now because the user wants it. Only then does it say anything besides showing the button."""
         if self.looking or self.updating or not now and (self.first or not self.updates or 0 <= time.time() - self.asked < DAY): return
@@ -6285,6 +6307,7 @@ class Behind:
     def pictured(self, g):
         """This view has the game's wide picture behind the covers, as List has it anyway; a trailer comes over it later where those are on."""
         a = self.app
+        g.get("banner") and a.fetch_wide(g)
         if a.view not in a.backs or a.view == "list" or not hero(g) or time.monotonic() - self.bad.get(g["id"], -999) < 300: return False
         if a.films is None: a.films = player() or False                      # the part that plays trailers also brings the picture to the graphics card, and may not be there yet
         return bool(a.films)
@@ -6412,13 +6435,15 @@ class Details:
                 reel()
                 if not here() or time.monotonic() < self.quiet: return
                 t = time.time(); todo = [g for g in games if not 0 <= t - web.get(g["id"], {}).get("at", 0) < YEAR_AGO[len(web.get(g["id"], {}).keys() - {"looked", "archive"}) > 1]]
+                def look_shop(l, late):
+                    ask = [f"steam:{g['look']}" if g.get("look") else g["id"] for g in l]; r = look_up_steam([dict(g, id=i) for g, i in zip(l, ask)], late); return {g["id"]: r.get(i, {}) for g, i in zip(l, ask)}
                 late = []                                                     # Steam's store first: it has the trailers, in one question for many games. If Wikidata then wants to be left alone, those stay and the console games still get their turn; what Steam's games lack is asked again later
-                for look, l, n in ((look_up_steam, [g for g in todo if int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:")], 12)):
+                for look, l, n in ((look_shop, [g for g in todo if g.get("look") or int(g["id"][6:] if re.fullmatch(r"steam:\d{1,10}", g["id"]) else 0)], 36), (look_up, [g for g in todo if not g["id"].startswith("steam:") and (not g["id"].startswith("offer:") or g["id"].startswith("offer:epic:"))], 12)):      # itch.io's free games are left alone: nobody knows them by name
                     for k in range(0, len(l), n):
                         if not here(): return
-                        some = look(l[k:k + n], late); half = bool(late) and look is look_up_steam; old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if half else k in ("trailer", "archive", "looked") and look is look_up)}
+                        some = look(l[k:k + n], late); half = bool(late) and look is look_shop; old = lambda i: {k: v for k, v in web.get(i, {}).items() if (k != "at" if half else k in ("trailer", "archive", "looked") and look is look_up)}
                         web = {**web, **{g["id"]: fine({**old(g["id"]), **some.get(g["id"], {}), **({} if half else {"at": int(time.time())})}) for g in l[k:k + n]}}; keep(web, disk); reel()
-                l = [g for g in games if not g["id"].startswith("steam:") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
+                l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO)]
                 for k in range(0, len(l), 5):
                     if not here(): return
                     some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
@@ -7753,8 +7778,26 @@ class Welcome:
     # --- no games at all
     def void_page(self, over):
         """In the middle of the empty window: what to do, in plain words. It goes away as soon as there are games."""
-        v = self.void = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); v.get_style_context().add_class("void"); v.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10); v.add(v.box); v.on = []; v.has = None; over.add_overlay(v)      # it scrolls in a small window with large text
+        v = self.void = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); v.get_style_context().add_class("void"); v.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10); v.add(v.box); v.on = []; v.has = None; over.add_overlay(v); w = self.wait = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, no_show_all=True); w.get_style_context().add_class("void"); w.spin = Gtk.Spinner(); w.spin.set_size_request(56, 56); w.big = Gtk.Label(); w.big.get_style_context().add_class("head"); w.small = Gtk.Label(justify=Gtk.Justification.CENTER); w.small.get_style_context().add_class("dim"); [(w.add(x), x.show()) for x in (w.spin, w.big, w.small)]; over.add_overlay(w); over.set_overlay_pass_through(w, True)      # it scrolls in a small window with large text
     def lost(self): return self.looked and not self.hello and self.group == "All" and all(g["group"] == "Emulators" for g in self.games)
+    def fetch_wide(self, g):
+        """A free game's or demo's wide picture, from its store, the first time somebody looks at the game."""
+        to = wide_file(g["id"]); tried = self.__dict__.setdefault("wides", set())
+        if g["id"] in tried or os.path.exists(to) or not may_fetch(): return
+        tried.add(g["id"])
+        def work():
+            try:
+                import urllib.request
+                with urllib.request.urlopen(urllib.request.Request(g["banner"], headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20) as r: d = r.read(8 << 20)
+                l = GdkPixbuf.PixbufLoader(); l.write(d); l.close(); p = l.get_pixbuf(); os.makedirs(os.path.dirname(to), exist_ok=True); open(to + ".new", "wb").write(d); swap_in(to + ".new", to)
+            except Exception as e: print("wide:", repr(e)[:160], file=sys.stderr); return
+            self.soon(lambda: self.win and self.here() is not None and self.here()["id"] == g["id"] and (self.tell_game() if self.view not in MOVING else self.behind.look()) and False)
+        threading.Thread(target=work, daemon=True).start()
+    def empty_store(self): return self.group in (FREE, DEMOS) and not self.search.get_text() and not self.sift      # an empty page here is not "nothing found": the waiting page says what is going on
+    def wait_show(self, hits=()):
+        """Free games and Demos while they are empty: what is going on, in the middle of the page."""
+        w = self.wait; on = not hits and self.empty_store(); busy = getattr(self, "seeking", False); w.set_visible(on); (w.spin.start() if on and busy else w.spin.stop()); w.spin.set_visible(busy)
+        if on: w.big.set_text(("Looking for " + self.group.lower()) if busy else "Nothing to show yet"); w.small.set_text("Asking Steam, Epic and itch.io what they have right now.\nThis takes about a minute, once a day." if busy else "The stores didn't answer. " + OFFLINE + "\nChoose this tab again to try once more." if may_fetch() else "Looking things up on the internet is switched off in Settings.")
     def void_show(self, on):
         """The page's buttons depend on what is here: so they are made again when that changes."""
         v = self.void; gone = own_roms() if own_roms() and not os.path.isdir(own_roms()) else ""
@@ -7950,7 +7993,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for n, (k, what) in enumerate(lines): c, y = divmod(n, 12); l = Gtk.Label(label=k, xalign=0, margin_start=26 * c, wrap=True, max_width_chars=26 - 7 * c); l.get_style_context().add_class("key"); t = Gtk.Label(label=what, xalign=0); card.attach(l, c * 2, y, 1, 1); card.attach(t, c * 2 + 1, y, 1, 1); self.guide_cells.append((l, t))
         b = Gtk.Button(label="Change the keys (Enter)", can_focus=False, halign=Gtk.Align.START, margin_top=8); b.get_style_context().add_class("do"); b.connect("clicked", lambda *_: (self.guide.hide(), self.shortcuts())); card.attach(b, 0, 12, 4, 1)
         self.pad_guide(card); card.show_all(); self.guide.connect("show", self.fit_guide); self.win.connect("size-allocate", lambda _w, a: self.guide.get_visible() and (a.width, a.height) != self.guide.fits and GLib.idle_add(self.fit_guide)); self.guide.fits = None; self.dress(top, grid, css)
-        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); [low.get_style_context().add_class(k) for k in ("mast", "low")]; low.connect("draw", self.band, "low"); low.pack_start(self.foot, True, True, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
+        self.foot = Gtk.Label(xalign=0, margin=8, margin_start=16); self.foot.get_style_context().add_class("note"); low = Gtk.Box(); [low.get_style_context().add_class(k) for k in ("mast", "low")]; low.connect("draw", self.band, "low"); low.pack_start(self.foot, True, True, 0); self.disks = Gtk.Box(spacing=8, margin_end=12, no_show_all=True); low.pack_start(self.disks, False, False, 0); self.foot.set_ellipsize(Pango.EllipsizeMode.END); self.typed = Gtk.Label(label=self.at_rest(), margin=8, margin_end=16); self.typed.get_style_context().add_class("note"); low.pack_start(self.typed, False, False, 0); v.pack_start(low, False, False, 0); self.tips.append((self.typed.set_text, self.at_rest)); self.rekey(); return self.around(v, low)
     def fit_guide(self, *_):
         """All of the key list is seen, also with large text in a small window: its letters are made smaller until it fits."""
         g, card = self.guide, self.guide.get_child(); W_, H_ = self.win.get_size(); g.fits = W_, H_; top = g.get_parent(); top = top.get_allocated_height() if top and top.get_allocated_height() > 1 else H_; todo = [card]; l = []
@@ -8165,7 +8208,16 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             elif not t: t.append("Every game has its artwork already.")
             self.say(" ".join(t), 9); self.arted = True; r["added"] and self.refresh()
         self.seek_art(True, done)
-    def about(self, g): return "  \u00b7  ".join(t for t in (*(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), self.sync.say(g)) if t)
+    def about(self, g): return "  \u00b7  ".join(t for t in (g.get("source") and "From " + g["source"], *(self.short(g) if self.view != "list" else ()), ago(self.when(g)), played_for(self.spent(g)), g.get("size") and room(g["size"]), self.sync.say(g)) if t)
+    def drives(self):
+        """How much room is left where Steam puts games: a bar for each drive, on the pages where games are installed."""
+        b = self.disks; [c.destroy() for c in b.get_children()]; seen = set()
+        for l in libraries() if self.group in ASIDE and has_steam() else ():
+            try: d = os.path.splitdrive(l)[0].upper() or "/"; u = shutil.disk_usage(l)
+            except OSError: continue
+            if d in seen: continue
+            seen.add(d); t = Gtk.Label(label=f"{d}  {room(u.free)} free of {room(u.total)}"); t.get_style_context().add_class("note"); p = Gtk.ProgressBar(fraction=1 - u.free / max(u.total, 1), valign=Gtk.Align.CENTER); p.set_size_request(110, -1); p.set_tooltip_text(f"Drive {d}: {room(u.free)} free of {room(u.total)}"); b.add(p); b.add(t)
+        b.set_visible(bool(seen)); b.show_all() if seen else None
     def spent(self, g):
         i = g["id"]; return g["minutes"] * 60 if g.get("minutes") else self.minutes[i[6:]] * 60 if i.startswith("steam:") and self.minutes.get(i[6:]) else self.time_in.get(i, 0)
     def times(self):
@@ -8521,7 +8573,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden")) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
         self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
         if self.group not in groups: self.group = "All"
@@ -8538,18 +8590,19 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
+        elif self.group in (FREE, DEMOS): self.seek_offers(); hits.sort(key=lambda g: g.get("rank", 0)); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # as a store's page: a heading for each list, in the store's own order
         elif self.group != "All": parts = [("", hits)]
         else:
             recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
             parts = [("Recently played", recent), ("Favorites", fav), *((o, [g for g in hits if g["group"] == o]) for o in order), ("Others", [g for g in hits if g["group"] not in order])]
         own_grid = self.view == "grid" and "grid" not in MOVING                # GTK's Grid: not while the graphics card draws it
         if not own_grid and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
-        self.boxes = []; now = {g["id"] for g in self.games}; names = ["Recently played", "Favorites", *order, "Others", "Hidden", "All games"]
+        self.boxes = []; now = {g["id"] for g in self.games}; names = ["Recently played", "Favorites", *order, "Others", "Hidden", "All games"]; names += [t for t, _ in parts if t and t not in names]
         wanted = {title or ("All games" if words else {"Recent": "Recently played", **dict.fromkeys(self.sets, "All games")}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
         for title in names if own_grid else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
-                l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); has = show_logo(i, title, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
+                l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); shop = next((k for k in ("Steam", "Epic Games", "itch.io") if title.endswith(k) or k + " until" in title), title); has = show_logo(i, shop, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has or shop != title); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
                 f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
                 f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
@@ -8557,7 +8610,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             for n, g in enumerate(games):
                 c = cells.get(g["id"])
                 if c and c.g == g: c.g = c.cover.g = g; c.cover.over = False; c.cover.lift(high); c.rank = n; c.show(); continue
-                c and c.destroy(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); c = cells[g["id"]] = Gtk.FlowBoxChild(no_show_all=True); c.cover = Cover(g, self.fav, self.toggle, high); box.add(c.cover); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g['group']}"); l.get_style_context().add_class("name"); box.add(l)
+                c and c.destroy(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); c = cells[g["id"]] = Gtk.FlowBoxChild(no_show_all=True); c.cover = Cover(g, self.fav, self.toggle, high); box.add(c.cover); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g.get('source') or g['group']}"); l.get_style_context().add_class("name"); box.add(l)
                 c.g = g; c.rank = n; c.add(box); box.show_all(); c.show(); f.add(c)
             keep = {g["id"] for g in games}; [cells[i].hide() if i in now else cells.pop(i).destroy() for i in list(cells) if i not in keep]; f.invalidate_sort()
         self.scroll.get_vadjustment().set_value(0)
@@ -8579,8 +8632,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.cur = None; self.unglass()
         n = sum(g["group"] != "Emulators" for g in seen); self.lit(); self.hint()
         text = f"{n} games" if not words and self.group == "All" and not self.sift else f"{len(hits)} shown" + (f"  \u00b7  Filter: {self.sifted()}" if self.sift else "")
+        self.drives()
         self.counted = (text + ("  \u00b7  The ROMs folder isn't there, so its games are missing" if own_roms() and not os.path.isdir(own_roms()) else "  ·  The 2 TB drive isn't connected, so its games are missing" if SYS == "linux" and os.path.isdir(DRIVE) and not os.path.ismount(DRIVE) else "") if self.games else "No games found"); self.foot.set_text(self.counted); self.tell_game()
-        self.void_show(self.lost())
+        self.void_show(self.lost()); self.wait_show(hits)
         if self.sift and not hits and self.games: self.say(f"No games here with this filter: {self.sifted()}", 4)
         if self.coat() != self.over: self.put_on()
         return False
