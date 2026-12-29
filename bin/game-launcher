@@ -4170,7 +4170,7 @@ class Extras:
         def line(y, name, tip, do, on, *art):
             b = Gtk.Button(tooltip_text=tip, margin_top=6 if y == 3 else 0, margin_bottom=4); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: do()); row = Gtk.Box(spacing=12); b.add(row); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER); l = Gtk.Label(label=name, xalign=0); l.get_style_context().add_class("loud"); v.add(l); note = Gtk.Label(xalign=0); note.get_style_context().add_class("note"); v.add(note); row.pack_start(v, True, True, 0); [row.pack_start(w, False, False, 0) for w in (*art, self.rocker(on))]; menu.attach(b, 0, y, 3, 1); return b, note
         a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(78, 24); a.connect("draw", dots); self.painter, self.other = line(3, "Console colors", "The tabs of consoles and Steam have their own colors, and the other tabs your theme", self.consoles, lambda: self.by_console, a)
-        self.runner, self.running = line(4, "Trailers", "When you rest on a game for a moment, its trailer takes the place of the large picture, without sound", self.switch_trailers, lambda: self.trails and not self.trailless()); self.runner.show_all(); self.runner.set_no_show_all(True); self.menu.connect("map", lambda *_: self.trail_lit())
+        self.runner, self.running = line(4, "Trailers", "When you rest on a game for a moment, its trailer takes the place of the large picture, without sound", self.switch_trailers, lambda: self.trails and not self.trailless()); self.runner.show_all(); self.runner.set_no_show_all(True); self.runner.hide(); self.menu.connect("map", lambda *_: self.trail_lit())
         row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 6, 3, 1)
         for name, pic, text, tip, do in (("filler", "fullscreen", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "settings", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
             b = worded(Gtk.Button(hexpand=True), pic, text); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
@@ -6810,7 +6810,7 @@ class Details:
         return "" if self.online or any(self.cast.values()) or self.hoard and any(f.startswith(HOARD + "/") for f, _ in kept_files()) else "Needs \u201cLook up details online\u201d: Settings, Games"
     def trail_lit(self):
         """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
-        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(self.films is not False); b.set_sensitive(not why); self.running.set_text(why or (f"On, in {self.playing_in()}, without sound" if on else "Off. Play behind the game you rest on")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
+        b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(False); b.set_sensitive(not why); self.running.set_text(why or (f"On, in {self.playing_in()}, without sound" if on else "Off. Play behind the game you rest on")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
         [x.set_sensitive(not why) for x in self.flips if x.named == "Trailers in the background"]
     # --- filters
     def passes(self, g, but=None):
@@ -7838,6 +7838,9 @@ class Welcome:
         super().recall(); s = saved() or {}; self.first = not os.path.exists(STATE) and not self.back or s.get("new") is True; self.hello = self.first; self.fetch = s.get("fetch") is not False; self.friends = s.get("friends") is not False; self.discord = s.get("discord") is True; self.fps = s.get("fps") if s.get("fps") in dict(RATES) and type(s.get("fps")) is int else 0; self.getting = None; self.looked = self.choosing = False; badge.wait = math.inf if self.first else 0.
     def system_folder(self): os.makedirs(RETRO_SYSTEM, exist_ok=True); show(RETRO_SYSTEM); self.say("Opening the folder\u2026", 3)
     def visit(self, url): show(url); self.say("Opening the web browser\u2026", 3)
+    def sure_close(self):
+        """Esc with nothing left to go back from would close the window: ask first, as that key is pressed once too often easily. The window's own close button asks nothing."""
+        self.big_sheet("Close All Games?", "", "", ("Close", lambda: (self.panel.close(), self.win.close())), ("Stay", self.panel.close))
     def big_sheet(self, title, text, small, *choices, above=(), **more):
         """A sheet in large letters; the first of its choices is the large button. above: lines before that."""
         row = [self.update_choice(*c) for c in choices]; row[0].get_style_context().add_class("go"); p = self.panel; p.open(title, [*([b] for b in above), row], text, first=row[0], wide=min(620, self.win.get_allocated_width() - 40), **more)
@@ -8906,12 +8909,12 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if held and c in ("Return", "Escape"): return True
         if c == "Escape":
             if had or g or self.settle(): return True
-            self.clear() if self.search.get_text() else self.unsift() if self.sift else self.full_screen() if self.full else w.close(); return True
+            self.clear() if self.search.get_text() else self.unsift() if self.sift else self.full_screen() if self.full else self.sure_close(); return True
         if g: a = self.acts.get("g " + chord(k, ctrl, shift), "")
         elif c == "g": self.g = True; self.typed.set_text((str(had) if had else "") + "g"); self.count = had; return True
         elif c in ("Left", "Right", "Up", "Down"): a = "on-" + c.lower()
         if held and a not in HOLD | {""}: return True
-        if a == "play" or c == "Return" and not g: self.settle() or self.play(); return True
+        if a == "play" or c in ("Return", "space") and not a and not g: self.settle() or self.play(); return True      # Space plays too, as long as no action was given that key
         self.settle()
         if a.removeprefix("on-") in ("left", "right", "up", "down"):           # a held key goes as fast as a held stick at most, whatever the keyboard repeats
             now = time.monotonic(); wait = 1 / self.most(a.removeprefix("on-"))
