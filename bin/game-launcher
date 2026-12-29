@@ -4526,6 +4526,7 @@ class Panel(Gtk.EventBox):
     def steer(self, a):
         if self.reel and self.reel.steer(a): return
         if self.turn and a in ("system+", "system-"): self.turn(1 if a[-1] == "+" else -1); return
+        if self.board and self.board.get_mapped() and a in ("random", "favorite"): (self.board.erase if a == "random" else self.board.space)(); return      # the two letters that are needed most don't have to be gone to
         rows = [r for r in ([w for w in row if w.get_mapped() and w.get_sensitive()] for row in self.rows + (self.board.rows if self.board else [])) if r]; y = next((n for n, r in enumerate(rows) if self.on in r), None); step = {"left": -1, "right": 1, "up": -1, "down": 1}.get(a)
         if a == "back": self.close()
         elif not rows: return
@@ -4560,6 +4561,7 @@ class Panel(Gtk.EventBox):
             for x, p in enumerate(zip(low, high)): w = Gtk.Button(label=p[0], can_focus=False); w.pair = p; w.connect("clicked", lambda w: put(w.get_label())); b.attach(w, x, y, 1, 1); r.append(w)
         r = []; b.rows.append(r); x = 0
         for t, n, do in (("Shift", 2, shift), ("Space", 3, lambda: put(" ")), ("%command%", 4, lambda: put("%command% ")), ("Delete", 3, back)): w = Gtk.Button(label=t, can_focus=False); w.connect("clicked", lambda _w, do=do: do()); b.attach(w, x, 4, n, 1); r.append(w); x += n
+        b.erase = back; b.space = lambda: put(" ")
         for w in sum(b.rows, []): w.get_style_context().add_class("osk"); w.show()
 
 ORDERS = (("name", "Name"), ("group", "System"), ("when", "Last played"), ("time", "Play time")); SIZES = (("Small", 100), ("Medium", W), ("Large", 180), ("Larger", 230), ("Largest", 290))
@@ -4595,7 +4597,7 @@ class Extras:
         one = lambda k, t: ((k,), t)
         if self.panel.get_visible() or self.menu.get_visible() or self.bar: items = [one("play", "Choose"), one("back", "Back")]
         elif self.guide.get_visible(): items = [one("play", "Change the keys"), one("back", "Close")]
-        else: items = [one("play", "Play"), one("back", "Back"), one("random", "Random"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
+        else: items = [one("play", "Play"), one("back", "Top bar"), one("random", "Random"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
         self.hints.set([i for i in items if self.kind != "deck" or i[0][0] not in NOT_ON_DECK], self.kind, max(200, self.win.get_allocated_width() * .62))
     def pad_guide(self, card=None):
         """The controller's part of the help, for the controller that is here."""
@@ -5188,6 +5190,11 @@ class Updates:
         if not self.win: return False
         if self.busy or self.panel.get_visible() or self.starting: GLib.timeout_add(3000, self.unpacked_news); return False
         self.refresh(); return False
+    def search_keys(self):
+        """The search box with a controller: letters to choose on the screen, and the games change with every one."""
+        e = Gtk.Entry(text=self.search.get_text()); e.connect("changed", lambda *_: self.search.set_text(e.get_text())); p = self.panel; k = PADS.get(self.kind, {})
+        p.open("Search your games", [[e], [self.update_choice("Done", p.close), self.update_choice("Clear", lambda: e.set_text(""))]], "The games change as you type." + (f" {k['random']} deletes a letter, {k['favorite']} makes a space." if k.get("random") and k.get("favorite") else ""), entry=e, ok=p.close, wide=560)
+        if p.board: [w.hide() for w in p.board.rows[-1] if w.get_label() == "%command%"]; e.set_position(-1); p.board.get_mapped() and p.aim(p.board.rows[1][0])
     def front_again(self):
         """Steam's window had its answer: All Games is in front again, in a window as in full screen."""
         try: self.win and (self.win.present(), SYS == "win" and to_front(window_id(self.win.get_window())))
@@ -9533,7 +9540,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if y == 0: self.last_top = w
         if a == "back": return True
         if a != "play": return False
-        if w is self.search: self.settle(); w.grab_focus()
+        if w is self.search: self.settle(); self.search_keys() if self.hand == "pad" else w.grab_focus()
         elif w is self.views: self.settle(); self.menu.popup()
         else: w.clicked()
         return True
