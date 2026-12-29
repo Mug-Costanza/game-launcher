@@ -916,7 +916,8 @@ MORE = {k: (d.split(), n, box, tuple(e.split()), c.split(), o.split()) for k, d,
     ("coleco", "colecovision coleco", "ColecoVision", "Coleco - ColecoVision", ".col .rom" + ZIP, "gearcoleco bluemsx", ""), ("vectrex", "vectrex", "Vectrex", "GCE - Vectrex", ".vec .bin" + ZIP, "vecx", ""), ("odyssey2", "odyssey2", "Magnavox Odyssey 2", "Magnavox - Odyssey2", ".bin" + ZIP, "o2em", ""), ("channelf", "channelf", "Channel F", "Fairchild - Channel F", ".chf .bin" + ZIP, "freechaf", ""),
     ("c64", "c64", "Commodore 64", "Commodore - 64", ".d64 .t64 .crt .prg .tap" + ZIP, "vice_x64 vice_x64sc", ""), ("amiga", "amiga", "Amiga", "Commodore - Amiga", ".m3u .lha .adf .hdf .ipf" + ZIP, "puae", ""), ("msx", "msx", "MSX", "Microsoft - MSX", ".rom .dsk .cas" + ZIP, "bluemsx fmsx", ""), ("arcade", "arcade mame fbneo", "Arcade", "MAME", ".zip .7z", "fbneo mame mame2003_plus", ""),
     ("pico8", "pico8 pico-8", "PICO-8", "", ".p8 .p8.png", "retro8 fake08", ""), ("dos", "dos msdos ms-dos pc-dos dosbox", "DOS", "DOS", ".m3u .dosz .zip .cue .chd .iso .img .ima .vhd", "dosbox_pure", ""))}
-if SYS == "mac": MORE["n64"] = (["n64"], "Nintendo 64", "Nintendo - Nintendo 64", (".z64", ".n64", ".v64"), ["mupen64plus_next", "parallel_n64"], [])      # RMG doesn't exist for it
+if SYS == "mac" or SYS == "win" and not emulator(SYSTEMS["n64"][2]): MORE["n64"] = (["n64"], "Nintendo 64", "Nintendo - Nintendo 64", (".z64", ".n64", ".v64"), ["mupen64plus_next", "parallel_n64"], [])      # RMG doesn't exist for the Mac. Windows' own installer doesn't have it: where it isn't there, RetroArch plays them, which "Get it" can fetch. Looked at once, at the start
+FOUND.clear()
 def cores(): return {"linux": lambda: CORES, "mac": lambda: HOME + "/Library/Application Support/RetroArch/cores/", "win": lambda: os.path.dirname(emulator(RETRO) or "") + "\\cores\\"}[SYS]()
 LIB = {"linux": ".so", "mac": ".dylib", "win": ".dll"}[SYS]
 for k, (d, n, _box, e, _cores, own) in MORE.items():
