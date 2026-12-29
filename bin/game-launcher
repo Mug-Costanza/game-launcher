@@ -2208,6 +2208,7 @@ class GL:
     float box(vec2 p, vec2 s, float r) { vec2 q = abs(p) - s * .5 + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
     vec3 film(vec2 at) { float full = step(1.5, odd); float y = (texture(pic, at).r - mix(.0627, 0., full)) * mix(1.1644, 1., full); vec2 c = (texture(tint, at).rg - .502) * mix(1.1384, 1., full); return clamp(mod(odd, 2.) > .5 ? vec3(y + 1.402 * c.y, y - .3441 * c.x - .7141 * c.y, y + 1.772 * c.x) : vec3(y + 1.5748 * c.y, y - .1873 * c.x - .4681 * c.y, y + 1.8556 * c.x), 0., 1.); }      // a trailer's picture: how light, and two numbers for the color; odd: 1 the older colors (BT.601), 2 all of the range
     void main() { vec2 s = size.xy, m = vec2(uv.x, 1. - uv.y) - .5; float d = box((uv - .5) * s, s, rad), f = max(fwidth(d), 1e-5), a = clamp(.5 - d / f, 0., 1.); vec3 c;
+      if (more.y > 7.5) { o = vec4(film(.5 + m * size.zw) * look.x * look.w, look.w); return; }      // a trailer as it is: the screensaver's
       if (more.y > 6.5) { c = mix(film(.5 + m * size.zw), back, more.z + (.97 - more.z) * (1. - smoothstep(-1., -.35, spot.y))); o = vec4(c * look.w, look.w); return; }      // a trailer behind the covers: nearer to the background, all of it at the lower edge; more.z: how near
       if (more.y > 3.5 && more.y < 4.5 || more.y > 5.5) { float b = 1. - smoothstep(-.95, more.z + .45, spot.y), l = (1. - smoothstep(-.4, 1., spot.x)) * (1. - smoothstep(more.z - .05, more.z + .6, spot.y)); c = mix(more.y > 5.5 ? film(.5 + m * size.zw) : texture(pic, .5 + m * size.zw).rgb, dusk, 1. - .92 * (1. - .86 * b) * (1. - (.74 + .2 * more.w) * l)) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // Spotlight's picture or trailer, darker below and behind the words; more.z: how high those reach, more.w: they are another game's already
       if (more.y > 4.5) { c = mix(texture(pic, vec2(.5)).rgb * look.x, dusk, .7 * (1. - smoothstep(-1., .05, spot.y))) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) / 255.; o = vec4(c * look.w, look.w); return; }      // one color instead, darker only toward the row
@@ -5878,10 +5879,11 @@ class Reel(threading.Thread):
     def play(self):
         G, make = self.G, self.G.ElementFactory.make; p = G.Pipeline.new(None); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
         if not (d and v and s): return False
-        size = make("videoscale") if self.fit and not self.gl else None
-        for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 720 lines, or 480 in a small window
+        size = make("videoscale") if self.fit and not self.gl else None; pace = make("videorate") if size else None      # no more than 30 pictures a second are made larger: half of the trailers have 60, and each one takes a while
+        if size: [x.set_property("n-threads", 4) for x in (v, size) if x.find_property("n-threads")]; pace and (pace.set_property("max-rate", 30), pace.set_property("drop-only", True))
+        for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 8000 if self.high > 900 and self.gl else 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 1080 lines where the picture is higher than 900 and the graphics card draws it (720 looked soft there), 720, or 480 in a small window
                 (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}" + (f",width={self.fit[0]},height={self.fit[1]},pixel-aspect-ratio=1/1" if size else ""))), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
-        [p.add(x) for x in (d, v, s)]; (p.add(size), v.link(size), size.link(s)) if size else v.link(s); ears = (d, d.connect("pad-added", lambda _d, q: joined(q))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
+        [p.add(x) for x in (d, v, s)]; chain = [v, *([pace] if pace else []), *([size] if size else []), s]; [p.add(x) for x in chain[1:-1]]; [a.link(b) for a, b in zip(chain, chain[1:])]; ears = (d, d.connect("pad-added", lambda _d, q: joined(q))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = False; since = time.monotonic(); had = 0
         def joined(q):
             to = v.get_static_pad("sink")
             if to.is_linked(): return
@@ -6301,10 +6303,11 @@ class Saver(Gtk.EventBox):
         if self.app.scene == "films" and self.app.films is None: self.app.films = player() or False      # nothing has played a video yet
         shows = [g for g in self.games if self.app.has_trailer(g)] if self.app.scene == "films" else []; self.film = bool(shows); self.shot = self.old = self.new = self.lost = self.showing = None; self.seen_at = self.cut = 0.; self.fails = 0
         if shows: self.games = shows; self.wall = False
-        self.glass(self.film or not with_gl()); return True
+        self.filmed = None, 0; self.said = None; self.glass(not with_gl()); return True
     def glass(self, plain):
         self.area and self.area.destroy(); a = self.area = Gtk.DrawingArea() if plain else Gtk.GLArea()
         if plain: self.wall = False; a.connect("draw", self.paint)
+        if self.film and self.reel: self.reel.quit(); self.reel = self.shot = None; self.turn -= 1      # its pictures were for the other way of drawing: the same trailer once more
         else: a.set_required_version(3, 3); a.set_auto_render(False); a.connect("realize", self.ready); a.connect("unrealize", self.tidy); a.connect("render", self.render)
         plain or self.app.glass(); self.add(a); a.show(); self.show(); a.add_tick_callback(self.move)
     def ready(self, a):
@@ -6446,41 +6449,65 @@ class Saver(Gtk.EventBox):
         now = time.monotonic(); a = self.app; new, self.new = self.new, None; again = now - self.cut < 1.2 or bool(self.seen_at) and now - self.seen_at < 1.
         if new and new[0] is self.reel:
             if not self.seen_at: self.seen_at = now; self.fails = 0
-            self.shot = new[1][3]; again = True
+            self.shot = new[1] if new[0].gl else new[1][3]; again = True
         lost = self.lost is not None and self.lost is self.reel; self.lost = None; self.fails += lost
         if lost and self.fails >= min(len(self.games), 5):                     # no internet, perhaps: the covers instead
             self.reel.quit(); self.reel = self.shot = self.old = None; self.film = False; self.began = now; return True
         if self.on and (not self.reel or lost or self.seen_at and now - self.seen_at > self.FILM and len(self.games) > 1):
-            self.reel and self.reel.quit(); self.old = self.shot or self.old; self.shot = None; self.cut = now; self.seen_at = 0.; g = self.showing = self.games[self.turn % len(self.games)]; self.turn += 1
+            self.reel and self.reel.quit(); self.old = (self.shot if isinstance(self.shot, cairo.Surface) else None) or self.old; self.shot = None; self.cut = now; self.seen_at = 0.; g = self.showing = self.games[self.turn % len(self.games)]; self.turn += 1
             uri = a.film_of(g); own = saved_film(uri) if a.hoard and uri else None; own and a.seen_film(uri); z = self.get_scale_factor(); box = self.below.get_allocation(); wide, k = (max(64, v * z) // 2 * 2 for v in (box.width, box.height))      # the drawing area is new and has no size yet; it gets that of what it covers
-            self.reel = Reel(a.films, own or uri, False, k, lambda r, f: setattr(self, "new", (r, f)), lambda r: setattr(self, "lost", r), (wide, k)) if uri else None; self.lost = None if uri else self.reel; again = True
+            card = isinstance(self.area, Gtk.GLArea)                         # then the graphics card makes it as large as the window, which takes the processor a whole core
+            self.reel = Reel(a.films, own or uri, card, k, lambda r, f: setattr(self, "new", (r, f)), lambda r: setattr(self, "lost", r), None if card else (wide, k)) if uri else None; self.lost = None if uri else self.reel; again = True
         return again
+    def glow(self):
+        """How light the trailer and its words are: the one before goes darker while the next loads, and that one comes up from there."""
+        now = time.monotonic(); return .3 + .7 * min(1., (now - self.seen_at) / .8) if self.shot and self.seen_at else max(.3, 1 - (now - self.cut))
+    def caption(self, g, w, h):
+        """The game's name; below it the logo of its console or store, or its name, then the year and the kind of game. As a picture of its own, with a shadow, as the trailer below can be white."""
+        a = self.app; font = Pango.FontDescription(a.shelf.title.get_pango_context().get_font_description().get_family() or "Sans"); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY)
+        def line(c, text, size, bold):
+            t = PangoCairo.create_layout(c); PangoCairo.context_set_font_options(t.get_context(), gray); d = font.copy(); d.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); d.set_absolute_size(size * h * Pango.SCALE); t.set_font_description(d); t.set_width(int(.6 * w * Pango.SCALE)); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(text, -1); return t
+        mark = logo(g["group"], max(8, round(.03 * h))); facts = " \u00b7 ".join(a.short(g)); below = facts if mark else " \u00b7 ".join(filter(None, (g["group"], facts))); nw, nh = line(probe, g["name"], .034, True).get_pixel_size(); lw, lh = line(probe, below, .021, False).get_pixel_size()
+        mw, mh = (mark.get_width(), mark.get_height()) if mark else (0, 0); gap = round(.012 * h) * bool(mark and facts); row = max(mh, lh); off = max(1, round(.0022 * h)); W_, H_ = math.ceil(max(nw, mw + gap + lw)) + off + 2, math.ceil(nh + .012 * h + row) + off + 2
+        p = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_, H_); c = cairo.Context(p); m = Gdk.cairo_surface_create_from_pixbuf(mark, 1, None) if mark else None
+        for d, shade, alpha in ((off, 0., .7), (0, 1., 1.)):
+            y = d; c.set_source_rgba(.93 * shade, .93 * shade, .95 * shade, alpha * (.85 if shade else 1)); c.move_to(d, y); PangoCairo.show_layout(c, line(c, g["name"], .034, True)); y += nh + .012 * h; c.set_source_rgba(.8 * shade, .8 * shade, .82 * shade, alpha * (.8 if shade else 1))
+            if m: c.mask_surface(m, d, y + (row - mh) / 2)
+            c.move_to(d + mw + gap, y + (row - lh) / 2); PangoCairo.show_layout(c, line(c, below, .021, False))
+        p.flush(); return p
+    def filming(self, w, h):
+        """With OpenGL: the trailer's newest picture goes to the card, in turns into two places as in the moving views, and the words once for each trailer."""
+        f = self.shot if isinstance(self.shot, tuple) else None; was, n = self.filmed; G = self.gl
+        if f is not None and f is not was:
+            if not (was and f[:2] == was[:2]): [G.forget(self.tex.pop(k)) for k in ("film0", "tint0", "film1", "tint1") if k in self.tex]
+            n = 1 - n; k, t = "film%d" % n, "tint%d" % n; self.tex[k], self.tex[t] = G.film([self.tex[k], self.tex[t]] if k in self.tex else None, f); self.filmed = f, n
+        g = self.showing
+        if f is not None and g and self.said != (g["id"], h):
+            p = self.caption(g, w, h); "said" in self.tex and G.forget(self.tex.pop("said")); self.tex["said"] = G.upload(Gdk.pixbuf_get_from_surface(p, 0, 0, p.get_width(), p.get_height())); self.shape["said"] = (p.get_width() / h, p.get_height() / h, 1., 1.); self.said = g["id"], h; self.left = self.turn % 2
+    def films_now(self, A):
+        """The trailer whole, as large as fits, and its words in a lower corner that changes with each trailer."""
+        out = []; f, n = self.filmed; k = "film%d" % n; L = self.glow()
+        if f and k in self.tex: a = f[0] / f[1]; q = self.item(k, 0., 0., min(1., A / a) / 1.02, light=.9 * L, kind=8, s=(a, 1., 1., 1.), rad=0.); q["odd"] = f[2]; out.append(q)      # 1.02: every item is drawn that much larger than it says
+        if "said" in self.tex: n = self.shape["said"]; x = -A / 2 + .04 * A + n[0] / 2 if self.left else A / 2 - .04 * A - n[0] / 2; out.append(self.item("said", x, -.5 + .06 + n[1] / 2, 1 / 1.02, alpha=L, kind=2, s=n))
+        return out
     def screen(self, w, h, c):
-        """The trailer whole, as large as fits, never stretched or cropped; the one before stays, darker, until the next has begun. The game's name below, in a corner that changes with each trailer."""
+        """Without OpenGL: the same with cairo. The pictures come in the window's size, which GStreamer makes them; that takes most of a processor core."""
         now = time.monotonic(); f = max(0., min(1., self.fade)); c.set_source_rgb(0, 0, 0); c.paint(); mix = min(1., (now - self.seen_at) / .8) if self.shot and self.seen_at else 0.
         def put(p, alpha):
             if alpha <= 0: return
             k = min(w / p.get_width(), h / p.get_height()); c.save(); c.translate((w - p.get_width() * k) / 2, (h - p.get_height() * k) / 2); c.scale(k, k); c.set_source_surface(p, 0, 0); c.get_source().set_filter(cairo.FILTER_BILINEAR if abs(k * self.area.get_scale_factor() - 1) > .01 else cairo.FILTER_NEAREST); c.paint_with_alpha(alpha); c.restore()      # it comes in the window's size, unless that changed meanwhile
         if self.old and mix < 1: put(self.old, .9 * f * max(.3, 1 - (now - self.cut)) * (1 - mix))
-        if self.shot: put(self.shot, .9 * f * mix)
+        if isinstance(self.shot, cairo.Surface): put(self.shot, .9 * f * mix)
         g = self.showing
-        if g:
-            a = self.app; font = Pango.FontDescription(a.shelf.title.get_pango_context().get_font_description().get_family() or "Sans"); rise = mix * f      # the words come with the trailer, not before it
-            def line(text, size, bold):
-                t = PangoCairo.create_layout(c); d = font.copy(); d.set_weight(Pango.Weight.BOLD if bold else Pango.Weight.NORMAL); d.set_absolute_size(size * h * Pango.SCALE); t.set_font_description(d); t.set_width(int(.6 * w * Pango.SCALE)); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(text, -1); return t, *t.get_pixel_size()
-            def ink(shade, alpha, x, y, draw):
-                for dx, sh, al in ((.0022 * h, 0., .7), (0, shade, alpha)): c.set_source_rgba(sh, sh, sh + .02 * bool(sh), al * rise); draw(x + dx, y + dx)
-            name, nw, nh = line(g["name"], .034, True); mark = logo(g["group"], max(8, round(.03 * h))); facts = " \u00b7 ".join(a.short(g)); low, lw, lh = line(facts if mark else " \u00b7 ".join(filter(None, (g["group"], facts))), .021, False)      # below the name: the logo of the console or store, or its name, then the year and the kind of game
-            mw, mh = (mark.get_width(), mark.get_height()) if mark else (0, 0); gap = .012 * h * bool(mark and facts); row = max(mh, lh); wide = max(nw, mw + gap + lw); x = .04 * w if self.turn % 2 else w - .04 * w - wide; y = h - .06 * h - nh - .012 * h - row
-            ink(.93, .8, x, y, lambda px, py: (c.move_to(px, py), PangoCairo.show_layout(c, name))); y += nh + .012 * h
-            if mark: m = Gdk.cairo_surface_create_from_pixbuf(mark, 1, None); ink(.8, .8, x, y + (row - mh) / 2, lambda px, py: c.mask_surface(m, px, py))
-            ink(.8, .75, x + mw + gap, y + (row - lh) / 2, lambda px, py: (c.move_to(px, py), PangoCairo.show_layout(c, low)))
+        if g and mix:                                                          # the words come with the trailer, not before it
+            if self.said != (g["id"], h): self.words_now = self.caption(g, w, h); self.said = g["id"], h; self.left = self.turn % 2
+            p = self.words_now; c.set_source_surface(p, .04 * w if self.left else w - .04 * w - p.get_width(), h - .06 * h - p.get_height()); c.paint_with_alpha(mix * f)
         return True
     def item(self, k, x, y, high, z=0., turn=0., light=1., alpha=1., kind=0, s=None, rad=.022, seen=1., glow=0.):
         """y: its middle. high: how high a whole cover is."""
         n = self.NEAR; s = s or self.shape.get(k, (2 / 3, 1., 1., 1.)); return dict(k=k, x=x * n, y=(y - s[1] * high / 2) * n, z=z * n, turn=turn, scale=high * n, light=light, alpha=alpha, kind=kind, s=s, rad=rad, seen=seen, roll=0., glow=glow, mirror=False)
     def frame(self, w, h):
-        A = w / h; return (self.side if self.wall else self.wide)(A), (2 / A / self.NEAR, 2 / self.NEAR, 0., 0.)
+        A = w / h; return (self.films_now if self.film else self.side if self.wall else self.wide)(A), (2 / A / self.NEAR, 2 / self.NEAR, 0., 0.)
     def side(self, A):
         """The wall from the side: columns come from the dark on the right, and leave close by on the left."""
         N, R, t = len(self.games), self.rows, self.t; row = {0: .235, 1: .60, 2: .44, 3: .32}[R]; high = row * .93; pitch = high * .765; cos, sin = math.cos(self.LEAN), math.sin(self.LEAN); q = sin * self.NEAR / 2.6; aside = .12 * A; cam = t * self.DRIFT / pitch; sink = 1.4 * math.sin(t / 41) if not R else (R - 1) / 2 + .12 * math.sin(t / 19); out = []; keep = set()
@@ -6534,6 +6561,7 @@ class Saver(Gtk.EventBox):
             if k not in self.pics: some.close(); self.part = None              # not needed anymore
             elif t: self.part = None; some.close(); self.pics.pop(k); self.tex[k] = t; self.born[k] = self.t if self.fade else -9.
         if "" not in self.tex: b = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 2, 2); b.fill(255); self.tex[""] = self.gl.upload(b)
+        self.film and self.filming(a.get_allocated_width() * a.get_scale_factor(), a.get_allocated_height() * a.get_scale_factor())
         items, view = self.frame(a.get_allocated_width(), a.get_allocated_height()); G = self.gl; G.draw(items, view, -9, self.tex)
         if self.fade < 1:                                                      # the games over it, more or less clear
             if not self.past: self.past = self.games_now(); a.attach_buffers()
