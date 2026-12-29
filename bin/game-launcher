@@ -5933,6 +5933,7 @@ def landed_at(uri):
     with urllib.request.build_opener(Hops).open(urllib.request.Request(uri, headers={"User-Agent": "game-launcher/" + VERSION, "Range": "bytes=0-1"}), timeout=15) as i: return i.geturl()
 HOARD, HOARDED, EACH = KEPT + "/trailers", 6 * 10 ** 9, 150 * 10 ** 6      # saved trailers: where, how much together, and how much one may take
 TIGHT = 30e9      # a drive with less free than this is nearly full for installing a game
+NEAR = 3              # the trailers of that many games on each side of the chosen one are saved ahead
 HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
 def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
 def saved_at(uri): return f"{HOARD}/{hashlib.sha1(uri.encode()).hexdigest()}.mp4"
@@ -6117,7 +6118,7 @@ class Film:
         p.connect("element-setup", lambda _p, x: x.get_factory() and x.get_factory().get_name() == "fakesink" and x.set_property("sync", True))      # what stands in where there is no sound output: or it is at the end at once, and the film's time with it
         p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
         W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
-        room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
+        room = self.room = Gtk.Overlay(); q = self.base = Gtk.Box(); q.set_size_request(*self.size); q.connect("draw", lambda _w, c: (c.set_source_rgb(0, 0, 0), c.paint()) and False); room.add(q); room.add_overlay(w); tap = w if self.own else Gtk.EventBox(visible_window=False, above_child=True); tap.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK); self.own or room.add_overlay(tap);      # a layer over a window of its own would hide the film
         self.peek = None; self.away = 0; self.uri = uri      # by itself the film would ask for its own size
         t = self.tag = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, halign=Gtk.Align.START, valign=Gtk.Align.END, no_show_all=True); t.pic = Gtk.Image(); t.word = Gtk.Label(); [(t.add(x), x.show()) for x in (t.pic, t.word)]; t.get_style_context().add_class("peek"); room.add_overlay(t); room.set_overlay_pass_through(t, True)
         if self.own: w.connect("realize", self.lent); w.connect_after("size-allocate", self.sized); w.connect_after("map", self.sized); t.connect("map", self.raised); t.connect("unmap", self.sized); t.connect_after("size-allocate", self.sized); t.get_style_context().add_class("own")
@@ -6163,6 +6164,13 @@ class Film:
         k = w.get_frame_clock()
         if self.told_ or not k: return                                         # once is enough for everything that moves in the meantime
         def tell(_k): k.disconnect(self.told_); self.told_ = 0; self.app.film is self and w.get_realized() and (w.get_display().sync(), self.begun or self.black(window_id(w.get_window())), self.calmly(self.own.expose))
+        if SYS == "win" and not self.begun and not getattr(self, "inked", 0):      # Windows: until the first picture comes, whatever is painted around the film can leave its window empty again, and the desktop shows in it. Black, again and again, until then
+            def ink():
+                on = self.app.film is self and not self.begun and w.get_realized()
+                if on: self.black(window_id(w.get_window()))
+                else: self.inked = 0
+                return bool(on)
+            self.inked = GLib.timeout_add(60, ink)
         self.told_ = k.connect("after-paint", tell); k.request_phase(Gdk.FrameClockPhase.AFTER_PAINT)      # GTK moves and hides the windows only in its next picture: before that, what they covered would stay
     def raised(self, w):
         """What lies over a film with a window of its own needs one too."""
@@ -6413,6 +6421,7 @@ class Behind:
                 self.kind = due
         elif key and self.kind != "film": times = [self.at + soon] * bool(still and self.kind is None) + [self.at + a.linger] * bool(film); wait = max(.005, min([.5, *(t - now for t in times)]))
         if a.hoard and g and self.reel and self.kind == "film" and not self.kept and self.begun and now - self.begun > 3: self.kept = True; a.save_soon(a.film_of(g))
+        if a.hoard and a.trails and key and now - self.at > 2 and getattr(self, "neared", None) != key: self.neared = key; a.save_near(g)      # the choice has rested: its neighbors' trailers, too
         if g: self.timer = GLib.timeout_add(max(1, int(wait * 1000)), lambda: setattr(self, "timer", 0) or self.look() or False)
     def stop(self):
         """The picture comes back at once, and nothing more is loaded."""
@@ -6641,13 +6650,20 @@ class Details:
         except OSError: pass
     def save_soon(self, uri):
         """Keep this trailer, once the one before it is done. Only the last one asked for waits, so that running through the list loads little. Never while a game starts or runs."""
-        self.next_film = uri
+        self.next_film = uri; self.hoard_on()
+    def save_near(self, g):
+        """Keep the trailers of the games next to this one too, the nearest first, so that they start at once when the choice moves there. Each new place replaces the list: running through the games loads little."""
+        l = self.hits; i = next((n for n, x in enumerate(l) if x["id"] == g["id"]), None)
+        if i is None or not self.hoard or not self.films: return
+        near = [l[(i + d) % len(l)] for k in range(1, NEAR + 1) for d in (k, -k) if len(l) > 2 * k or 0 <= i + d < len(l)]; self.near_films = [u for u in dict.fromkeys(self.film_of(x) for x in near) if u and not u.startswith("file:") and not saved_film(u)]; self.near_films and self.hoard_on()
+    def hoard_on(self):
         if self.hoarding: return
         self.hoarding = True
         def work():
             try:
-                while (u := self.next_film) and self.hoard and self.win:
-                    self.next_film = None
+                while (u := self.next_film or (getattr(self, "near_films", None) or [None])[0]) and self.hoard and self.win:
+                    if u == self.next_film: self.next_film = None
+                    else: self.near_films = [x for x in self.near_films if x != u]
                     if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): pass      # no sheet about how much they take: the pages where games are installed say it when the drive is nearly full
             finally: self.hoarding = False
         threading.Thread(target=work, daemon=True).start()
@@ -6657,7 +6673,7 @@ class Details:
         b = self.behind; b.kept = None; b.stop(); b.key = None; SYS == "win" and Reel.one.acquire(timeout=3) and Reel.one.release()
     def purge(self):
         """All saved trailers go, with one press. The switch stays as it is."""
-        self.next_film = None; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
+        self.next_film = None; self.near_films = []; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
     def weigh(self):
         """Say once that the saved trailers take a lot of room, and offer to delete them right there. Again only after they were deleted. Never over anything else."""
         if not self.win or self.first or self.heavy or not self.win.is_active() or not self.behind.free(): return False
@@ -6666,7 +6682,7 @@ class Details:
         self.heavy = True; self.save(); self.settle(); self.panel.open(f"Saved trailers take up {room(s)}", [[self.update_choice("Delete them all", self.purge), self.update_choice("Keep them", self.panel.close)]], f"There are {n} of them. You lose nothing by deleting them: trailers then come from the internet again. Your games, covers and own videos stay.\n\nYou can also do this later: Settings, General, Delete saved trailers.", wide=460); b = next((b for r in self.panel.rows for b in r if b.get_label() == "Keep them"), None); b and self.panel.aim(b); return False
     def switch_hoard(self):
         """Switched off, the saved ones go at once: that is what the space is wanted for."""
-        self.hoard = not self.hoard; n = 0; self.next_film = None
+        self.hoard = not self.hoard; n = 0; self.next_film = None; self.near_films = []
         if not self.hoard: n = saved_films()[1]; self.let_go(); drop_oldest(0); n -= saved_films()[1]; self.heavy = False
         self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer that plays behind your games is saved, up to 6 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
     def recast(self, g, f):
