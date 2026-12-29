@@ -1274,7 +1274,7 @@ def steam_minutes():
     return out
 def other_times():
     """Seconds played as other launchers and emulators count them: {"epic": {its name for the game: s}, "retro": {a ROM's file name without ending, small letters: s}, "dolphin": {a disc's six letters: s}}. What isn't there is left out."""
-    out = {"epic": {}, "retro": {}, "dolphin": {}}
+    out = {"epic": {}, "retro": {}, "dolphin": {}, "cemu": {}}
     for f in glob.glob(glob.escape(os.environ.get("LOCALAPPDATA", "").replace("\\", "/")) + "/com.epicgames.eglv2/cache/prod/account/*/playtime-cache.json") if SYS == "win" else ():
         try:
             for x in json_in(f)["items"]:
@@ -1290,7 +1290,24 @@ def other_times():
         top = f"{HOME}/.var/app/{DOLPHIN}/config/dolphin-emu" if SYS == "linux" else (emulator_home(DOLPHIN) or "") + "/Config"
         for k, v in re.findall(r"^\s*([0-9A-Z]{6})\s*=\s*(0x[0-9a-fA-F]+|\d+)\s*$", read(top + "/TimePlayed.ini"), re.M): out["dolphin"][k] = int(v, 0) / 1000      # Dolphin counts in thousandths of a second
     except Exception as e: print("dolphin times:", repr(e)[:120], file=sys.stderr)
+    try:
+        tops = (f"{HOME}/.var/app/info.cemu.Cemu/config/Cemu", HOME + "/.config/Cemu") if SYS == "linux" else (emulator_home("info.cemu.Cemu") or "",)
+        for top in tops:
+            out["cemu"].update(cemu_times(read(top + "/settings.xml", 4 << 20)) if top else {})
+    except Exception as e: print("cemu times:", repr(e)[:120], file=sys.stderr)
     return out
+def cemu_times(text):
+    """{a game's place on the disk, small letters, with /: seconds}: Cemu keeps for each game of its list where it is and for how long it was played."""
+    import html
+    out = {}
+    for e in re.findall(r"<Entry>(.*?)</Entry>", text, re.S):
+        p = re.search(r"<path>(.*?)</path>", e, re.S); t = re.search(r"<time_played>\s*(\d+)\s*</time_played>", e)
+        if p and t and int(t[1]): out[html.unescape(p[1]).strip().replace("\\", "/").rstrip("/").lower()] = int(t[1])
+    return out
+def cemu_time(times, f):
+    """Cemu's count for the game in this file or folder: Cemu notes the program inside (…/code/game.rpx) where All Games may have the folder, or the other way round."""
+    f = f.replace("\\", "/").rstrip("/").lower(); top = f if os.path.isdir(f) else os.path.dirname(os.path.dirname(f)) if f.endswith(".rpx") else f
+    return max([t for p, t in times.items() if p == f or p == top or p.startswith(top + "/")] or [0])
 @functools.lru_cache(2048)
 def disc_letters(f, _changed):
     """The six letters a GameCube or Wii disc calls itself by, or "". They stand at the start of the disc; in a .wbfs, .ciso, .rvz or .wia a little further in."""
@@ -8636,13 +8653,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def spent(self, g):
         i = g["id"]; own = self.time_in.get(i, 0); o = getattr(self, "others", None) or {}
         if g.get("minutes"): return max(g["minutes"] * 60, own)
-        if i.startswith("steam:"): return max(self.minutes.get(i[6:], 0) * 60, own)
-        if i.startswith("epic:"): return max(o.get("epic", {}).get(i[5:], 0), own)
+        if i.startswith(("steam:", "getsteam:")): return max(self.minutes.get(i.split(":", 1)[1], 0) * 60, own)      # also for a game that isn't installed now: the store still knows
+        if i.startswith(("epic:", "getepic:")): return max(o.get("epic", {}).get(i.split(":", 1)[1], 0), own)
         if i.startswith("rom:") and g.get("file"):                            # the larger of the emulator's count and All Games' own: both count the same hours, each only those it saw
             theirs = o.get("retro", {}).get(os.path.splitext(os.path.basename(g["file"]))[0].lower(), 0) if g.get("app") == RETRO else 0
             if g.get("system") in ("gc", "wii") and o.get("dolphin"):
                 try: theirs = o["dolphin"].get(disc_letters(g["file"], os.stat(g["file"]).st_mtime_ns), 0)
                 except OSError: pass
+            if g.get("system") == "wiiu" and o.get("cemu"): theirs = cemu_time(o["cemu"], g["file"])
             return max(theirs, own)
         return own
     def times(self):
@@ -9018,7 +9036,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
-        elif self.group == WAITING and len({g.get("row") for g in hits}) > 1: hits.sort(key=lambda g: (g.get("row") != "In Steam", str(g.get("row")))); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # a heading for each launcher, once there is more than one
+        elif self.group == WAITING and self.sort == "group" and len({g.get("row") for g in hits}) > 1: hits.sort(key=lambda g: (g.get("row") != "In Steam", str(g.get("row")))); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # a heading for each launcher, once there is more than one
         elif self.group in (FREE, DEMOS): self.seek_offers(); hits.sort(key=lambda g: g.get("rank", 0)); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # as a store's page: a heading for each list, in the store's own order
         elif self.group != "All": parts = [("", hits)]
         else:
