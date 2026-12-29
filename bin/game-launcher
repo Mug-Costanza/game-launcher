@@ -582,7 +582,7 @@ def steam_shortcuts():
             exe = re.search(rb'\x01exe\0"?(/[^"\0]+)' if SYS != "win" else rb'\x01exe\0"([a-z]:[^"\0]+)', m[0], re.I); exe = os.fsdecode(exe[1]).rstrip() if exe else ""
             if exe and not os.path.exists(exe) and not os.path.exists(exe.split(" ")[0]): continue      # uninstalled, and Steam doesn't know
             if i not in OWN: yield game(f"shortcut:{i}", re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), "PC", steam_link(f"steam://rungameid/{i << 32 | 0x02000000}"), art(i), played=struct.unpack("<I", m[3])[0] if m[3] else 0, **({"about": m[0].decode("utf-8", "replace").replace("\\", "/").casefold()} if SYS != "linux" else {}))
-STORES = {"microsoft": "Microsoft Store", "legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net",
+STORES = {"microsoft": "Microsoft Store", "legendary": "Epic Games", "egs": "Epic Games", "gog": "GOG", "nile": "Amazon Games", "amazon": "Amazon Games", "ea_app": "EA", "origin": "EA", "ubisoft": "Ubisoft", "battlenet": "Battle.net", "riot": "Riot Games", "rockstar": "Rockstar Games",
           "itchio": "itch.io", "gamejolt": "Game Jolt", "humble-bundle": "Humble", "humblebundle": "Humble", "zoom": "ZOOM Platform"}      # as Heroic and Lutris call them; games added to those by hand go under PC
 def starter(program, app):
     """How to run a program: from the system, or as a flatpak; None if it isn't here."""
@@ -773,6 +773,28 @@ def ea_games():
             if files and not any(os.path.exists(f"{d}/{clean_path(f).lstrip('/')}") for f in files): return None            # still downloading, or gone
         return installed_game("ea:" + i.split(",")[0], name, "EA", ["open", f"origin2://game/launch?offerIds={urllib.parse.quote(i, safe=',:')}&autoDownload=1"], d) if i else None
     yield from each(list(found.values()), make)
+RIOT = {"valorant": "VALORANT", "league_of_legends": "League of Legends", "bacon": "Legends of Runeterra", "lion": "2XKO"}      # Riot's word for a game, and its name
+def riot_games(top=None):
+    """Windows: Riot's games. The Riot Client keeps a note for each one it installed, with the folder; the game is started through the client, as its own shortcut does."""
+    if SYS != "win": return
+    top = top or for_all() + "/Riot Games"; client = ""
+    try: c = json_in(top + "/RiotClientInstalls.json"); client = next((clean_path(c[k]) for k in ("rc_default", "rc_live", "rc_beta") if isinstance(c.get(k), str) and os.path.isfile(c[k])), "")
+    except (OSError, ValueError, AttributeError, TypeError): pass
+    for f in sorted(glob.glob(glob.escape(top) + "/Metadata/*/*.product_settings.yaml")) if client else ():
+        word, _, line = os.path.basename(os.path.dirname(f)).partition("."); t = read(f, 200000); at = re.search(r'^product_install_full_path:\s*"?([^"\r\n]+)"?\s*$', t, re.M); short = re.search(r'^shortcut_name:\s*"?([^"\r\n]+?)(?:\.lnk)?"?\s*$', t, re.M)
+        if not at or not re.fullmatch(r"[\w.-]+", word) or word == "riot_client": continue
+        g = installed_game(f"riot:{word}.{line or 'live'}", RIOT.get(word) or (short[1] if short else word.replace("_", " ").title()), "Riot Games", [client, "--launch-product=" + word, "--launch-patchline=" + (line or "live")], at[1].replace("\\\\", "/"))
+        if g: yield g
+def rockstar_games():
+    """Windows: games from the Rockstar Games Launcher. Each has its folder in the registry; the launcher starts the game in a folder."""
+    if SYS != "win": return
+    keys = {}; [keys.setdefault(k, {}).update(v) for k, v in registry_keys(r"Software\Rockstar Games", ("installfolder",))]; app = clean_path(str(keys.get("Launcher", {}).get("installfolder") or "")) + "/Launcher.exe"
+    if not os.path.isfile(app): return
+    for name, v in keys.items():
+        d = v.get("installfolder")
+        if name in ("Launcher", "Rockstar Games Social Club", "Steam") or not isinstance(d, str) or "/steamapps/" in clean_path(d).casefold(): continue      # one bought on Steam is Steam's
+        g = installed_game("rockstar:" + re.sub(r"\W+", "-", name.casefold()), {"GTA V Enhanced": "Grand Theft Auto V Enhanced", "GTAV": "Grand Theft Auto V"}.get(name, name), "Rockstar Games", [app, "-launchTitleInFolder", clean_path(d)], d)
+        if g: yield g
 def ubisoft_games():
     if SYS != "win" or not opens("uplay"): return
     names = {k[14:]: v["displayname"] for k, v in uninstallers() if k.startswith("Uplay Install ") and isinstance(v.get("displayname"), str)}
@@ -944,7 +966,7 @@ def microsoft_games():
     try: top = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages")
     except OSError: return
     with top: yield from each(sorted((winreg.EnumKey(top, i) for i in range(winreg.QueryInfoKey(top)[0])), reverse=True), make)      # the newest version of each first
-SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, itch_games, itch_downloads, gamejolt_games, gamejolt_downloads, microsoft_games) if SYS != "linux" else (gamejolt_games,)
+SHOPS = (epic_games, gog_games, ea_games, ubisoft_games, battlenet_games, amazon_games, riot_games, rockstar_games, itch_games, itch_downloads, gamejolt_games, gamejolt_downloads, microsoft_games) if SYS != "linux" else (gamejolt_games,)
 def once(games):
     """Mac and Windows: each game one time. Steam's own go first, then what a store's own program has, then Heroic's, and last the shortcuts in Steam that open one of these."""
     title = lambda g: re.sub(r"[\W_]+", "", re.sub("[™®©]", "", g["name"]).casefold()) or g["name"]; ours = {f.__name__[:-6] for f in (*SHOPS, heroic_games)}; store = lambda g: g["id"].split(":")[0] in ours
