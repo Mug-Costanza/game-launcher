@@ -3737,9 +3737,9 @@ class Covers(Gtk.Box):
                     if old: p, size = old
                     elif most == 256: p, size = small(g["cover"], 512); z = min(1, 256 / max(p.get_width(), p.get_height())); p = p.scale_simple(max(1, round(p.get_width() * z)), max(1, round(p.get_height() * z)), GdkPixbuf.InterpType.BILINEAR)
                     else: p, size = small(g["cover"], most)
-                    with self.lock:                                          # the last ones stay, about 80 MB, so that going back doesn't read them again
+                    with self.lock:                                          # the last ones stay, about 40 MB, so that going back doesn't read them again
                         if most != 256: self.kept[name] = p, size
-                        while len(self.kept) > 48: self.kept.pop(next(iter(self.kept)))
+                        while len(self.kept) > 24: self.kept.pop(next(iter(self.kept)))
                 except (GLib.Error, TypeError, OSError): pass
             if p and k[:2] == "b:": col = main_color(p)                      # here, not in the window's own thread
             GLib.idle_add(self.loaded, g, k, p, size, col, priority=GLib.PRIORITY_DEFAULT)      # not after the drawing, which may never pause
@@ -3925,7 +3925,14 @@ class Page(Gtk.Box):
             wide, big = p or (None, None); big = big or text_tile(g); wide = wide or mean_color(big, g["group"])      # one color of the cover for a game without a wide picture
             self.known[key] = self.wide, self.cover = wide, big; len(self.known) > 12 and self.known.popitem(False); self.area.queue_draw()
         now = time.monotonic(); fast = now - self.before < .3; self.before = now
-        GLib.timeout_add(90 if fast else 1, lambda: mine == self.want and READER.ask(read, got) and False)      # not for every game that is only passed by; a single step needn't wait
+        def hand():                                                            # only the last one read waits to be shown: while a direction is held nothing idle runs, and a picture of 5 MB for every game passed by waited for that
+            try: p = read() if mine == self.want else None
+            except Exception as e: p = None; print("picture:", repr(e), file=sys.stderr)
+            if mine == self.want: self.fresh = mine, p
+        def take(_p):
+            f = getattr(self, "fresh", None)
+            if f and f[0] == mine: self.fresh = None; got(f[1])
+        GLib.timeout_add(90 if fast else 1, lambda: mine == self.want and READER.ask(hand, take) and False)      # not for every game that is only passed by; a single step needn't wait
     TURN = .28                                                                 # seconds for one game's page to go over into the next
     def paint(self, w, c):
         """Drawn once for each game and size, then only copied."""
@@ -6631,7 +6638,7 @@ class Still(Reel):
     def play(self):
         G, make = self.G, self.G.ElementFactory.make; f = file_of(self.uri); key = f, os.path.getmtime(f), self.high; p = Still.KEPT.get(key)
         if p: Still.KEPT.move_to_end(key)
-        else: p = GdkPixbuf.Pixbuf.new_from_file(f); k = min(1., max(self.high, 360) / p.get_height()); p = p.scale_simple(max(2, int(p.get_width() * k) // 2 * 2), max(2, int(p.get_height() * k) // 2 * 2), GdkPixbuf.InterpType.BILINEAR); Still.KEPT[key] = p; len(Still.KEPT) > 8 and Still.KEPT.popitem(False)      # going back and forth between a few games reads none of them twice
+        else: p = GdkPixbuf.Pixbuf.new_from_file(f); k = min(1., max(self.high, 360) / p.get_height()); p = p.scale_simple(max(2, int(p.get_width() * k) // 2 * 2), max(2, int(p.get_height() * k) // 2 * 2), GdkPixbuf.InterpType.BILINEAR); Still.KEPT[key] = p; len(Still.KEPT) > 3 and Still.KEPT.popitem(False)      # going back and forth between a few games reads none of them twice
         w, h = p.get_width(), p.get_height()
         if not self.gl:
             to = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h); c = cairo.Context(to); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.paint(); to.flush(); self.many = 1; self.got(self, (w, h, 0., to))
@@ -9087,7 +9094,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         self.shelf.heads = [(title, len(games)) for title, games in parts] if self.view == "grid" else []      # Grid has sections also when the graphics card draws it: a game can be there twice, as recently played and with its system
         if self.view in MOVING: now = self.shelf.here(); self.shelf.show_games([g for _, games in parts for g in games] if self.view == "grid" else flat_hits, want if words and new or self.cur != None or not now or now["id"] not in ids else now["id"], self.view)
         if self.view == "list": self.show_list(flat_hits)
-        elif self.lines: [r.destroy() for r in self.lines.values()]; self.lines = {}
+        elif self.lines: [r.destroy() for r in self.lines.values()]; self.lines = {}; p = self.page; p.known.clear(); p.g = p.wide = p.cover = p.sheet = p.was = p.veil = None
         if self.view not in MOVING:
             items = self.flat(); self.mark = next((c for c in items if c.g["id"] == want and (self.cur or words)), items[0] if items else None)
             if not typing: self.normal()
