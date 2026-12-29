@@ -504,22 +504,39 @@ def humble_bundles(text):
         told = [p for p in o["says"] if re.match(r"Get |Pay |\d+ Items?\b", p)]; name = next((p for p in o["says"] if p not in told and len(p) > 3), u.replace("-", " ").title())
         yield u, name, "  \u00b7  ".join(p.replace("\ufffd", "\u00b7").replace(" \u2022 ", "  \u00b7  ") for p in told if not p.startswith("Get ")), o["pic"] if o["pic"] and o["pic"].startswith("https://") else None
 SHOTS = CACHE + "/shots"
-def shots_of(n, most=4):
+def shot_number(g):
+    """Steam's number for a game that could be got, where its screenshots are to be had, or None."""
+    n = (g.get("look") or (int(g["id"].split(":")[-1]) if re.fullmatch(r"(getsteam|offer:steam|offer:demo):\d{1,10}", g["id"]) else None)) if g and g["group"] in ASIDE else None; return n if isinstance(n, int) and not isinstance(n, bool) else None
+def shot_large(n, small):
+    """The large picture for one of a game's small screenshots, fetched when it is first looked at; the small one where Steam doesn't answer."""
+    import urllib.request
+    big = small[:-4] + ".large.jpg"; k = re.search(r"_(\d+)\.jpg$", small)
+    if os.path.isfile(big) or not k: return big if os.path.isfile(big) else small
+    names = read_json(f"{SHOTS}/{n}.names"); names = names if isinstance(names, list) else shots_of(n, only_names=True)
+    try:
+        p = names[int(k[1])]
+        if not (isinstance(p, str) and re.fullmatch(r"steam/apps/\d+/[\w./]+\.jpg(\?t=\d+)?", p) and ".." not in p): return small
+        with urllib.request.urlopen(urllib.request.Request("https://shared.akamai.steamstatic.com/store_item_assets/" + p.split("?")[0].replace(".jpg", ".1920x1080.jpg"), headers={"User-Agent": "game-launcher/" + VERSION}), timeout=15) as r: d = r.read(4 << 20)
+        open(big + ".part", "wb").write(d); swap_in(big + ".part", big); return big
+    except Exception: return small
+def shots_of(n, most=4, only_names=False):
     """A Steam game's first screenshots as files, small ones, and what its players say of it ("Very Positive  \u00b7  92% of 4,100 reviews"), fetched once: ([paths], words). Nothing where Steam has none or doesn't answer."""
     import urllib.request
-    have = sorted(glob.glob(f"{SHOTS}/{n}_*.jpg")); said = read(f"{SHOTS}/{n}.txt", 300).strip() if os.path.exists(f"{SHOTS}/{n}.txt") else ""
-    if have or os.path.exists(f"{SHOTS}/{n}.none"): return have, said
+    have = sorted(x for x in glob.glob(f"{SHOTS}/{n}_*.jpg") if not x.endswith(".large.jpg")); said = read(f"{SHOTS}/{n}.txt", 300).strip() if os.path.exists(f"{SHOTS}/{n}.txt") else ""
+    if not only_names and (have or os.path.exists(f"{SHOTS}/{n}.none")): return have, said
     try: x = ((ask("steam", input_json=json.dumps({"ids": [{"appid": n}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_screenshots": True, "include_reviews": True}})).get("response") or {}).get("store_items") or [{}])[0]
-    except Exception: return [], ""
+    except Exception: return [] if only_names else ([], "")
     r = (x.get("reviews") or {}).get("summary_filtered") or {}; os.makedirs(SHOTS, exist_ok=True)
     if isinstance(r.get("review_score_label"), str) and isinstance(r.get("percent_positive"), int) and isinstance(r.get("review_count"), int) and r["review_count"] >= 10: said = f"{r['review_score_label'][:40]}\t{r['percent_positive']}\t{r['review_count']}"; open(f"{SHOTS}/{n}.txt", "w", encoding="utf-8").write(said)
     names = [p.get("filename") for p in (x.get("screenshots") or {}).get("all_ages_screenshots") or [] if isinstance(p, dict)]; names = [p for p in names if isinstance(p, str) and re.fullmatch(r"steam/apps/\d+/[\w./]+\.jpg(\?t=\d+)?", p) and ".." not in p][:most]; os.makedirs(SHOTS, exist_ok=True)
+    if only_names: return names
+    names and json.dump(names, open(f"{SHOTS}/{n}.names", "w"))
     for k, p in enumerate(names):
         try:
             with urllib.request.urlopen(urllib.request.Request("https://shared.akamai.steamstatic.com/store_item_assets/" + p.split("?")[0].replace(".jpg", ".600x338.jpg"), headers={"User-Agent": "game-launcher/" + VERSION}), timeout=15) as r: d = r.read(2 << 20)
             open(f"{SHOTS}/{n}_{k}.jpg.part", "wb").write(d); swap_in(f"{SHOTS}/{n}_{k}.jpg.part", f"{SHOTS}/{n}_{k}.jpg")
         except Exception: pass
-    have = sorted(glob.glob(f"{SHOTS}/{n}_*.jpg")); have or open(f"{SHOTS}/{n}.none", "w").close(); return have, said
+    have = sorted(x for x in glob.glob(f"{SHOTS}/{n}_*.jpg") if not x.endswith(".large.jpg")); have or open(f"{SHOTS}/{n}.none", "w").close(); return have, said
 def stars(percent, label, count):
     """What a game's players say of it, as a picture: five stars, as many filled as liked it, in Steam's color for that verdict, with the share and the verdict beside them."""
     ink = (.4, .75, .96) if percent >= 70 else (.73, .63, .45) if percent >= 40 else (.76, .36, .17); b = Gtk.Box(spacing=9, valign=Gtk.Align.CENTER, halign=Gtk.Align.START); a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(5 * 19, 18)
@@ -4205,8 +4222,7 @@ class Page(Gtk.Box):
         self.show()
     def see_shots(self, g):
         """Screenshots of a game to get, in a row above its facts: the first four from its page in Steam. Asked for once the choice has rested a moment, kept on the disk after that."""
-        n = (g.get("look") or (int(g["id"].split(":")[-1]) if re.fullmatch(r"(getsteam|offer:steam|offer:demo):\d{1,10}", g["id"]) else None)) if g and g["group"] in ASIDE else None
-        n = n if isinstance(n, int) and self.app.online and may_fetch() else None
+        n = shot_number(g); n = n if n and self.app.online and may_fetch() else None
         if n == self.shot_for: return
         self.shot_for = n; self.shots.hide(); [w.destroy() for w in self.shots.get_children()]
         if not n: return
@@ -4218,7 +4234,7 @@ class Page(Gtk.Box):
             for f in files:
                 try: p = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, -1, high, True)
                 except GLib.Error: continue
-                i = Gtk.Image.new_from_pixbuf(p); i.get_style_context().add_class("shot"); i.show(); self.shots.add(i)
+                i = Gtk.Image.new_from_pixbuf(p); i.get_style_context().add_class("shot"); i.show(); e = Gtk.EventBox(tooltip_text="Show it large"); e.add(i); e.connect("button-press-event", lambda _w, _e, k=files.index(f): self.app.shot_show(self.g, n, files, k) or True); e.show(); self.shots.add(e)
             self.shots.set_visible(bool(self.shots.get_children()))
         GLib.timeout_add(450, lambda: self.shot_for == n and threading.Thread(target=lambda: GLib.idle_add(put, *shots_of(n)), daemon=True).start() and False)
     def which(self, g):
@@ -7557,7 +7573,30 @@ class Details:
             try: show(url); self.say("Opening the web browser\u2026", 3)
             except OSError as e: self.say(f"The web browser couldn't open: {e.strerror}.", 5)
         nothing = "Nothing is known about this game." if self.online or line else "Nothing is known about this game. Looking details up online is switched off in the settings."
-        self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else [("Trailer on YouTube", lambda: self.trailer(g))] if self.watch_of(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1])
+        self.panel.open(g["name"], [[self.update_choice(*c) for c in (*([("Trailer", lambda: self.trailer(g))] if self.has_trailer(g) else [("Trailer on YouTube", lambda: self.trailer(g))] if self.watch_of(g) else []), *([("Wikipedia article" if page else "Steam store page", go)] if url else []), ("Collections\u2026", lambda: self.collect(g)), ("Close", self.panel.close))]], "\n\n".join(filter(None, ("\n".join(filter(None, (line, who))), text, credit))) or nothing, wide=520); self.panel.note.set_max_width_chars(66); c = self.panel.note.get_style_context(); c.remove_class("note"); c.add_class("fact"); self.panel.aim(self.panel.rows[0][-1]); self.shots_in_panel(g)
+    def shot_show(self, g, n, files, k):
+        """One screenshot, as large as the window has room for, with the way to the next one."""
+        k %= len(files); W_, H_ = self.win.get_size(); p = self.panel; step = lambda d: self.shot_show(g, n, files, k + d)
+        p.open(f"{g['name']}  \u00b7  {k + 1} of {len(files)}", [[self.update_choice("Previous", lambda: step(-1)), self.update_choice("Next", lambda: step(1)), self.update_choice("Close", p.close)]], "", wide=min(W_ - 120, 1400)); box = p.note.get_parent(); i = Gtk.Image(); box.pack_start(i, False, False, 0); box.reorder_child(i, 1); i.show(); p.aim(p.rows[0][1]); p.turn = step; token = p.shot = object()
+        def put(f):
+            if p.shot is not token or not p.get_visible(): return
+            try: i.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(f, min(W_ - 160, 1360), max(200, H_ - 300), True))
+            except GLib.Error: pass
+        put(files[k]); threading.Thread(target=lambda: GLib.idle_add(put, shot_large(n, files[k])), daemon=True).start()
+    def shots_in_panel(self, g):
+        """About this game, for a game that could be got: its screenshots, small, each one a button that shows it large."""
+        n = shot_number(g); p = self.panel
+        if not n or not self.online or not may_fetch(): return
+        token = p.shot = object()
+        def put(files, _said):
+            if p.shot is not token or not p.get_visible() or not files: return
+            row = Gtk.Box(spacing=8, margin_bottom=8); box = p.note.get_parent(); made = []
+            for k, f in enumerate(files):
+                try: pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(f, -1, 84, True)
+                except GLib.Error: continue
+                b = Gtk.Button(can_focus=False, tooltip_text="Show it large"); b.add(Gtk.Image.new_from_pixbuf(pic)); b.get_style_context().add_class("shot"); b.connect("clicked", lambda _b, k=k: self.shot_show(g, n, files, k)); row.add(b); made.append(b)
+            if made: box.pack_start(row, False, False, 0); box.reorder_child(row, 2); row.show_all(); p.rows.insert(0, made)
+        threading.Thread(target=lambda: GLib.idle_add(put, *shots_of(n)), daemon=True).start()
     # --- a trailer: only when its button is pressed, and gone with its panel
     def film_of(self, g):
         """The address of a game's trailer, or None: the user's own first, then a video that another program put on this computer, then Steam's store, then the Internet Archive."""
