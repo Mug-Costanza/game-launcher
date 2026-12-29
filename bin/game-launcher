@@ -4412,17 +4412,17 @@ class Updates:
         def part(head, l):
             if l: l[0][0].head = head
             return l
-        rows = [[self.update_choice("Close", p.close), *([self.update_choice("Games from other stores…", lambda: (spawn(["open", "ms-settings:appsfeatures"]), self.say("Opening Windows' list of installed programs…", 4)))] if SYS == "win" else [])]]
+        rows = [[self.update_choice("Close", p.close), *([self.update_choice("Remove other games…", lambda: (spawn(["open", "ms-settings:appsfeatures"]), self.say("Opening Windows' list of installed programs…", 4)))] if SYS == "win" else [])]]
         going = part("Being installed", [row(n, said(share, all_), lambda: hand("steam://open/downloads", "Opening Steam's downloads…"), share or 0.) for a, n, share, all_ in coming]); rows += going
         rows += part(f"Not installed ({len(lib)})", [row(n, "Install", lambda a=a, n=n: hand(f"steam://install/{a}", f"Steam asks where to put {n}. How far it is then shows here")) for a, n in lib])
         rows += part(f"Installed ({len(mine)})", [row(g["name"], "Uninstall", lambda g=g: hand(f"steam://uninstall/{g['id'][6:]}", f"Steam asks if you are sure about {g['name']}")) for g in mine])
         note = "Steam's games. Steam asks once, in a small window of its own, before it installs or removes one. How far an installation is shows here." if steam else "This works with Steam's games, and Steam isn't installed here."
-        p.open("Install or remove games", rows, note + (" Games from other stores are installed in their own programs." if steam else ""), wide=640, fixed=1, down=down); me = self.managing = object(); bars = {a: r[0] for (a, *_), r in zip(coming, going)}; was = set(bars), whole
+        p.open("Install or remove games", rows, note + (" Games from other stores are installed in their own programs; Windows' own list can remove them." if steam else ""), wide=640, fixed=1, down=down); me = self.managing = object(); bars = {a: r[0] for (a, *_), r in zip(coming, going)}; was = set(bars), whole
         def watch():
             if self.managing is not me or not p.get_visible() or not any(b.get_mapped() for r in rows for b in r): return False
             now, there = steam_state()
             if ({a for a, *_ in now}, there) != was: there != whole and self.refresh(); d = p.list.get_vadjustment().get_value() if p.list else 0; GLib.timeout_add(1200 if there != whole else 1, lambda: self.managing is me and p.get_visible() and self.manage_games(d) and False); return False      # one more or one fewer: the lists again, where they were
-            for a, n, share, all_ in now: b = bars[a]; b.bar.set_fraction(share or 0.); b.word.set_text(said(share, all_))
+            for a, n, share, all_ in now: b = bars[a]; b.bar.set_fraction(share or 0.); b.word.set_text(said(share, all_)); told(b, f"{n}: {said(share, all_)}")
             return True
         GLib.timeout_add(1500, watch)
     def switch_open(self):
