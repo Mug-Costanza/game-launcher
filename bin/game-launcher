@@ -5034,7 +5034,8 @@ class Updates:
             """How far it is, as a bar over the games: the one that artwork and Refresh use. False while one of those has it."""
             q = self.seek
             if getattr(self, "seeking", False) or getattr(self, "gauged", False): return False
-            if not x: q.hide(); return True
+            if not x: q.hide(); q.word.set_max_width_chars(44); q.word.set_width_chars(44); return True
+            q.word.set_max_width_chars(96); q.word.set_width_chars(-1)        # room for the speed and the time left: the 44 letters of the other uses cut them off
             q.word.set_text(f"Installing {x[1]}" + (f"  \u00b7  {room(x[3])}" if x[3] else "") + ("  \u00b7  waiting" if x[2] is None else "") + (self.flow_of(x[0], x[2], x[3]) and "  \u00b7  " + self.flow_of(x[0], x[2], x[3]))); q.bar.set_fraction(x[2] or 0); q.show(); self.say(""); return True
         def watch():
             if self.fetching is not me or not self.win: return False
