@@ -330,7 +330,7 @@ def stamp(form, *when):
     return time.strftime(form.replace("%-", "%#") if SYS == "win" else form, *when)
 def steam_link(url): quiet = ["-silent"] if url.startswith("steam://install/") else []; return {"linux": ["steam", *quiet, url], "mac": ["open", url], "win": [STEAM + "/steam.exe", *quiet, url]}[SYS]      # -silent: if Steam isn't open yet it starts in the corner of the screen, and only its question about where to install comes up, not all of Steam
 W, H = 140, 210
-VERSION = "1.1.6"                                                           # the only place that has it; a release's tag is the same with a v before it
+VERSION = "1.1.7"                                                           # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|blender$|wallpaper engine)", re.I)
 flat = (lambda app, *a: [emulator(app) or app, *(x for x in a if not x.startswith("--command"))]) if SYS != "linux" else lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
 #         name, emulator, flatpak (None = Xenia's own script), file endings, extra folders
