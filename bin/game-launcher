@@ -5810,7 +5810,7 @@ def ini_write(f, new, made=False):
 def gear_kept():
     """What All Games knows about these: {"ids": which game a file is, "set": what was chosen here}. The emulators' files say what counts."""
     d = read_json(GEAR_FILE); d = d if isinstance(d, dict) else {}
-    return {k: {a: v for a, v in d[k].items() if isinstance(v, t)} if isinstance(d.get(k), dict) else {} for k, t in (("ids", list), ("set", dict))}
+    return {k: {a: v for a, v in d[k].items() if isinstance(v, t)} if isinstance(d.get(k), dict) else {} for k, t in (("ids", list), ("set", dict), ("auto", str))}
 def gear_id(g, ask=True):
     """What the emulator calls this game, from the file itself. None: that can't be told. ask: False only looks at what is known."""
     f = g["file"]; end = os.path.splitext(f)[1].lower()
@@ -5985,6 +5985,87 @@ def pad_ready(g, cmd):
     if wrote and not emulator_open(app, True): ini_write(f"{top}/GCPadNew.ini", new, pad is None)
     else: wrote = 0
     return cmd, f"{who} now uses {word(wrote)}" if wrote else ""           # said when it is set up, not at every start
+# --- a Wii game and a controller of the Xbox kind: the layout that fits that game, as a profile of All Games' own in Dolphin, so nobody has to open Dolphin's controller settings.
+# Only for a game that has no Wii Remote profile yet, here or in Dolphin, and only once: who takes it away again in the game's menu keeps it that way.
+WII_KIND = {"sideways": "a Wii Remote held sideways", "nunchuk": "a Wii Remote and Nunchuk", "classic": "a Classic Controller", "pointer": "pointing a Wii Remote at the screen"}
+# Which game is played how, by the first three letters of its ID, which are the same in every country. A game that isn't here keeps the controls Dolphin has.
+WII_GAMES = {
+    "sideways": "SMN R8P RK5 SUK S72 SF8 RWL SVM R7P RSR R3O ST7 S2L",
+    "nunchuk": "RMC RMG SB4 RZD SOU RM3 R3M R32 R3I R92 R9I R49 RDK RUU RB4 RZJ RZP R4Q RMB RMK RMA REN R3R RWS ROL SII R64 REL R2V RDZ RZZ RIN R5W SHL RQ6 R2G RB7 RSC RGF RHT RTN RPP RPW RLR RH8 RST SFU RS3 R3S SPD S3B SSP SKY SVX SK8 SQI STS R5P RH6 SHH SH5 "
+               "RLG RLI RLB RL4 R25 SC4 SCJ SLH S7A SLR RRB RY2 RY3 RT4 RUF SO3 RO3 RPO RNH RUY ROW R6B SDB SEM SER RVY RJA RCD RCJ RED SX3 SDW R7E R84 RBI R4R SEL SI3 S3F SVH SQV RF8 RF9 R2W SUX SPV S2P S3I RWE",
+    "classic": "RSB SX4 SLS RMH ROM STK RF7 R3N RG2 RKM RDS RDB RNX RNY RNE STG RPJ SJB SC7 SM8 SC2 SOJ RSV SNC RFE RSF R96 RDG RBS SB3 S59 RBH RE4 RJZ RNC RKF RSS",
+    "pointer": "RSP SP2 RZT SC8 RHA SUP RM8 SSQ RYW RTY RBK RYB RTZ RFB R4E RDQ RBU SBD RHD RHO RGS RCG S2C RCC ROD SOM RIV"}
+WII_GAMES = {i: k for k, l in WII_GAMES.items() for i in l.split()}
+WII_OLD = {**dict.fromkeys("FLPQ", "sideways"), **dict.fromkeys("JNME", "classic")}      # games from older consoles that the Wii sold as downloads: the first letter of the ID says which console, and so which controller
+def wii_ways(group, *how):
+    """Four lines for up, down, left and right: from a stick ("Left", "Right"), the D-pad ("Pad"), or both at once."""
+    name = lambda h, n: f"`Pad {'NSWE'[n]}`" if h == "Pad" else f"`{h} {'YYXX'[n]}{'+--+'[n]}`"
+    return "".join(f"{group}/{w} = {' | '.join(name(h, n) for h in how)}\n" for n, w in enumerate(("Up", "Down", "Left", "Right")))
+WII_PAD = {
+    "sideways": "Options/Sideways Wiimote = True\nButtons/A = `Button B`\nButtons/B = `Button Y`\nButtons/1 = `Button X`\nButtons/2 = `Button A`\n" + wii_ways("D-Pad", "Pad", "Left") + wii_ways("IR", "Right") + "IR/Relative Input = True\nIR/Recenter = `Thumb R`\n"
+                + "".join(f"Shake/{a} = `Shoulder L` | `Shoulder R`\n" for a in "XYZ") + "Tilt/Left = `Trigger L`\nTilt/Right = `Trigger R`\n",
+    "nunchuk": "Extension = Nunchuk\nButtons/A = `Button A`\nButtons/B = `Trigger R`\nButtons/1 = `Button B`\nButtons/2 = `Button Y`\n" + wii_ways("D-Pad", "Pad") + wii_ways("IR", "Right") + "IR/Relative Input = True\nIR/Recenter = `Thumb R`\n"
+               + "".join(f"Shake/{a} = `Button X`\n" for a in "XYZ") + wii_ways("Nunchuk/Stick", "Left") + "Nunchuk/Buttons/C = `Shoulder L`\nNunchuk/Buttons/Z = `Trigger L`\n" + "".join(f"Nunchuk/Shake/{a} = `Shoulder R`\n" for a in "XYZ"),
+    "classic": "Extension = Classic\nClassic/Buttons/A = `Button B`\nClassic/Buttons/B = `Button A`\nClassic/Buttons/X = `Button Y`\nClassic/Buttons/Y = `Button X`\nClassic/Buttons/ZL = `Shoulder L`\nClassic/Buttons/ZR = `Shoulder R`\nClassic/Buttons/- = Back\nClassic/Buttons/+ = Start\nClassic/Buttons/Home = Guide\n"
+               + wii_ways("Classic/Left Stick", "Left") + wii_ways("Classic/Right Stick", "Right") + wii_ways("Classic/D-Pad", "Pad") + "Classic/Triggers/L = `Trigger L`\nClassic/Triggers/R = `Trigger R`\nClassic/Triggers/L-Analog = `Trigger L`\nClassic/Triggers/R-Analog = `Trigger R`\n",
+    "pointer": "Buttons/A = `Button A`\nButtons/B = `Trigger R` | `Button B`\nButtons/1 = `Button X`\nButtons/2 = `Button Y`\n" + wii_ways("D-Pad", "Pad") + wii_ways("IR", "Left") + "IR/Relative Input = True\nIR/Recenter = `Thumb L`\n"
+               + "".join(f"Shake/{a} = `Shoulder R`\n" for a in "XYZ") + wii_ways("Swing", "Right") + "Swing/Forward = `Shoulder L`\nTilt/Left = `Trigger L`\n"}
+def wii_kind(i, f=""):
+    """Which layout a Wii game wants, from Dolphin's ID for it and its file; "" where All Games doesn't know."""
+    i = (i or "").partition("r")[0]
+    if len(i) != 6: return ""
+    return WII_OLD.get(i[0], "") if f.lower().endswith(".wad") else WII_GAMES.get(i[:3], "")
+def wii_profile(kind, n=0, head="Profile"):
+    """A whole profile for Dolphin: the n-th controller of the Xbox kind as this sort of Wii Remote."""
+    return f"[{head}]\n" + ("Source = 1\n" if head != "Profile" else "") + f"Device = XInput/{n}/Gamepad\n" + ("" if kind == "classic" else "Buttons/- = Back\nButtons/+ = Start\n") + "Buttons/Home = Guide\n" + WII_PAD[kind] + "Rumble/Motor = `Motor L` | `Motor R`\n"
+def wii_mark(b): return hashlib.sha1(b).hexdigest()
+def wii_ready(g):
+    """Before a Wii game starts in Dolphin with a controller connected. Returns a line for the user when this game just got its layout, or "".
+    Nothing of the user's is ever changed: not a profile chosen here or in Dolphin, not a profile file that All Games didn't write or that was changed since, and nothing at all while Dolphin is open."""
+    app = g.get("app")
+    if app not in (DOLPHIN, PRIMEHACK) or g.get("system") != "wii" or not g.get("file") or SYS != "linux" and not emulator_home(app): return ""
+    pads = pads_plugged(); i = gear_id(g); kind = wii_kind(i, g["file"])
+    if not kind: return ""
+    top = place(app, "config/dolphin-emu"); name = "All Games " + kind; f = f"{top}/Profiles/Wiimote/{name}.ini"; usual = f"{top}/WiimoteNew.ini"
+    with GEAR_LOCK:
+        s = gear_slots(g, i)[0]; k = s["file"] + "\n" + s["key"]; d = gear_kept(); x = d["set"].get(k); mine = bool(x) and x.get("auto") == kind and x.get("game") == g["id"] and s["value"] == name
+        if not mine and (not pads or s["value"] is not None or x or k in d["auto"]): return ""      # somebody chose for this game, or took this away again: that stands
+        if emulator_open(app, True): return ""
+        all_ = read_bytes(usual) or b""
+        if not mine and ini_get(all_, "Wiimote1", "Source") == "2": return ""      # a real Wii Remote is what this user plays with
+        n = sorted(pads).index(pads[0]) if pads else 0; want = wii_profile(kind, n).encode(); have = read_bytes(f); ours = have is not None and (have == want or d["auto"].get(f) == wii_mark(have))
+        fresh = have is None or ours and bool(pads) and have != want         # also when another controller is the first one now
+        if fresh: ini_write(f, want, True)
+        elif not mine and not ours: return ""                                # a profile of that name that isn't All Games', or that somebody changed: not for a new game
+        if fresh or ours and f not in d["auto"]: d["auto"][f] = wii_mark(want); keep(GEAR_FILE, d)
+        if mine: return ""
+        if not all_.strip():                                                 # Dolphin looks at a game's profile only when it has a file of Wii Remote controls at all
+            b = wii_profile("nunchuk", n, "Wiimote1").encode(); ini_write(usual, b, True); d["auto"][usual] = wii_mark(b); keep(GEAR_FILE, d)
+        gear_set(g, s, name); d = gear_kept()
+        if k in d["set"]: d["set"][k].update(auto=kind, app=app)
+        d["auto"][k] = kind; keep(GEAR_FILE, d)
+    return "Controller set for " + WII_KIND[kind]
+def wii_undo(again=False):
+    """Take back what wii_ready wrote and what is still as it wrote it: the games' lines, then All Games' own profiles that no game uses any more. Returns how many games.
+    again: the games may get a layout anew at their next start; else they keep Dolphin's usual controls. Nothing happens to an emulator that is open."""
+    done = 0
+    with GEAR_LOCK:
+        for k, x in list(gear_kept()["set"].items()):
+            f = k.partition("\n")[0]; app = x.get("app") if x.get("app") in (DOLPHIN, PRIMEHACK) else DOLPHIN
+            if x.get("auto") not in WII_KIND or not k.endswith("\nWiimoteProfile1") or emulator_open(app, True): continue
+            if ini_get(read_bytes(f) or b"", "Controls", "WiimoteProfile1") == x.get("value"): gear_set({"id": x.get("game"), "app": app}, dict(file=f, section="Controls", key="WiimoteProfile1", tail=""), None); done += 1
+        d = gear_kept(); used = set()
+        for top in {place(a, "data/dolphin-emu/GameSettings") for a in (DOLPHIN, PRIMEHACK)}:
+            for f in gear_names(top, ".ini").values(): used |= {ini_get(read_bytes(f) or b"", "Controls", f"WiimoteProfile{n}") for n in range(1, 5)}
+        for f, mark in list(d["auto"].items()):
+            if "\n" in f:                                                    # a game that had its turn
+                if again and f not in d["set"]: del d["auto"][f]
+                continue
+            b = read_bytes(f)
+            if b is not None and wii_mark(b) == mark and os.path.basename(f)[:-4] not in used and not emulator_open(DOLPHIN, True): os.remove(f); b = None
+            if b is None: del d["auto"][f]
+        keep(GEAR_FILE, d)
+    return done
 def gear_ready(g):
     """Before a game starts: a profile that was chosen here and is gone, or that has changed in RMG. Returns the name of one that is gone."""
     if not any(x.get("game") == g["id"] for x in gear_kept()["set"].values()): return ""
@@ -6009,6 +6090,8 @@ class Gear:
     def gear_before(self, g):
         """In the thread that starts it. Whatever goes wrong here must not keep a game from starting."""
         if g.get("app") not in GEAR: return
+        try: told = wii_ready(g); told and GLib.idle_add(self.say, told, 6)
+        except Exception as e: print("controls:", repr(e), file=sys.stderr)
         try: gone = gear_ready(g)
         except Exception as e: gone = ""; print("controls:", repr(e), file=sys.stderr)
         gone and GLib.idle_add(self.say, f"{gone} isn't in {g['emulator']} any more, so {g['name']} has the usual controls", 8)
