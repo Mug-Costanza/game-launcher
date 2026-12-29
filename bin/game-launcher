@@ -965,7 +965,9 @@ def folder_names():
         for n in names + ([squash(m) for m in MORE[s][1:3] if m] if s in MORE else []):
             for maker in ("", "nintendo", "sony", "sega", "microsoft", "atari", "nec", "snk"): out.setdefault(maker + n, s)
     return out
-def console_of(folder): return folder_names().get(squash(folder))
+def console_of(folder):
+    """The console a folder is named after, or None. "SNES Roms", "My GBA games" and "N64 ROM collection" name one too."""
+    return folder_names().get(squash(folder)) or folder_names().get(squash(re.sub(r"\b(my|old|all|the|roms?|romsets?|games?|isos?|collection|library|backups?|stuff|files)\b", " ", folder, flags=re.I)))
 def rom_places(top):
     """{console: its folders in a ROMs folder}."""
     try: there = sorted(n for n in os.listdir(top) if not n.startswith("."))
@@ -1100,7 +1102,36 @@ def disc_kind(f, _changed):
             if h[1:6] == b"CD001" and h[8:19] == b"PLAYSTATION": return "ps2" if os.path.getsize(f) > 9e8 else None      # a CD can be for either
             o.seek(0x10000); return "xbox" if o.read(20) == b"MICROSOFT*XBOX*MEDIA" else None
     except OSError: return None
-STRAY = "Downloads", "Desktop"; VAGUE = ".smd", ".gen", ".68k", ".wad", ".rom", ".bin", ".prg", ".tap", ".int", ".col", ".vec", ".sg", ".ws", ".md"      # where a game's file lies when nobody sorted it anywhere; and endings that other things have too (a 3D model, a Doom level): those count only in a ROMs folder
+STRAY = "Downloads", "Desktop", "Documents"; VAGUE = ".smd", ".gen", ".68k", ".wad", ".rom", ".bin", ".prg", ".tap", ".int", ".col", ".vec", ".sg", ".ws", ".md"      # where a game's file lies when nobody sorted it anywhere; and endings that other things have too (a 3D model, a Doom level): those count only in a ROMs folder
+@functools.lru_cache(4096)
+def zip_end(f, _changed, size):
+    """The ending of the one game packed in a .zip, or "". Reads the list at the zip's end, not the game; a zip larger than any cartridge isn't opened."""
+    import zipfile
+    if size > 300 << 20: return ""
+    try:
+        with zipfile.ZipFile(f) as z: l = [i.filename.lower() for i in z.infolist()[:40] if not i.is_dir()]
+    except (OSError, zipfile.BadZipFile, ValueError, EOFError, NotImplementedError): return ""
+    l = [n for n in l if not n.endswith((".txt", ".nfo", ".diz", ".url", ".jpg", ".png", ".sfv"))]
+    return os.path.splitext(l[0])[1] if len(l) == 1 else ""
+def zipped(f, changed, size):
+    """The console of the one game packed in a .zip, by that game's ending, or None: only for consoles whose emulator opens a .zip as it is."""
+    e = zip_end(f, changed, size); s = LOOSE.get(e) if e not in VAGUE else None; return s if s and ".zip" in SYSTEMS[s][3] else None
+def elsewhere(s, f):
+    """A .zip in one console's folder that holds another console's game (a NES game among the Super Nintendo ones): that console, else None."""
+    if not f.lower().endswith(".zip"): return None
+    try: st = os.stat(f); e = "" if getattr(st, "st_file_attributes", 0) & 0x441000 else zip_end(f, st.st_mtime_ns, st.st_size)
+    except OSError: return None
+    return zipped(f, st.st_mtime_ns, st.st_size) if e and e not in SYSTEMS[s][3] else None
+def stray_places():
+    """[(folder, how many folders deep)] where a console game may lie unsorted: Downloads, the desktop and Documents, the user's own folder and each drive itself (only what lies straight in them), and the folders of cloud services (OneDrive, Google Drive, Dropbox, iCloud)."""
+    out = [(f"{HOME}/{d}", 1) for d in STRAY] + [(HOME, 0)]; clouds = [os.environ.get(k, "") for k in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")] if SYS == "win" else []
+    clouds += glob.glob(glob.escape(HOME) + "/OneDrive*") + [f"{HOME}/{n}" for n in ("Dropbox", "Google Drive", "My Drive", "iCloudDrive", "pCloudDrive", "MEGA", "Nextcloud")] + (glob.glob(glob.escape(HOME) + "/Library/CloudStorage/*") + [HOME + "/Library/Mobile Documents/com~apple~CloudDocs"] if SYS == "mac" else [])
+    if SYS == "win": clouds += [f"{d}/{n}" for d in drives() for n in ("My Drive", "Dropbox")]; out += [(d + "/", 0) for d in drives()]      # Google Drive there is a drive of its own, with "My Drive" in it
+    out += [(d.replace("\\", "/").rstrip("/"), 1) for d in clouds if d]; seen = set(); got = []
+    for d, deep in out:
+        k = os.path.normcase(os.path.realpath(d))
+        if k not in seen and os.path.isdir(d): seen.add(k); got.append((d, deep))
+    return got
 def loose_games(top, most=3):
     """(console, name, file, which disc) for games that aren't in a console's folder: beside those folders, or in one with another name. The ending says the console, or the disc itself."""
     left = [4000]
@@ -1109,18 +1140,27 @@ def loose_games(top, most=3):
         for n in files:
             left[0] -= 1; low = n.lower(); s = next((LOOSE[e] for e in (".p8.png", os.path.splitext(low)[1]) if e in LOOSE and low.endswith(e)), None)
             if not s and low.endswith((".iso", ".rvz", ".wia")):
-                try: s = disc_kind(f"{d}/{n}", os.stat(f"{d}/{n}").st_mtime_ns)
+                try: st = os.stat(f"{d}/{n}"); s = None if getattr(st, "st_file_attributes", 0) & 0x441000 else disc_kind(f"{d}/{n}", st.st_mtime_ns)      # a file that a cloud service keeps only online isn't opened: that would download all of it
+                except OSError: pass
+            if not s and low.endswith((".zip", ".7z")) and low.endswith(".zip"):
+                try: st = os.stat(f"{d}/{n}"); s = None if getattr(st, "st_file_attributes", 0) & 0x441000 else zipped(f"{d}/{n}", st.st_mtime_ns, st.st_size)
                 except OSError: pass
             if s: yield s, n, f"{d}/{n}", disc(n)
         for n in dirs:
             if left[0] > 0 and deep < most and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
     yield from look(top, 0)
 def rom_games():
-    places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]
-    loose += [x for d in STRAY if os.path.isdir(f"{HOME}/{d}") and not any((r + "/").startswith(f"{HOME}/{d}/") for r in roms()) for x in loose_games(f"{HOME}/{d}", 1) if not x[2].lower().endswith(VAGUE)]      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
+    places = [rom_places(r) for r in roms()]; loose = [x for r in roms() for x in loose_games(r)]; named = {s: [] for s in SYSTEMS}
+    for d, deep in stray_places():                                           # a folder named after a console, like "SNES Roms" on the desktop, is that console's folder
+        for n in look_in(d)[0] if deep and not any((r + "/").startswith(d + "/") for r in roms()) else ():
+            if console_of(n) and any(True for _ in games_in(f"{d}/{n}", console_of(n))): named[console_of(n)].append(f"{d}/{n}")
+    places.append(named); per = {}
+    for s, (_t, _e, _a, _ends, extra) in SYSTEMS.items():
+        for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)]: per.setdefault(elsewhere(s, f) or s, []).append((n, f, number))
+    loose += [x for d, deep in stray_places() if not any((r + "/").startswith(d + "/") for r in roms()) for x in loose_games(d, deep) if not x[2].lower().endswith(VAGUE)]      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
-        for n, f, number in [x for d in [d for p in places for d in p[s]] + extra for x in games_in(d, s)] + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
+        for n, f, number in per.get(s, []) + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
             found.setdefault(((nice(n) + own_tags(n)).casefold(), number), (n, f))                  # the first place wins: the 2 TB drive
         for (key, number), (n, f) in found.items():
             if number > 1 and (key, 1) in found: continue                                   # later discs belong to disc 1
