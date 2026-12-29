@@ -434,7 +434,7 @@ WAITING = "Not installed"
 AUTO_HIDDEN = {"steam:250820"}                                               # SteamVR: found like a game, but under Hidden until the user takes it out of there. Once: what was hidden this way is remembered
 def steam_uninstalled():
     """Steam's games that this user has but didn't install, as the section "Not installed": choosing one asks Steam to install it. They are in no other section and in no search outside their own."""
-    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a) for a, name in steam_library())
+    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a, row="In Steam") for a, name in steam_library())
 # --- games to get for nothing, and demos: two sections of their own, filled once a day from what Steam, Epic and itch.io say openly. Nothing is bought or signed in to here: Steam installs its own, the others open their page.
 FREE, DEMOS = "Free games", "Demos"; ASIDE = (WAITING, FREE, DEMOS); OFFERS = DATA + "/offers.json"; OFFER_ART = DATA + "/offers"      # ASIDE: sections whose games are in no other section and in no search outside their own
 def offer_art(i): return f"{OFFER_ART}/{hashlib.sha1(i.encode()).hexdigest()[:20]}"
@@ -473,7 +473,14 @@ def find_offers(owned=()):
         for x in ET.fromstring(web(f"https://itch.io/games/top-rated/free/{path}/platform-{kind}.xml")).iter("item"):
             name = html.unescape(x.findtext("plainTitle") or "").replace("\u200b", "").strip(); m = re.fullmatch(r"https://([\w-]+)\.itch\.io/([\w-]+)/?", (x.findtext("link") or "").strip())
             if m and name and n < most: n += bool(add(f"offer:itch:{m[1]}.{m[2]}", name, m[0], x.findtext("imageurl"), demo=demos, row=row, **{"from": "itch.io"}))
-    for job in (epic, lambda: steam(False), lambda: steam(True), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+    def microsoft():
+        """Windows: what the Microsoft Store itself lists as its most played free games. Choosing one opens the Store at it."""
+        for x in json.loads(web("https://apps.microsoft.com/api/Reco/GetComputedProductsList?listName=TopFree&pgNo=1&noItems=24&filteredCategories=AllProducts&mediaType=games&gl=US&hl=en-US"))["productsList"]:
+            i = str(x.get("productId") or "")
+            if not re.fullmatch(r"[0-9A-Za-z]{12}", i) or x.get("price") != 0 or x.get("isAd") or x.get("isGame") is False: continue
+            tall = x.get("posterArtUrl"); pic = tall or x.get("boxArtUrl") or x.get("iconUrl"); pic = pic if isinstance(pic, str) and pic.startswith("https://") else None
+            add("offer:ms:" + i.upper(), re.sub(r"\s+-\s+Windows$", "", str(x.get("title") or "")), "ms-windows-store://pdp/?ProductId=" + i.upper(), pic and pic + ("?w=600" if tall else "?w=512"), row="Free in the Microsoft Store", **{"from": "Microsoft Store"})
+    for job in (epic, lambda: steam(False), lambda: steam(True), *((microsoft,) if SYS == "win" else ()), *((lambda g=g, r=r: (time.sleep(2), itch("genre-" + g, False, 8, f"Free {r} on itch.io"))) for g, r in (("platformer", "platformers"), ("action", "action games"), ("puzzle", "puzzle games"), ("adventure", "adventures"))), lambda: (time.sleep(2), itch("tag-demo", True, 24, "Demos on itch.io"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
         try: job()
         except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
     if not out: return 0
@@ -626,7 +633,7 @@ def epic_uninstalled(have=()):
     def add(parts, name, item):
         i = "epic:" + parts[2]; name = re.sub(r"\s+", " ", re.sub("[™®©]", "", str(name or ""))).strip()
         if i in seen or not name or not all(isinstance(p, str) and p for p in parts) or parts[0] == "ue" or parts[2].startswith("UE_") or not a_game(item): return None
-        seen.add(i); return game("get" + i, name, WAITING, link(parts), art=pic(item), fetch="Epic Games")
+        seen.add(i); return game("get" + i, name, WAITING, link(parts), art=pic(item), fetch="Epic Games", row="In Epic Games")
     if SYS == "win":                                                          # the launcher of 2026: what the account has, and beside it what is known of each game
         new = os.environ.get("LOCALAPPDATA", HOME + "/AppData/Local").replace("\\", "/") + "/com.epicgames.eglv2/cache/prod"
         try: catalog = json_in(new + "/catalog-cache.json")["items"]
@@ -8910,6 +8917,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
         if words: plain = self.bare; hits.sort(key=lambda g: not plain(g["name"]).startswith(plain(words[0]))); parts = [("", hits)]
+        elif self.group == WAITING and len({g.get("row") for g in hits}) > 1: hits.sort(key=lambda g: g.get("row") != "In Steam"); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # a heading for each launcher, once there is more than one
         elif self.group in (FREE, DEMOS): self.seek_offers(); hits.sort(key=lambda g: g.get("rank", 0)); parts = [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]      # as a store's page: a heading for each list, in the store's own order
         elif self.group != "All": parts = [("", hits)]
         else:
@@ -9061,6 +9069,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             try: spawn(g["cmd"]); self.say(f"{g['fetch']} opens to install {g['name']}. Come back here when it is done", 8)
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
             return
+        if g["id"].startswith("offer:") and g["page"].startswith("ms-windows-store:"): show(g["page"]); self.say(f"The Microsoft Store opens at {g['name']}", 6); return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
