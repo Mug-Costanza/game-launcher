@@ -7029,6 +7029,26 @@ def archived(g, names, on, born, who=""):
         f = film_file(ask("archive", item=i)); f and got.append((n + f[1] / 90, f[0]))
         if len(got) == 3: break
     return max(got)[1] if got else ""
+MSFILMS = "https://cdn.trailers.xboxservices.com/trailers/"; MSFILM = r"[0-9A-Fa-f-]{36}/[\w/-]{1,300}\.m3u8"
+def ms_film(g):
+    """The trailer that Microsoft's store shows for a game, as its name below MSFILMS, or "": for a game from that store by its number there, for any other PC game the store's game of exactly that name. Raises OSError when the store doesn't answer."""
+    import urllib.request
+    def get(u):
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=15) as r: return json.loads(r.read(4 << 20).decode("utf-8", "replace"))
+    plain = lambda t: re.sub(r"[\W_]+", "", re.sub(r"(?i)\s*[-:]\s*(windows|xbox|pc)$|\s+for (windows|pc)$|\s+(launcher|player)$|: java & bedrock edition( for pc)?$", "", str(t).replace("\u2122", "").replace("\u00ae", "").strip()).casefold()); i = g.get("msid")
+    try:
+        if not (isinstance(i, str) and re.fullmatch(r"\w{12}", i)):
+            if len(plain(g["name"])) < 3: return ""
+            d = get("https://www.microsoft.com/msstoreapiprod/api/autosuggest?" + urllib.parse.urlencode({"market": "en-us", "clientId": "7F27B536-CF6B-4C65-8638-A0F8CBDFCA65", "sources": "DCatAll-Products", "filter": "+ClientType:StoreWeb", "counts": "8", "query": g["name"]}))
+            hits = [(str(x.get("Title") or ""), m) for r in d.get("ResultSets") or [] for x in r.get("Suggests") or [] for m in [{y.get("Key"): y.get("Value") for y in x.get("Metas") or [] if isinstance(y, dict)}] if m.get("ProductType") == "Games" and plain(x.get("Title")) == plain(g["name"])]
+            i = next((m.get("BigCatalogId") for t, m in sorted(hits, key=lambda h: "xbox" in h[0].lower())), None)
+            if not (isinstance(i, str) and re.fullmatch(r"\w{12}", i)): return ""
+        d = get(f"https://apps.microsoft.com/api/ProductsDetails/GetProductDetailsById/{i}?gl=US&hl=en-US")      # what the store's own page shows: the catalog names videos too, but at addresses that aren't there
+        for v in sorted((v for v in d.get("trailers") or [] if isinstance(v, dict)), key=lambda v: (str(v.get("videoPurpose")).lower() != "trailer", v.get("sortOrder") or 0)):
+            m = re.fullmatch(re.escape(MSFILMS) + "(" + MSFILM + ")", re.sub(r"\.mpd$", ".m3u8", str(v.get("url") or "")))      # each is there as both kinds of stream; the second is the one that plays here
+            if m: return m[1]
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError): pass
+    return ""
 def look_films(games, web):
     """{id: where its trailer is} for games that have no store page of their own: that of the same game in Steam's store, or one from the Internet Archive."""
     pages = {g["id"]: web[g["id"]]["page"] for g in games if web.get(g["id"], {}).get("page")}; out = {g["id"]: {} for g in games}; at, known = {}, {}
@@ -7054,6 +7074,10 @@ def look_films(games, web):
     for g in games:
         i = g["id"]; x = mine.get(i, {}); f = out[i].get("trailer") or next((films[s] for s in sorted(x.get("steam", ()), key=lambda s: len(s) and int(s) if s.isdigit() else 0) if films.get(s)), "")
         if f: out[i]["trailer"] = f; continue
+        if not g.get("system") and g["group"] not in (FREE, DEMOS, DEALS, WEB):                    # not in Steam's store: Microsoft's has trailers too (Minecraft, Fortnite)
+            try: f = ms_film(g)
+            except OSError: f = ""
+            if f: out[i]["msfilm"] = f; continue
         if not x and not g.get("system"): continue                           # nobody knows what it is, and nothing says what it was made for
         f = archived(g, [searched(g), *([pages[i].split(" (")[0]] if i in pages else []), *x.get("called", ())], {k for k, v in PLAYED_ON.items() if v & x.get("on", set())}, x.get("year") or web.get(i, {}).get("year", 0), " ".join(spelled(" ".join(web.get(i, {}).get(k, "") for k in ("made", "published")))).split())
         if f: out[i]["archive"] = f
@@ -7674,7 +7698,7 @@ class Behind:
         d = cairo.Context(s[0]); d.set_operator(cairo.OPERATOR_SOURCE); d.set_source_surface(pic); d.paint(); a < 1 and c.push_group(); c.save(); c.rectangle(0, 0, w, h); c.clip(); c.translate((w - W_ * k) / 2, (h - H_ * k) / 2); c.scale(k, k); c.set_source_surface(s[0]); c.get_source().set_filter(cairo.FILTER_BILINEAR); c.get_source().set_extend(cairo.EXTEND_PAD); c.paint(); c.restore(); c.set_source_surface(veil); c.paint()
         if a < 1: c.pop_group_to_source(); c.paint_with_alpha(a)
 LINGER = (.2, "No wait"), (1.2, "1 s"), (3, "3 s"), (5, "5 s"), (10, "10 s")                                # how long a game has to be rested on until its trailer comes
-RELOOK = 1798600000   # itch.io and Game Jolt games that got no trailer before the end of 2026 are asked about once more: the game on Steam was not recognized as theirs then
+RELOOK = 1798576000   # games that got no trailer before the end of 2026 are asked about once more: Microsoft's store wasn't asked then, and a game from itch.io or Game Jolt wasn't recognized on Steam
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}; FILM_AGO = 30 * 86400                              # after this long a game is asked about again, sooner if nothing was found
 def web_game_frame(page):
     """The address of the game itself on a web game's page on itch.io, without the page around it, or None."""
@@ -7730,6 +7754,7 @@ def fine(d):
     for k in ("at", "looked"):                                                 # when it was asked about, and when a trailer was looked for elsewhere than in Steam's store
         if type(d.get(k)) in (int, float): o[k] = d[k]
     if isinstance(d.get("archive"), str) and re.fullmatch(r"[\w.-]{1,120}/[\w.%()!~'/-]{1,900}\.mp4", d["archive"], re.I) and ".." not in d["archive"].split("/"): o["archive"] = d["archive"]
+    if isinstance(d.get("msfilm"), str) and re.fullmatch(MSFILM, d["msfilm"]): o["msfilm"] = d["msfilm"]
     if isinstance(d.get("film"), str) and os.path.isabs(d["film"]) and "\0" not in d["film"]: o["film"] = d["film"]
     return o
 def merged(web, disk):
@@ -7804,10 +7829,10 @@ class Details:
                         if getattr(e, "code", 0) not in (404, 410): continue
                         f = {}                                                # the page is gone: noted, or it would be asked for again at every pass
                     web = {**web, i: {**fine({**web.get(i, {}), **f}), "paged": p + " 2"}}; keep(web, disk); time.sleep(1)
-                l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive"} else FILM_AGO if not g["id"].startswith(("itch:", "gamejolt:")) or web[g["id"]].get("looked", 0) > RELOOK else 0)]
+                l = [g for g in games if not g["id"].startswith("steam:") and not g.get("look") and g["id"] in web and g["id"] not in films and not 0 <= t - web[g["id"]].get("looked", 0) < (YEAR_AGO[True] if web[g["id"]].keys() & {"trailer", "archive", "msfilm"} else FILM_AGO if web[g["id"]].get("looked", 0) > RELOOK else 0)]
                 for k in range(0, len(l), 5):
                     if not here(): return
-                    some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
+                    some = look_films(l[k:k + 5], web); web = {**web, **{g["id"]: fine({**{k: v for k, v in web[g["id"]].items() if k not in ("trailer", "archive", "msfilm")}, **some[g["id"]], "looked": int(time.time())}) for g in l[k:k + 5]}}; keep(web, disk); reel()
                 if late: raise late[0]                                        # the rest of what Steam's games lack: later again
             except Exception as e: self.quiet = time.monotonic() + (3600 if isinstance(e, Later) else 600); print("details:", repr(e)[:300], file=sys.stderr)      # offline, or they want to be left alone: later again, without a word
             finally:
@@ -7877,7 +7902,7 @@ class Details:
         f = self.facts.get(g["id"], {}) if g else {}; mine = self.cast.get(g["id"]) if g else None
         if mine == "" or mine and os.path.isfile(mine): return GLib.filename_to_uri(mine, None) if mine else None      # the user's own choice: a video, or none at all
         if f.get("film"): return GLib.filename_to_uri(f["film"], None)
-        uri = TRAILERS + f["trailer"] if f.get("trailer") else ARCHIVE + f["archive"] if f.get("archive") else None
+        uri = TRAILERS + f["trailer"] if f.get("trailer") else MSFILMS + f["msfilm"] if f.get("msfilm") else ARCHIVE + f["archive"] if f.get("archive") else None
         return uri if self.online else saved_film(uri) if self.hoard else None
     def has_trailer(self, g): return bool(self.films and self.film_of(g))
     def watch_of(self, g): w = None if not g or self.has_trailer(g) else self.facts.get(g["id"], {}).get("watch"); return "https://www.youtube.com/watch?v=" + w if w else None      # a trailer that only the web browser can show
@@ -7890,7 +7915,7 @@ class Details:
         """again: it couldn't be reached, so the saved copy."""
         g = g or self.here()
         if not self.has_trailer(g): w = self.watch_of(g); w and self.visit(w); return
-        self.settle(); uri = self.film_of(g); uri = again and saved_film(uri) or uri; self.film = Film(self, self.films, g, uri, "Saved on this computer" if uri.startswith("file:") and HOARD in file_of(uri) else "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Steam store")
+        self.settle(); uri = self.film_of(g); uri = again and saved_film(uri) or uri; self.film = Film(self, self.films, g, uri, "Saved on this computer" if uri.startswith("file:") and HOARD in file_of(uri) else "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Microsoft Store" if uri.startswith(MSFILMS) else "From the Steam store")
     def seen_film(self, uri):
         """The ones seen last stay the longest."""
         try: os.utime(saved_at(uri))
