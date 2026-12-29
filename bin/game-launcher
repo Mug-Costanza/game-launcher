@@ -2760,10 +2760,39 @@ def prepare(games):
         [os.remove(e.path) for e in list(os.scandir(SMALL)) if e.name.split(".")[0] not in used and time.time() - e.stat().st_mtime > 14 * 86400]
     except OSError: pass
 KEPT = CACHE
+NEEDS = CACHE + "/needs.json"
+def need_ask(n):
+    """How much room on the disk Steam's store says a game needs, in bytes; 0 where it doesn't say. Raises OSError when the store doesn't answer."""
+    import html, urllib.request
+    with urllib.request.urlopen(urllib.request.Request(f"https://store.steampowered.com/api/appdetails?appids={int(n)}&l=english", headers={"User-Agent": "game-launcher/" + VERSION}), timeout=15) as r: d = json.loads(r.read(3 << 20).decode("utf-8", "replace"))
+    d = (d.get(str(n)) or {}).get("data") if isinstance(d, dict) else None; q = d.get("pc_requirements") if isinstance(d, dict) else None; t = " ".join(str(q.get(k) or "") for k in ("minimum", "recommended")) if isinstance(q, dict) else ""
+    m = re.search(r"(?:Storage|Hard\s*(?:Disk|Drive)(?:\s*Space)?|Disk\s*Space|HDD)\s*:?\s*(?:at least\s*)?(\d+(?:[.,]\d+)?)\s*(TB|GB|MB)", re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", t))), re.I)
+    return int(float(m[1].replace(",", ".")) * {"tb": 10 ** 12, "gb": 10 ** 9, "mb": 10 ** 6}[m[2].lower()]) if m else 0
+def need(g):
+    """That room for a game that could be got, from what was asked before; 0 where it isn't known (yet)."""
+    n = shot_number(g); return need.known.get(str(n), 0) if n else 0
+need.known = None; need.busy = False
+def need_all(games, tell):
+    """Ask the store for the games whose room isn't known, one every second and a half beside the window, the ones on screen first. tell is called now and then with news."""
+    if need.known is None: k = read_json(NEEDS); need.known = {a: b for a, b in k.items() if isinstance(b, int)} if isinstance(k, dict) else {}
+    todo = list(dict.fromkeys(str(n) for n in map(shot_number, games) if n and str(n) not in need.known))
+    if need.busy or not todo: return
+    need.busy = True
+    def work():
+        try:
+            for i, n in enumerate(todo[:600]):
+                try: need.known[n] = need_ask(n)
+                except (OSError, ValueError): time.sleep(20); continue      # the store wants a rest: later, in another round
+                if i % 8 == 7 or i == len(todo[:600]) - 1: os.makedirs(CACHE, exist_ok=True); json.dump(need.known, open(NEEDS + ".part", "w")); swap_in(NEEDS + ".part", NEEDS); tell()
+                time.sleep(1.5)
+        except Exception as e: print("sizes of games to get:", repr(e), file=sys.stderr)
+        finally: need.busy = False
+    threading.Thread(target=work, daemon=True).start()
 WEIGHTS = DATA + "/sizes.json"
 def weigh(g):
     """How much room a game takes on the disk, in bytes; 0 where that isn't known (yet). Steam says it; a ROM is its file; any other game's folder is added up by weigh_all, once, and kept."""
     if g.get("size"): return g["size"]
+    if g["group"] in ASIDE: return need(g) if need.known else 0
     f = g.get("file") or ""; d = g.get("folder") or (os.path.dirname(f) if g.get("alone") else "")
     if d: w = weigh.known.get(os.path.normcase(str(d))); return w[1] if w else 0
     if f and g["group"] not in ASIDE and not g.get("zipped"):
@@ -4249,11 +4278,12 @@ class Deeds(Gtk.Box):
         g = g or self.who()
         if not g: return
         b = self.all["play"]; get = g.get("get"); new = bool(get) or bool(g.get("fetch")) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get or g.get("fetch") else "See the offer" if g.get("price") else "Play" if g["id"].startswith("offer:web:") else "Get it" if new else "Open" if g.get("door") else "Play"
-        sale = (tuple(g["tag"]) if g.get("tag") else None, g.get("rate") if g["group"] in ASIDE else None) if getattr(self, "priced", True) else (None, None)      # a sale's price and what players say, beside the buttons: in List the page has them already
-        if sale != getattr(self, "sale_", (None, None)):
+        sale = (tuple(g["tag"]) if g.get("tag") else None, g.get("rate") if g["group"] in ASIDE else None, weigh(g) if g["group"] in ASIDE else 0) if getattr(self, "priced", True) else (None, None, 0)      # a sale's price and what players say, beside the buttons: in List the page has them already
+        if sale != getattr(self, "sale_", (None, None, 0)):
             self.sale_ = sale; hasattr(self, "sale") and self.sale.destroy(); q = self.sale = Gtk.Box(spacing=14, valign=Gtk.Align.CENTER, no_show_all=True); self.pack_start(q, False, False, 0); self.reorder_child(q, 0)
             if sale[0]: q.add(price_tag(sale[0], True))
             if isinstance(sale[1], (int, float)) and not isinstance(sale[1], bool): w = stars(int(sale[1]), "liked it", 0); w.get_children()[-1].destroy(); q.add(w)
+            if sale[2]: l = Gtk.Label(label="Needs " + room(sale[2]), tooltip_text="Room on the disk, as its store page says"); l.get_style_context().add_class("note"); q.add(l)
             q.set_visible(bool(q.get_children())); [w.show_all() for w in q.get_children()]
         if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new and word != "Play" else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(170, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
@@ -4302,6 +4332,7 @@ class Page(Gtk.Box):
         if not g: self.g = self.wide = self.cover = None; self.area.queue_draw(); return
         app = self.app; self.tally.tell(g); self.which(g)
         self.row.mark(g["id"] in app.fav); time_ = played_for(app.spent(g)); saves = app.sync.say(g); facts = [("PRICE", g["tag"]), ("CHEAPEST AT", home(g)), *([("ALSO AT", g["also"])] if g.get("also") else [])] if g.get("tag") else [("SHOP", home(g)), ("PRICE", g["price"])] if g.get("price") else [("SYSTEM", home(g)), ("LAST PLAYED", ago(app.when(g)).removeprefix("Played ").capitalize() if app.when(g) else "Never"), ("PLAY TIME", time_ or "None yet"), *([("SAVES", saves)] if saves else [])]
+        if g["group"] in ASIDE and weigh(g): facts.append(("NEEDS", room(weigh(g))))
         if g["group"] in ASIDE and self.rated.get(self.shot_for): facts = [f for f in facts if f[0] not in ("LAST PLAYED", "PLAY TIME") or app.spent(g) or app.when(g)] ; facts[1:1] = [("PLAYERS SAY", self.rated[self.shot_for])]      # what Steam's players think of a game that isn't here yet, in place of "Never" and "None yet"
         if facts != getattr(self, "told", None):
             self.told = facts; [w.destroy() for w in self.facts.get_children()]
@@ -4919,15 +4950,20 @@ class Extras:
     def ordered(self, games): return games if self.sort == "name" else sorted(games, key={"group": lambda g: g["group"], "when": lambda g: -self.when(g), "time": lambda g: -self.spent(g), "size": lambda g: -weigh(g)}[self.sort])
     def shop_order(self):
         """The order chosen for a section of games to get, where it has one: "price", "cut" (the biggest discount first) or "rate" (what players say), or ""."""
-        k = getattr(self, "offer_sort", ""); return k if self.group == DEALS or k == "rate" and self.group in (FREE, DEMOS) else ""
+        k = getattr(self, "offer_sort", ""); return k if self.group == DEALS or k in ("rate", "size") and self.group in (FREE, DEMOS) else ""
     def shop_parts(self, hits, parts):
         """A section of games to get in the chosen order, as one list under a heading that says which; what has no price or no rating comes after it."""
         k = self.shop_order(); cost = lambda g: float(re.sub(r"[^\d.]", "", g["tag"][2]) or 0)
         if not k: return parts
-        have = [g for g in hits if (g.get("rate") is not None if k == "rate" else g.get("tag"))]; have.sort(key=lambda g: (-g["rate"], self.bare(g["name"])) if k == "rate" else (cost(g), -g["tag"][0]) if k == "price" else (-g["tag"][0], cost(g))); ids = {g["id"] for g in have}; rest = [g for g in hits if g["id"] not in ids]
-        return [({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first"}[k], have), *([("Bundles at Humble Bundle" if k != "rate" else "No rating yet", rest)] if rest else [])]
-    def arrange_offers(self, k): self.cur = self.here_id(); self.offer_sort = "" if self.shop_order() == k else k; self.show(); self.say({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first"}[k] if self.offer_sort else "As the shops list them", 1.5)
+        have = [g for g in hits if (g.get("rate") is not None if k == "rate" else weigh(g) if k == "size" else g.get("tag"))]; have.sort(key=lambda g: (-g["rate"], self.bare(g["name"])) if k == "rate" else (-weigh(g), self.bare(g["name"])) if k == "size" else (cost(g), -g["tag"][0]) if k == "price" else (-g["tag"][0], cost(g))); ids = {g["id"] for g in have}; rest = [g for g in hits if g["id"] not in ids]
+        return [({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first", "size": "The largest first"}[k], have), *([("Size not known" if k == "size" else "Bundles at Humble Bundle" if k != "rate" else "No rating yet", rest)] if rest else [])]
+    def arrange_offers(self, k): self.cur = self.here_id(); self.offer_sort = "" if self.shop_order() == k else k; self.show(); self.need_games(); self.say({"price": "The cheapest first", "cut": "The biggest discount first", "rate": "The best liked first", "size": "The largest first"}[k] if self.offer_sort else "As the shops list them", 1.5)
     def arrange(self, k): self.cur = self.here_id(); self.sort = k; self.offer_sort = ""; self.save(); self.show(); self.say("The largest first" if k == "size" else f"Sorted by {dict(ORDERS)[k].lower()}", 1.5); k == "size" and self.weigh_games()
+    def need_games(self):
+        """The room that the games in this store list need, asked for beside the window; what is shown follows as the answers come."""
+        if self.group not in ASIDE or not self.online or not may_fetch(): return
+        def news(): self.group in ASIDE and not self.panel.get_visible() and ((setattr(self, "cur", self.here_id()), self.show()) if self.shop_order() == "size" or self.sort == "size" else [d.fetch() for d in Deeds.every if d.get_visible()]); self.view == "list" and self.page.g and (setattr(self.page, "told", None), self.page.show_game(self.page.g)); return False
+        need_all(self.hits, lambda: GLib.idle_add(news))
     def weigh_games(self): weigh_all(self.games, lambda: GLib.idle_add(lambda: self.sort == "size" and not self.panel.get_visible() and (setattr(self, "cur", self.here_id()), self.show()) and False))      # the folders are added up beside the window; the order follows when that is done
     def detail(self, g):
         if g.get("price"): return g["price"]
@@ -9181,7 +9217,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
         self.sorts2 = {}
-        for k, name in (("price", "Price"), ("cut", "Discount"), ("rate", "Rating")): b = self.sorts2[k] = Gtk.Button(label=name, can_focus=False, no_show_all=True, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange_offers(k)); head.pack_start(b, False, False, 0)
+        for k, name in (("price", "Price"), ("cut", "Discount"), ("rate", "Rating"), ("size", "Size")): b = self.sorts2[k] = Gtk.Button(label=name, can_focus=False, no_show_all=True, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange_offers(k)); head.pack_start(b, False, False, 0)
         self.lscroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.rows = Gtk.ListBox(activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE); self.rows.connect("row-activated", lambda _l, r: self.start(r.g)); self.rows.connect("button-press-event", lambda l, e: e.button == 3 and l.get_row_at_y(int(e.y)) is not None and (self.game_menu(l.get_row_at_y(int(e.y)).g, True) or True)); self.rows.connect("keynav-failed", lambda _l, way: way == Gtk.DirectionType.UP); self.rows.set_adjustment(Gtk.Adjustment()); self.rows.set_sort_func(lambda a, b: a.rank - b.rank); self.lscroll.add(self.rows); self.rows.set_adjustment(Gtk.Adjustment()); self.roll, self.lroll = Roller(self.scroll, True), Roller(self.lscroll, True); chosen = lambda: self.mark; self.gspot, self.lspot = Spot(self.body, chosen), Spot(self.rows, chosen, "row"); self.gunder, self.lunder = Under(self.body, self.cell_at), Under(self.rows, lambda x, y: self.rows.get_row_at_y(int(y))); [r.a.connect("value-changed", lambda *_, u=u: u.on()) for r, u in ((self.roll, self.gunder), (self.lroll, self.lunder))]; lists.pack_start(self.lscroll, True, True, 0); v.pack_start(over, True, True, 0)
         self.void_page(over)
         self.note = Gtk.Label(halign=Gtk.Align.CENTER, wrap=True, max_width_chars=70, no_show_all=True); self.note.get_style_context().add_class("message"); low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=20)
@@ -9790,7 +9826,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def show_list(self, hits):
         now = {g["id"] for g in self.games}; [self.lines.pop(i).destroy() for i in list(self.lines) if i not in now]      # rows stay and are only hidden, shown and put in order: building them all again for every letter typed is slow
         for k, b in self.sorts.items(): b.set_label(dict(ORDERS)[k] + (" \u25be" if k == self.sort and not self.shop_order() else "")); b.set_visible(k == "name" or self.group not in (FREE, DEMOS, DEALS, WEB))
-        for k, b in self.sorts2.items(): b.set_label({"price": "Price", "cut": "Discount", "rate": "Rating"}[k] + (" \u25be" if k == self.shop_order() else "")); b.set_visible(self.group == DEALS or k == "rate" and self.group in (FREE, DEMOS))
+        for k, b in self.sorts2.items(): b.set_label({"price": "Price", "cut": "Discount", "rate": "Rating", "size": "Size"}[k] + (" \u25be" if k == self.shop_order() else "")); b.set_visible(self.group == DEALS or k in ("rate", "size") and self.group in (FREE, DEMOS))
         if self.sort != "name": hits = self.ordered(hits)
         for n, g in enumerate(hits):
             r = self.lines.get(g["id"]); key = (self.detail(g), g["id"] in self.fav)
@@ -9883,7 +9919,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         """Grid: the other covers too, nearest first, once those on screen are there; no more than about 60 MB of them."""
         items = self.flat(); i = items.index(self.mark) if self.mark in items else 0; n = 20000000 // (Cover.BOX[0] * Cover.BOX[1]); [items[j].cover.ahead() for j in sorted(range(len(items)), key=lambda j: abs(j - i))[:n]]
     @listens
-    def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal()) and False)
+    def pick(self, _b, n): self.cur = self.here_id(); self.group = n; GLib.idle_add(lambda: (self.show(), self.normal(), self.need_games()) and False)
     def overhang(self, f, e):
         """The chosen cover reaches past its own cell: its star, and a double click there, are still its own."""
         c = self.mark; q = getattr(c, "cover", None)
