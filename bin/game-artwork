@@ -54,6 +54,7 @@ def entries():
     out = {}
     for g in L.scan():
         if g["group"] == "Emulators" and g["cover"]: continue               # those have Steam's picture, where Steam has one
+        if g["id"].startswith("offer:"): continue                            # free games and demos that aren't the user's yet: their covers come with the list
         e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}

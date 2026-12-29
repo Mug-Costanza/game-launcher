@@ -418,7 +418,57 @@ WAITING = "Not installed"
 AUTO_HIDDEN = {"steam:250820"}                                               # SteamVR: found like a game, but under Hidden until the user takes it out of there. Once: what was hidden this way is remembered
 def steam_uninstalled():
     """Steam's games that this user has but didn't install, as the section "Not installed": choosing one asks Steam to install it. They are in no other section and in no search outside their own."""
-    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a))) for a, name in steam_library())
+    if has_steam(): yield from (game(f"getsteam:{a}", name, WAITING, steam_link(f"steam://install/{a}"), capsule(str(a)), get=a) for a, name in steam_library())
+# --- games to get for nothing, and demos: two sections of their own, filled once a day from what Steam, Epic and itch.io say openly. Nothing is bought or signed in to here: Steam installs its own, the others open their page.
+FREE, DEMOS = "Free games", "Demos"; ASIDE = (WAITING, FREE, DEMOS); OFFERS = DATA + "/offers.json"; OFFER_ART = DATA + "/offers"      # ASIDE: sections whose games are in no other section and in no search outside their own
+def offer_art(i): return f"{OFFER_ART}/{hashlib.sha1(i.encode()).hexdigest()[:20]}"
+def offers():
+    """The saved list, as games: {id "offer:...", get: Steam's number if Steam installs it, page: where it is from}."""
+    try: l = json.load(open(OFFERS, encoding="utf-8"))["games"]
+    except (OSError, ValueError, KeyError, TypeError): return
+    for o in l if isinstance(l, list) else ():
+        try: f = offer_art(o["id"]); get = o.get("get") if has_steam() else None; yield game(o["id"], o["name"], DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.exists(f) else None, page=o["page"], get=get, source=o.get("from", ""))
+        except (KeyError, TypeError): continue
+def find_offers(owned=()):
+    """Ask the three stores, save the list and its covers. owned: Steam's numbers that this user has already. One store that doesn't answer leaves the others' games."""
+    import html, urllib.request, xml.etree.ElementTree as ET
+    def web(url, most=6 << 20):
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=20) as r: return r.read(most)
+    out = {}; add = lambda i, name, page, art, **more: name and page and out.setdefault(i, {"id": i, "name": name.strip(), "page": page, "art": art, **more})
+    def steam(demos):
+        q = {"query": {"start": 0, "count": 60, "sort": 21 if demos else 10, "filters": {"type_filters": {"include_demos": True} if demos else {"include_games": True}, **({} if demos else {"price_filters": {"only_free_items": True}}), "content_descriptors_excluded": [3, 4]}}, "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_assets": True, "include_platforms": True}}      # 3, 4: adult content. The orders are Steam's own: 10 as its search shows free games, 21 by reviews
+        for i in (json.loads(web("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + urllib.parse.quote(json.dumps(q)))).get("response") or {}).get("store_items") or []:
+            a = i.get("assets") or {}; pic = a.get("library_capsule_2x") or a.get("library_capsule") or a.get("header"); n = i.get("appid"); p = i.get("platforms") or {}
+            if not isinstance(n, int) or n in owned or (i.get("related_items") or {}).get("parent_appid") in owned or not (p.get("mac") if SYS == "mac" else p.get("windows") or p.get("steamos_linux")) or set(i.get("content_descriptorids") or ()) & {3, 4}: continue
+            add(f"offer:{'demo' if demos else 'steam'}:{n}", str(i.get("name") or "").replace("\u2122", "").replace("\u00ae", ""), f"https://store.steampowered.com/app/{n}", "https://shared.akamai.steamstatic.com/store_item_assets/" + a["asset_url_format"].replace("${FILENAME}", pic) if pic and a.get("asset_url_format") else None, get=n, demo=demos, **{"from": "Steam"})
+    def epic():
+        when = lambda t: datetime.datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp(); now = time.time()
+        for e in json.loads(web("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=en-US&country=US"))["data"]["Catalog"]["searchStore"]["elements"]:
+            live = [o for p in (e.get("promotions") or {}).get("promotionalOffers") or [] for o in p.get("promotionalOffers") or [] if (o.get("discountSetting") or {}).get("discountPercentage") == 0 and when(o["startDate"]) <= now < when(o["endDate"])]      # 0: nothing of the price is left. Next week's, and what is always free, have none
+            if not live: continue
+            slugs = [m.get("pageSlug") for m in [*((e.get("catalogNs") or {}).get("mappings") or []), *(e.get("offerMappings") or [])]] + [str(e.get("productSlug") or "").removesuffix("/home")]; slug = next((x for x in slugs if x and re.fullmatch(r"[\w-]+", x)), None); pics = {k.get("type"): k.get("url") for k in e.get("keyImages") or []}
+            add("offer:epic:" + str(e["id"]), e.get("title"), f"https://store.epicgames.com/en-US/p/{slug}" if slug else "https://store.epicgames.com/en-US/free-games", next((pics[k] for k in ("OfferImageTall", "DieselStoreFrontTall", "Thumbnail", "OfferImageWide") if pics.get(k)), None), until=min(when(o["endDate"]) for o in live), **{"from": "Epic Games"})
+    def itch(path, demos, most):
+        kind = {"win": "windows", "mac": "osx", "linux": "linux"}[SYS]; n = 0
+        for x in ET.fromstring(web(f"https://itch.io/games/top-rated/free/{path}/platform-{kind}.xml")).iter("item"):
+            name = html.unescape(x.findtext("plainTitle") or "").replace("\u200b", "").strip(); m = re.fullmatch(r"https://([\w-]+)\.itch\.io/([\w-]+)/?", (x.findtext("link") or "").strip())
+            if m and name and n < most: n += bool(add(f"offer:itch:{m[1]}.{m[2]}", name, m[0], x.findtext("imageurl"), demo=demos, **{"from": "itch.io"}))
+    for job in (lambda: steam(False), lambda: steam(True), epic, lambda: itch("tag-demo", True, 24), *((lambda g=g: (time.sleep(2), itch("genre-" + g, False, 8))) for g in ("platformer", "action", "puzzle", "adventure"))):      # itch.io's lists by kind of game are calmer than its front page; and it sends away who asks too fast
+        try: job()
+        except Exception as e: print("offers:", repr(e)[:200], file=sys.stderr)
+    if not out: return 0
+    os.makedirs(OFFER_ART, exist_ok=True); keep = set()
+    for o in out.values():
+        to = offer_art(o["id"]); keep.add(os.path.basename(to)); art = o.pop("art")
+        if art and art.startswith("https://") and not os.path.exists(to):
+            try:
+                d = web(art, 3 << 20); open(to + ".part", "wb").write(d); p = GdkPixbuf.Pixbuf.new_from_file(to + ".part")      # some are 600 KB each, or move: one still picture, no higher than a cover is shown
+                if p.get_height() > 640: p = p.scale_simple(max(1, p.get_width() * 640 // p.get_height()), 640, GdkPixbuf.InterpType.BILINEAR)
+                p.savev(to + ".part", "jpeg", ["quality"], ["88"]); os.replace(to + ".part", to)
+            except (OSError, ValueError, GLib.Error) as e: print("offers:", repr(e)[:120], file=sys.stderr)
+    [os.remove(f"{OFFER_ART}/{x}") for x in os.listdir(OFFER_ART) if x not in keep]
+    with open(OFFERS + ".part", "w", encoding="utf-8") as t: json.dump({"at": time.time(), "games": list(out.values())}, t)
+    os.replace(OFFERS + ".part", OFFERS); return len(out)
 def steam_shortcuts():
     """Games that were added to Steam by hand and that nothing else here covers. Steam wants a 64-bit number for these."""
     for f in glob.glob(STEAM + "/userdata/*/config/shortcuts.vdf"):
@@ -448,6 +498,7 @@ def page_of(g):
     """(whose page, what opens it) for a game's page where it is from, or None. Steam shows its own, any other opens in the web browser."""
     kind, _, n = g["id"].partition(":") if g else ("", "", ""); ask = urllib.parse.quote(g["name"]) if g else ""; r = n.partition(":")[0]
     if kind == "steam" and n.isdigit(): return "Steam", steam_link(f"steam://nav/games/details/{n}")
+    if kind == "offer" and str(g.get("page") or "").startswith("https://"): return g.get("source") or "Store", ["open", g["page"]]
     if kind in ("itch", "microsoft", "epic") and str(g.get("page") or "").startswith("https://"): return g["group"], ["open", g["page"]]      # the store said itself which page is the game's
     if kind in SEARCH and SYS != "linux": return g["group"], ["open", SEARCH[kind] + ask]
     url = g.get("page") or {"legendary": f"https://store.epicgames.com/en-US/browse?q={ask}", "gog": f"https://www.gog.com/en/games?query={ask}"}.get({"epic": "legendary"}.get(kind, kind) if SYS != "linux" and kind in ("epic", "gog") else r if kind == "heroic" else "") if kind in ("heroic", "lutris", "app", "epic", "gog") else None
@@ -1692,6 +1743,8 @@ def scan():
     if SYS != "linux": out = once(out)
     try: out += list(steam_uninstalled())
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
+    try: have = {int(g["id"].partition(":")[2]) for g in out if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}; names = {g["name"].casefold() for g in out}; out += [o for o in offers() if o.get("get") not in have and o["name"].casefold() not in names]      # what is here already isn't offered
+    except Exception as e: print("offers", repr(e), file=sys.stderr)
     theirs = {g["name"].casefold() for g in out if g["id"].startswith(("heroic:", "lutris:"))}; out = [g for g in out if not (g["id"].startswith("shortcut:") and g["name"].casefold() in theirs)]      # Heroic can add its games to Steam: once is enough
     return sorted(out, key=lambda g: re.sub(r"^(the|a|an) ", "", g["name"].casefold()))
 
@@ -1767,7 +1820,7 @@ def gone(g):
     kind = g["id"].split(":")[0]; at = g.get("file") or g.get("folder") or g.get("lib") or ""
     if kind == "rom": here = os.path.exists(at)
     else:
-        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "app": installed_games, "emulator": emulators, **{f.__name__[:-6]: f for f in SHOPS}, "itch": lambda: (*itch_games(), *itch_downloads())}.get(kind, pc_games)())
+        try: here = any(x["id"] == g["id"] for x in {"steam": steam_games, "shortcut": steam_shortcuts, "heroic": heroic_games, "lutris": lutris_games, "own": own_games, "pc": pc_folder_games, "app": installed_games, "emulator": emulators, "getsteam": steam_uninstalled, "offer": offers, **{f.__name__[:-6]: f for f in SHOPS}, "itch": lambda: (*itch_games(), *itch_downloads())}.get(kind, pc_games)())
         except Exception as e: print("can't tell whether it is installed:", repr(e), file=sys.stderr); return ""
     if here: return ""
     if at and away(at): return "drive"
@@ -3529,7 +3582,7 @@ class Deeds(Gtk.Box):
         """A game that isn't installed has Install here, and while Steam fetches it, how far that is."""
         g = g or self.who()
         if not g: return
-        b = self.all["play"]; new = g["id"].startswith("getsteam:"); on = new and int(g["id"][9:]) in self.app.coming; part = self.app.coming.get(int(g["id"][9:])) if on else None; word = "Pause in Steam" if on else "Install" if new else "Play"
+        b = self.all["play"]; get = g.get("get"); new = bool(get) or g["id"].startswith("offer:"); on = bool(get) and get in self.app.coming; part = self.app.coming.get(get) if on else None; word = "Pause in Steam" if on else "Install" if get else "Get it" if new else "Play"
         if b.word.get_text() != word: b.word.set_text(word); told(b, word); e = b.inside.get_children()[0]; e.pic = "pause" if on else "download" if new else "play_arrow"; e.queue_draw()
         if on and not hasattr(self, "bar"): self.bar = Gtk.ProgressBar(valign=Gtk.Align.CENTER, show_text=True, no_show_all=True); self.bar.set_size_request(110, -1); self.pack_start(self.bar, False, False, 0); self.reorder_child(self.bar, 1)
         if hasattr(self, "bar"): self.bar.set_visible(on); on and (self.bar.set_fraction(part or 0), self.bar.set_text("Waiting" if part is None else f"{int(part * 100)}%"))
@@ -3768,6 +3821,8 @@ def unfit(c):
     if first and mods: return "After g comes a single key, without Ctrl or Shift+."
     return "g waits for a second key." if c == "g" else ""
 def anywhere(c): *mods, k = c.split("+"); return k == "Tab" or bool(re.fullmatch(r"F\d+", k)) or "Ctrl" in mods and not sign(k).isalpha() and k not in FIXED | {"BackSpace", "Delete", "Insert", "space", "slash", "backslash"}      # works while typing a search too: it doesn't write or edit anything
+PAD_FREE = (("random", "X (Square)"), ("favorite", "Y (Triangle)"), ("system-", "LB (L1)"), ("system+", "RB (R1)"), ("view+", "View (Share)"), ("options", "Menu (Options)"), ("menu", "Left stick, pressed"), ("theme+", "Right stick, pressed"))      # the buttons that can be given another job, by what they do at first. A, B, the triggers and the directions stay: every sheet and menu is steered with them
+PAD_DOES = (("random", "Random game"), ("favorite", "Favorite"), ("system-", "Previous tab"), ("system+", "Next tab"), ("view+", "Next view"), ("options", "The game's menu"), ("menu", "Views, themes, sorting"), ("theme+", "Next theme"), ("trailer", "The game's trailer"), ("achievements", "The game's achievements"), ("cover", "Choose the cover"), ("about", "About the game"), ("full", "Full screen"), ("filter", "Filter"), ("saver", "Screensaver"), ("none", "Nothing"))
 PAD_GUIDE = [(("play",), "play"), (("back",), "back, or the buttons at the top"), (("options",), "the game's menu"), (("favorite",), "favorite"), (("random",), "random game"), (("l1", "r1"), "previous, next system"), (("l2", "r2"), "previous, next letter (hold)"), (("view",), "next view"), (("menu",), "press: views, themes, sorting"), (("theme",), "press: next theme"), (("tilt",), "push sideways: tilt the Infinite Wall")]
 
 # --- controllers' buttons, drawn here. What each is called follows from what the kernel says it is, so it is right for what Pad does with it.
@@ -4062,7 +4117,7 @@ class Extras:
             ("Find covers and pictures by itself", "They take about 1 MB of disk space per game", flip("Find covers and pictures by itself", lambda: self.fetch, self.switch_fetch)),
             *([("Steam friends button", "At the top. It opens your friends list in Steam", flip("Steam friends button", lambda: self.friends, self.switch_friends))] if has_steam() else []),
             *([("Show on Discord what you play", "Your friends there see the game and for how long", flip("Show on Discord what you play", lambda: self.discord, self.switch_discord))] if DISCORD else [])]
-        keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
+        keys = [("Shortcuts", "Which key does what", away("Change\u2026", self.shortcuts)), ("Controller buttons", "Which button does what" if not self.padmap else f"{len(self.padmap)} changed", away("Change\u2026", self.pad_panel)), ("All keys", "A list of them" + self.paren("help"), [button("Show", "", lambda: (self.panel.close(), self.guide.show()))]),
             *([("3D acceleration", "The graphics card draws the moving views and the screensaver. Turn it off if they look wrong", flip("3D acceleration", lambda: with_gl.on is not False, self.switch_gl))] if SYS in ("linux", "win") else []),
             *([("Frame rate", "How many pictures a second are drawn. Fewer take less power", pick(self.paces, [(v, n, "", lambda v=v: self.set_fps(v)) for v, n in RATES]))] if SYS == "win" else []),
             *([("Get the stores ready", "Starts Steam and the other stores quietly when All Games opens, so their games start faster", flip("Get the stores ready", lambda: self.ready, self.switch_ready))] if SYS == "win" and any(store_program(x[1]) for x in READY) else []),
@@ -4163,7 +4218,7 @@ class Extras:
         if not g: return
         self.settle(); at = None; i = g["id"]
         if mouse: _, x, y = self.win.get_window().get_origin(); a, b = self.mouse.place(); at = max(1, a - x), max(1, b - y)
-        items = [("Install" if i.startswith("getsteam:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
+        items = [("Install" if g.get("get") else "Get it" if i.startswith("offer:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: (spawn(steam_link("steam://uninstall/" + i[6:])), self.say(f"Steam asks if you are sure about {g['name']}", 7)))] if i.startswith("steam:") and i[6:].isdigit() else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
@@ -4462,9 +4517,16 @@ class Updates:
         """Once the games are known. Not at the very first start, before anything was asked."""
         if not self.win or not self.ready or self.first: return False
         groups = {g["group"] for g in self.games}; threading.Thread(target=lambda: get_ready(groups), daemon=True).start(); return False
+    def seek_offers(self, now=False):
+        """Once a day, and only where looking things up was allowed: the free games and demos. Not while both of their tabs are put away."""
+        try: age = time.time() - json.load(open(OFFERS, encoding="utf-8"))["at"]
+        except (OSError, ValueError, KeyError, TypeError): age = 1e9
+        if not self.win or self.first or not may_fetch() or {FREE, DEMOS} <= self.shut or age < 20 * 3600 and not now: return False
+        owned = {int(g["id"].partition(":")[2]) for g in self.games if g["id"].startswith(("steam:", "getsteam:")) and g["id"].partition(":")[2].isdigit()}
+        threading.Thread(target=lambda: find_offers(owned) and self.soon(lambda: self.win and self.refresh() and False), daemon=True).start(); return False
     def install(self, g):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
-        a = int(g["id"][9:])
+        a = g["get"]
         if a in self.coming:                                                  # it is on its way: Steam has no word that pauses it from outside, so its own page with the button
             try: spawn(steam_link("steam://open/downloads")); self.say("Steam's Downloads page opens. The pause button is there", 6)
             except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
@@ -4487,7 +4549,7 @@ class Updates:
         """A right-click on a tab at the top: put it away. All stays."""
         if n == "All": return
         def do(): self.shut.add(n); self.save(); self.panel.close(); self.show(); self.say(f"{n} is put away. The three dots after the tabs bring it back", 5)
-        self.settle(); self.update_sheet(n, "Take this tab away from the top? " + ("" if n in (WAITING, "Hidden", "Recent", "Favorites") else "Its games stay under All. ") + "The three dots after the tabs bring it back.", ("Take it away", do), ("Keep it", self.panel.close))
+        self.settle(); self.update_sheet(n, "Take this tab away from the top? " + ("" if n in (*ASIDE, "Hidden", "Recent", "Favorites") else "Its games stay under All. ") + "The three dots after the tabs bring it back.", ("Take it away", do), ("Keep it", self.panel.close))
     def tabs_panel(self, at=None):
         """The three dots after the tabs: a switch for each tab. All is always there."""
         self.settle(); p = self.panel
@@ -4520,7 +4582,7 @@ class Updates:
         n = number(new["version"]) if new else None; self.newer = new if n and n > number(VERSION) else None
         if self.newer: self.fresher.set_tooltip_text(f"All Games {new['version']} is here. You have {VERSION}")
         self.bar is self.fresher and not self.newer and self.aim(None); self.fresher.set_visible(bool(self.newer))
-    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
+    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); GLib.timeout_add_seconds(12, self.seek_offers); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
     def check_updates(self, now=False):
         """Ask GitHub, at most once a day, or now because the user wants it. Only then does it say anything besides showing the button."""
         if self.looking or self.updating or not now and (self.first or not self.updates or 0 <= time.time() - self.asked < DAY): return
@@ -6316,7 +6378,7 @@ class Details:
         super().recall(); self.learning = self.unlearned = False; self.quiet = 0.; self.files = None; self.films = self.film = None; self.speaker = ""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
-        self.trails = s.get("trailers") is True; self.screens = {k for k in s["screens"] if k in FILMABLE} if isinstance(s.get("screens"), list) else set(FILMED); self.backs = {k for k in s["backs"] if k in FILMABLE} if isinstance(s.get("backs"), list) else set(); self.tallies = {k for k in s["tallies"] if k in dict(VIEWS)} if isinstance(s.get("tallies"), list) else set(TALLIED); self.casting = None; self.hoard = s.get("hoard") is True; self.hoarding = False; self.heavy = s.get("heavy") is True; self.shut = {n for n in s["shut"] if isinstance(n, str)} if isinstance(s.get("shut"), list) else set(); self.ready = s.get("ready") is not False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), 1.2); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
+        self.trails = s.get("trailers") is True; self.screens = {k for k in s["screens"] if k in FILMABLE} if isinstance(s.get("screens"), list) else set(FILMED); self.backs = {k for k in s["backs"] if k in FILMABLE} if isinstance(s.get("backs"), list) else set(); self.tallies = {k for k in s["tallies"] if k in dict(VIEWS)} if isinstance(s.get("tallies"), list) else set(TALLIED); self.padmap = {k: v for k, v in s["pad"].items() if k in dict(PAD_FREE) and v in dict(PAD_DOES) and v != k} if isinstance(s.get("pad"), dict) else {}; self.casting = None; self.hoard = s.get("hoard") is True; self.hoarding = False; self.heavy = s.get("heavy") is True; self.shut = {n for n in s["shut"] if isinstance(n, str)} if isinstance(s.get("shut"), list) else set(); self.ready = s.get("ready") is not False; self.next_film = None; self.cast = {k: v for k, v in s["films"].items() if isinstance(v, str)} if isinstance(s.get("films"), dict) else {}; self.linger = next((v for v, _ in LINGER if v == s.get("linger")), 1.2); self.behind = Behind(self); self.online = s.get("online") is not False; v = s.get("loud"); self.loud = [v[0], v[1] is True] if isinstance(v, list) and len(v) == 2 and type(v[0]) is int and 0 <= v[0] <= 100 else [100, False]; c = s.get("collections"); self.sets = {n: list(dict.fromkeys(i for i in l if isinstance(i, str))) for n, l in c.items() if n and self.fit_name(n) == n and isinstance(l, list)} if isinstance(c, dict) else {}
         f = self.back.get("filter") if isinstance(self.back, dict) else None; self.sift = {k: v for k, v in f.items() if k in ("genre", "years", "played") and type(v) is (int if k == "years" else str)} if isinstance(f, dict) else {}      # only for coming back from a game: opened anew it shows everything
     # --- finding out
     def remember_facts(self):
@@ -6494,6 +6556,17 @@ class Details:
         def line(k, n):
             b = Gtk.Button(halign=Gtk.Align.START); b.add(self.rocker(lambda: k in self.screens)); q = b.get_style_context(); q.add_class("do"); q.add_class("flip"); b.text, b.about = n, FILMABLE[k]; name = lambda: told(b, f"{n}: {'on' if k in self.screens else 'off'}"); name(); b.connect("clicked", lambda *_: (self.switch_screen(k), name(), b.queue_draw())); return [b]
         self.panel.open("Trailers play in", [[self.update_choice("Done", self.panel.close)], *(line(k, n) for k, n in VIEWS if k in FILMABLE)], "Rest on a game for a moment, and its trailer plays. In Grid, Wall and Infinite Wall the covers fill the window.", wide=460, fixed=1)
+    def pad_panel(self, at=None):
+        """Which controller button does what: one line for each button that can be changed."""
+        self.settle(); does = dict(PAD_DOES); rows = [[self.update_choice("Done", self.panel.close)]]; first = None
+        for k, name in PAD_FREE:
+            b = self.update_choice(does[self.padmap.get(k, k)], lambda k=k: self.pad_choose(k)); b.set_halign(Gtk.Align.START); b.text = name; b.about = "" if k not in self.padmap else "At first: " + does[k]; told(b, f"{name}: {does[self.padmap.get(k, k)]}"); rows.append([b]); first = b if k == at else first
+        if self.padmap: rows.append([self.update_choice("Reset all", lambda: (self.padmap.clear(), self.save(), self.pad_panel()))])
+        self.panel.open("Controller buttons", rows, "Choose a button to give it another job. A, B, the triggers and the directions stay as they are: they steer every menu.", wide=520, fixed=1, first=first)
+    def pad_choose(self, k):
+        name = dict(PAD_FREE)[k]; now = self.padmap.get(k, k); back = lambda: self.pad_panel(k)
+        def take(a): self.padmap.pop(k, None) if a == k else self.padmap.__setitem__(k, a); self.save(); back()
+        rows = [self.choice(what + ("  (now)" if a == now else ""), lambda a=a: take(a)) for a, what in PAD_DOES]; self.panel.open(name, [*rows, self.choice("Back", back)], f"What should {name} do?", up=back, first=rows[[a for a, _ in PAD_DOES].index(now)][0] if isinstance(rows[0], list) else None)
     def tally_panel(self, at=None):
         """One switch for each view: how many of its achievements a game has, under its name."""
         def line(k, n):
@@ -7564,7 +7637,7 @@ class Welcome:
     def welcome(self):
         if not self.win: return False
         if self.panel.get_visible() or self.menu.get_visible() or self.starting or self.adding: GLib.timeout_add(1000, self.welcome); return False
-        self.hello = False; self.said == "Looking for your games\u2026" and self.note.hide(); n = collections.Counter(g["group"] for g in self.games if g["group"] not in ("Emulators", WAITING))
+        self.hello = False; self.said == "Looking for your games\u2026" and self.note.hide(); n = collections.Counter(g["group"] for g in self.games if g["group"] not in ("Emulators", *ASIDE))
         if not n: self.show(); return False
         shops = set(STORES.values()); many = lambda k, what: f"{k} {what}{'s' * (k != 1)}"; steam, pc, old = n["Steam"], n["PC"], sum(v for k, v in n.items() if k not in shops | {"Steam", "PC"})
         parts = [many(steam, "Steam game")] * bool(steam) + [many(n[k], "game") + " from " + k for k in dict.fromkeys(STORES.values()) if n[k]] + [many(old, "console game")] * bool(old) + [many(pc, "other game")] * bool(pc)
@@ -7837,7 +7910,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "trailers": self.trails, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -8410,6 +8483,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             return
         if a == "play" and self.guide.get_visible(): self.guide.hide(); self.shortcuts(); return
         self.guide.hide()
+        if not self.menu.get_visible() and a in self.padmap:                 # a button that was given another job: in the main window only, a sheet or menu keeps its own
+            a = self.padmap[a]; more = {"trailer": self.trailer, "achievements": self.achievements, "cover": lambda: self.artwork(self.here()), "about": self.about_game, "full": self.full_screen, "filter": self.sift_panel, "saver": lambda: self.saver.start(True), "none": lambda: None}
+            if a in more: self.typing() and self.normal(); self.settle(); (a == "none" or self.here() or a in ("full", "filter", "saver")) and more[a](); return
         if a == "theme+": self.next_theme(1); return
         if a == "options" and not self.menu.get_visible(): self.typing() and self.normal(); self.game_menu(); return
         if a == "menu": self.settle(); (self.menu.popdown(), self.normal()) if self.menu.get_visible() else self.menu.popup(); return
@@ -8442,10 +8518,10 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def wanted_here(self):
         """The games of the open tab that the search finds, before any filter."""
         words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
-        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] != WAITING or n in (WAITING, "Hidden")) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
+        return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden")) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), WAITING, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have), *(["Hidden"] if len(seen) < len(self.games) else [])]
         self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
         if self.group not in groups: self.group = "All"
@@ -8602,7 +8678,8 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if self.starting: self.say(f"{self.starting} is still starting…"); return
         if self.updating == "busy": self.say("All Games is being updated. One moment…", 3); return
         if self.unsure: self.wanted = g["id"]; self.wished_for = g; self.say(f"Starting {g['name']}…"); return      # last time's list is showing: first see that the game is still there
-        if g["id"].startswith("getsteam:"): self.install(g); return
+        if g.get("get"): self.install(g); return
+        if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if self.missing(g): return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
