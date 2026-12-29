@@ -7380,6 +7380,24 @@ class Behind:
 LINGER = (.2, "No wait"), (1.2, "1 s"), (3, "3 s"), (5, "5 s"), (10, "10 s")                                # how long a game has to be rested on until its trailer comes
 RELOOK = 1798600000   # itch.io and Game Jolt games that got no trailer before the end of 2026 are asked about once more: the game on Steam was not recognized as theirs then
 YEAR_AGO = {True: 180 * 86400, False: 45 * 86400}; FILM_AGO = 30 * 86400                              # after this long a game is asked about again, sooner if nothing was found
+def web_game_frame(page):
+    """The address of the game itself on a web game's page on itch.io, without the page around it, or None."""
+    import html, urllib.request
+    if not re.match(r"https://[\w-]+\.itch\.io/", page): return None
+    try:
+        with urllib.request.urlopen(urllib.request.Request(page, headers={"User-Agent": "game-launcher/" + VERSION}), timeout=8) as r: t = html.unescape(html.unescape(r.read(900000).decode("utf-8", "replace")))
+    except (OSError, ValueError): return None
+    m = re.search(r'(?:https?:)?//html(?:-classic)?\.itch\.zone/html/\d+/[^"\'<> ]+', t); return ("https:" + m[0] if m[0].startswith("//") else m[0]) if m else None
+def app_browser():
+    """Windows: a web browser that can show one page alone, filling the screen: the user's own if it is one of that kind, else Edge, which Windows brings. None elsewhere."""
+    if SYS != "win": return None
+    import winreg; kinds = ("chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe"); found = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k: prog = winreg.QueryValueEx(k, "ProgId")[0]
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog + r"\shell\open\command") as k: m = re.match(r'"([^"]+)"|(\S+)', winreg.QueryValueEx(k, "")[0]); found.append(m[1] or m[2])
+    except (OSError, TypeError): pass
+    found += [f"{os.environ.get(v, '')}/Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
+    return next((x for x in found if x and os.path.basename(x).lower() in kinds and os.path.isfile(x)), None)
 def page_facts(page):
     """What a game's own page on itch.io or Game Jolt says about it: what it is, who made it, when it came out, and its description. {} where the page says nothing. Raises OSError when it can't be reached."""
     import html, urllib.request
@@ -9865,7 +9883,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             except OSError as e: self.say(f"{g['fetch']} couldn't open: {e.strerror}.", 5)
             return
         if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
-        if g["id"].startswith("offer:web:"): self.visit(g["page"]); self.say(f"{g['name']} opens in your web browser", 6); return
+        if g["id"].startswith("offer:web:"):                                  # the game alone, filling the screen, where the browser can do that; else its page
+            self.say(f"Starting {g['name']}\u2026", 6)
+            def work():
+                b = app_browser(); u = b and web_game_frame(g["page"])
+                try: spawn([b, "--start-fullscreen", "--app=" + u]) if u else show(g["page"])
+                except OSError: show(g["page"])
+                GLib.idle_add(self.say, f"{g['name']} fills the screen. F11 or Alt+F4 leaves it" if u else f"{g['name']} opens in your web browser", 8)
+            threading.Thread(target=work, daemon=True).start(); return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if g.get("zipped"): self.unzip(g); return
         if self.missing(g): return
