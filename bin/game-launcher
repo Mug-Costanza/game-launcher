@@ -2062,6 +2062,53 @@ def pc_program(d, n):
         if best and best[0][0] < 3 or best and deep > 1 or left < 0: break
         level = below[:200]
     return best and best[1:]
+NOT_ON_A_DRIVE = {"windows", "programfiles", "programfilesx86", "programdata", "users", "systemvolumeinformation", "recovery", "perflogs", "msocache", "intel", "amd", "nvidia", "drivers", "windowsold", "documentsandsettings"}      # straight on a drive: Windows' own, and what launchers and Start menu entries cover (the user's folders are looked into on their own)
+def godot_whole(f):
+    """Is this program a game made with Godot that carries its data in itself? Those end with Godot's mark. A file that a cloud service keeps only online isn't opened."""
+    try:
+        st = os.stat(f)
+        if getattr(st, "st_file_attributes", 0) & 0x441000 or st.st_size < 1 << 20: return False
+        with open(f, "rb") as o: o.seek(-4, 2); return o.read(4) == b"GDPC"
+    except OSError: return False
+def unpacked_search():
+    """[(name, file, kind, its folder)] for games that were only unpacked somewhere: in Downloads, on the desktop, in Documents, in a cloud folder, or a few folders down on a drive. Told by how the engine lays a game out: Unity, Unreal and Godot. Slow the first time after the PC started, so it never runs where the window waits."""
+    had = set(); found = []; mine = {os.path.normcase(os.path.realpath(r)) for r in roms()}
+    def size_when(f):
+        try: return os.path.getmtime(f)
+        except OSError: return 0
+    for top, deep in stray_places():                                         # a game that was only unpacked, in Downloads, on the desktop, in Documents or a folder or two below: one made with Unity is known by its program beside a folder of the same name that ends in _Data
+        level = [top.rstrip("/")]; drive = SYS == "win" and len(level[0]) == 2; left = 1500      # a drive itself: games lie a folder or two further down there, so it is looked into deeper, but not into Windows' own folders or a launcher's
+        for depth in range(deep + (4 if drive else 2)):
+            below = []
+            for at in level:
+                dirs, files = look_in(at + "/" if drive and depth == 0 else at); left -= 1 + len(dirs); data = {x[:-5].casefold() for x in dirs if x.lower().endswith("_data")}      # "D:" alone would be wherever All Games itself was started on that drive
+                if any(x.casefold() == "steamapps" for x in dirs) or os.path.normcase(os.path.realpath(at)) in mine: continue      # Steam's games are Steam's, and the ROMs folder was looked through already
+                below += [f"{at}/{x}" for x in dirs if squash(x) not in NOT_IN_THERE and not x.startswith((".", "$")) and not x.lower().endswith("_data") and not (drive and depth == 0 and squash(x) in NOT_ON_A_DRIVE)]
+                packs = {os.path.splitext(x)[0].casefold() for x in files if x.lower().endswith(".pck")}; unreal = {x.casefold() for x in dirs if x.casefold() != "engine" and os.path.isdir(f"{at}/{x}/Content/Paks")} if any(x.casefold() == "engine" for x in dirs) else set()      # Godot: the program beside a .pck of its name. Unreal: beside a folder Engine and the game's own, which has Content/Paks
+                few = sum(x.lower().endswith(".exe") for x in files) <= 2 and len(files) <= 12      # a Godot game that is one file is alone in its folder, or nearly: no program is opened to see in a folder full of them
+                for x in files if depth else ():                             # in a folder of its own, not loose among other things
+                    stem, end = os.path.splitext(x)
+                    if end.lower() not in ((".exe",) if SYS == "win" else (".exe", ".x86_64", ".x86", "")) or NOT_A_PC_GAME.match(x) or stem.lower().endswith(".console"): continue
+                    if not (stem.casefold() in data or stem.casefold() in packs or unreal and (stem.casefold() in unreal or len([y for y in files if y.lower().endswith(".exe") and not NOT_A_PC_GAME.match(y)]) == 1) or few and godot_whole(f"{at}/{x}")): continue
+                    k = pc_kind(f"{at}/{x}"); real = os.path.normcase(os.path.realpath(f"{at}/{x}"))
+                    if k and real not in had: had.add(real); found.append(("Project 06" if squash(os.path.basename(at)) in ("project06", "sonicp06", "p06") else guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))      # that one's program is called like the game it remakes
+            level = below[:300]
+            if left < 0: break
+    return sorted(found, key=lambda x: -size_when(x[1]))      # unpacked more than once: the newest copy is the one that counts
+UNPACKED = DATA + "/unpacked.json"; UNPACKED_NEWS = []                        # what that search found last, and who wants to hear that it found something else
+def unpacked():
+    """What the search found last time, at once. The search itself runs beside this, at most every two minutes, and tells UNPACKED_NEWS when the answer changed: then the games are looked for again."""
+    kept = read_json(UNPACKED).get("games"); kept = [tuple(x) for x in kept if isinstance(x, list) and len(x) == 4 and all(isinstance(y, str) for y in x) and os.path.isfile(x[1])] if isinstance(kept, list) else []
+    if unpacked.busy or time.monotonic() - unpacked.at < 120: return kept
+    unpacked.busy = True
+    def work():
+        try:
+            new = [list(x) for x in unpacked_search()]
+            if new != [list(x) for x in kept]: os.makedirs(DATA, exist_ok=True); json.dump({"games": new}, open(UNPACKED, "w")); pc_folder.at = -99.; unpacked.at = time.monotonic(); [tell() for tell in list(UNPACKED_NEWS)]
+        except Exception as e: print("unpacked games:", repr(e), file=sys.stderr)
+        finally: unpacked.at = time.monotonic(); unpacked.busy = False
+    threading.Thread(target=work, daemon=True).start(); return kept
+unpacked.busy = False; unpacked.at = -999.
 def pc_folder():
     """[(name, file, kind, its place)] in the folder for a computer's own games: each folder in there is one game, and so is a program beside them."""
     if time.monotonic() - pc_folder.at < 3: return pc_folder.last
@@ -2076,24 +2123,7 @@ def pc_folder():
             for n in files:
                 k = not NOT_A_PC_GAME.match(n) and n.lower().endswith(tuple(e for e in PC_ENDS if e not in (".bat", ".cmd"))) and pc_kind(f"{top}/{d}/{n}")
                 if k: out.append((guess(f"{top}/{d}/{n}"), f"{top}/{d}/{n}", k, f"{top}/{d}/{n}"))
-    had = {os.path.normcase(os.path.realpath(x[1])) for x in out}; left = 1500; found = []
-    def size_when(f):
-        try: return os.path.getmtime(f)
-        except OSError: return 0
-    for top, deep in stray_places():                                         # a game that was only unpacked, in Downloads, on the desktop, in Documents or a folder or two below: one made with Unity is known by its program beside a folder of the same name that ends in _Data
-        level = [top.rstrip("/")]
-        for depth in range(deep + 2):
-            below = []
-            for at in level:
-                dirs, files = look_in(at); left -= 1 + len(dirs); data = {x[:-5].casefold() for x in dirs if x.lower().endswith("_data")}; below += [f"{at}/{x}" for x in dirs if squash(x) not in NOT_IN_THERE and not x.startswith((".", "$")) and not x.lower().endswith("_data")]
-                for x in files if data and depth else ():                    # in a folder of its own, not loose among other things
-                    stem, end = os.path.splitext(x)
-                    if stem.casefold() not in data or end.lower() not in ((".exe",) if SYS == "win" else (".exe", ".x86_64", ".x86", "")) or NOT_A_PC_GAME.match(x): continue
-                    k = pc_kind(f"{at}/{x}"); real = os.path.normcase(os.path.realpath(f"{at}/{x}"))
-                    if k and real not in had: had.add(real); found.append((guess(f"{at}/{x}"), f"{at}/{x}", k, f"{at}/"))
-            level = below[:300]
-            if left < 0: break
-    out += sorted(found, key=lambda x: -size_when(x[1])); pc_folder.strays = {x[1] for x in found}      # unpacked more than once: the newest copy is the one that counts
+    had = {os.path.normcase(os.path.realpath(x[1])) for x in out}; found = [x for x in unpacked() if os.path.normcase(os.path.realpath(x[1])) not in had]; out += found; pc_folder.strays = {x[1] for x in found}
     pc_folder.at, pc_folder.last = time.monotonic(), out; return out
 pc_folder.at = -99.; pc_folder.last = []; pc_folder.strays = set()
 def pc_folder_games():
@@ -2162,7 +2192,7 @@ def scan(far=None):
         except Exception as e: print(source.__name__, repr(e), file=sys.stderr)          # one broken source must not hide the rest
         far and far(n + 1, len(places) + 2)
     if SYS != "linux": out = once(out)
-    plain = lambda g: re.sub(r"[\W_]+", "", g["name"].casefold()); known = {plain(g) for g in out if not g.get("stray")}; out = [g for g in out if not g.get("stray") or plain(g) not in known]      # a game that was found unpacked somewhere and is also known from a launcher: the launcher's
+    plain = lambda g: re.sub(r"[\W_]+", "", g["name"].casefold()); known = {plain(g) for g in out if not g.get("stray")}; homes = tuple(os.path.normcase(str(g["folder"])).replace("\\", "/").rstrip("/") + "/" for g in out if not g.get("stray") and g.get("folder")); out = [g for g in out if not g.get("stray") or plain(g) not in known and not os.path.normcase(g["file"]).replace("\\", "/").startswith(homes)]      # a game that was found unpacked somewhere and is also known from a launcher: the launcher's
     try: out += list(steam_uninstalled())
     except Exception as e: print("steam_uninstalled", repr(e), file=sys.stderr)
     try: out += list(epic_uninstalled({g["id"] for g in out if g["id"].startswith("epic:")}))
@@ -4346,7 +4376,7 @@ def unfit(c):
 def anywhere(c): *mods, k = c.split("+"); return k == "Tab" or bool(re.fullmatch(r"F\d+", k)) or "Ctrl" in mods and not sign(k).isalpha() and k not in FIXED | {"BackSpace", "Delete", "Insert", "space", "slash", "backslash"}      # works while typing a search too: it doesn't write or edit anything
 PAD_FREE = (("random", "X (Square)"), ("favorite", "Y (Triangle)"), ("system-", "LB (L1)"), ("system+", "RB (R1)"), ("view+", "View (Share)"), ("options", "Menu (Options)"), ("menu", "Left stick, pressed"), ("theme+", "Right stick, pressed"))      # the buttons that can be given another job, by what they do at first. A, B, the triggers and the directions stay: every sheet and menu is steered with them
 PAD_DOES = (("random", "Random game"), ("favorite", "Favorite"), ("system-", "Previous tab"), ("system+", "Next tab"), ("view+", "Next view"), ("options", "The game's menu"), ("menu", "Views, themes, sorting"), ("theme+", "Next theme"), ("trailer", "The game's trailer"), ("achievements", "The game's achievements"), ("cover", "Choose the cover"), ("about", "About the game"), ("full", "Full screen"), ("filter", "Filter"), ("saver", "Screensaver"), ("none", "Nothing"))
-PAD_GUIDE = [(("play",), "play"), (("back",), "back, or the buttons at the top"), (("options",), "the game's menu"), (("favorite",), "favorite"), (("random",), "random game"), (("l1", "r1"), "previous, next system"), (("l2", "r2"), "previous, next letter (hold)"), (("view",), "next view"), (("menu",), "press: views, themes, sorting"), (("theme",), "press: next theme"), (("tilt",), "push sideways: tilt the Infinite Wall")]
+PAD_GUIDE = [(("play",), "play"), (("back",), "back, or the buttons at the top"), (("random",), "random game"), (("favorite",), "favorite"), (("options",), "the game's buttons, or its menu"), (("l1", "r1"), "previous, next system"), (("l2", "r2"), "previous, next letter (hold)"), (("view",), "next view"), (("menu",), "press: views, themes, sorting"), (("theme",), "press: next theme"), (("tilt",), "push sideways: tilt the Infinite Wall")]
 
 # --- controllers' buttons, drawn here. What each is called follows from what the kernel says it is, so it is right for what Pad does with it.
 SHOULDERS = dict(l1="L1", r1="R1", l2="L2", r2="R2", view="views", options="lines", menu="stick L", theme="stick R", tilt="stick R")
@@ -4555,7 +4585,7 @@ class Extras:
         one = lambda k, t: ((k,), t)
         if self.panel.get_visible() or self.menu.get_visible() or self.bar: items = [one("play", "Choose"), one("back", "Back")]
         elif self.guide.get_visible(): items = [one("play", "Change the keys"), one("back", "Close")]
-        else: items = [one("play", "Play"), one("back", "Back"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), one("random", "Random"), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
+        else: items = [one("play", "Play"), one("back", "Back"), one("random", "Random"), one("favorite", "Favorite"), one("options", "Menu"), (("l1", "r1"), "System"), (("l2", "r2"), {"group": "System", "when": "Date", "time": "Play time"}.get(self.by(), "Letter")), *([one("tilt", "Tilt")] if self.view == "infinite" else [])]
         self.hints.set([i for i in items if self.kind != "deck" or i[0][0] not in NOT_ON_DECK], self.kind, max(200, self.win.get_allocated_width() * .62))
     def pad_guide(self, card=None):
         """The controller's part of the help, for the controller that is here."""
@@ -5143,6 +5173,11 @@ class Updates:
             if not st["seen"] and time.monotonic() - began > 180: self.removing = None; return False      # nobody said yes to Steam
             return True
         threading.Thread(target=weigh, daemon=True).start(); GLib.timeout_add(700, watch)
+    def unpacked_news(self):
+        """The search for unpacked games found something else than last time: the games are looked for again, once nothing is in the way."""
+        if not self.win: return False
+        if self.busy or self.panel.get_visible() or self.starting: GLib.timeout_add(3000, self.unpacked_news); return False
+        self.refresh(); return False
     def front_again(self):
         """Steam's window had its answer: All Games is in front again, in a window as in full screen."""
         try: self.win and (self.win.present(), SYS == "win" and to_front(window_id(self.win.get_window())))
@@ -8842,7 +8877,7 @@ class Welcome:
 
 class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.ready = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
