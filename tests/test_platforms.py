@@ -156,6 +156,13 @@ class Platforms(unittest.TestCase):
         for n in ("gba/Moon Base (Japan).gba", "gba/Moon Base (Japan) (English translation).gba", "gba/Sea Quest (English translation).gba", "gba/Sea Quest (French translation).gba"): put(f + n, b"x")
         with mock.patch.object(m, "USUAL_ROMS", [self.home + "/Games/ROMs"]): g = [x for x in self.games(m).values() if x.get("system") == "gba"]
         self.assertEqual([x["file"] for x in g if x["name"] == "Moon Base"], [f + "gba/Moon Base (Japan) (English translation).gba"]); self.assertEqual(len([x for x in g if x["name"].startswith("Sea Quest")]), 2); self.assertEqual(len({x["id"] for x in g}), 3)
+    def test_looking_for_updates(self):
+        """GitHub is asked again after an hour, not before, and not at all if that is switched off, unless the user presses the button."""
+        m = self.load("linux")
+        for past, on, now, want in ((3500, True, False, False), (3700, True, False, True), (3700, False, False, False), (10, False, True, True), (-9000, True, False, True)):      # the last: the computer's clock was set back
+            a = mock.Mock(looking=False, updating="", first=False, updates=on, asked=m.time.time() - past)
+            with mock.patch.object(m.threading, "Thread") as t: m.Updates.check_updates(a, now)
+            self.assertEqual(t.called, want, (past, on, now))
     def test_boxes(self):
         """A box is found although the collection writes the name another way, but never one with another number or of another game."""
         a = self.load("linux", program="game-artwork"); there = ["Pokemon - Crystal Version (USA, Europe)", "Pokemon - FireRed Version (USA, Europe)", "Mother 3 (Japan)", "Mega Man 2 (USA)", "Mega Man (USA)"]

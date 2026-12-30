@@ -270,7 +270,7 @@ After the welcome, All Games asks once what it may get from the internet. Until 
 - **Descriptions, genres and years** (on): next to no space.
 - **Big pictures behind the games** (on): a wide picture of the chosen game fills the background.
 - **Trailers** (on): each one is fetched once and then kept on this computer, 6 GB at most. They need the descriptions.
-- **Look for updates** (on): once a day. Nothing is installed until you say so.
+- **Look for updates** (on): when All Games opens, and every hour while it is open. Nothing is installed until you say so.
 
 Covers and pictures are always looked for, about 1 MB of disk space per game. All of it, covers and saving trailers included, can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
 
@@ -280,7 +280,7 @@ All Games keeps small copies of covers and achievement pictures, so that it is q
 
 ## Updates
 
-Once a day, All Games asks GitHub for a newer release. If there is one, an **Update** button appears at the top. It shows what is new, installs it when you say so (the `.deb` asks for your password), and opens All Games again in the same place; if anything goes wrong, the version you had stays. **Look for updates by itself** in Settings turns this off, and **Check now** asks right away. While this repository is private, it needs the `gh` program, signed in.
+When it opens, and every hour while it is open, All Games asks GitHub for a newer release, but never more than once an hour. If there is one, an **Update** button appears at the top. It shows what is new, installs it when you say so (the `.deb` asks for your password), and opens All Games again in the same place; if anything goes wrong, the version you had stays. **Look for updates by itself** in Settings turns this off, and **Check now** asks right away. While this repository is private, it needs the `gh` program, signed in.
 
 ## On Windows
 

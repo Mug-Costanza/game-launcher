@@ -5384,7 +5384,7 @@ class Extras:
             *([("Open when the computer starts", "All Games is there when you sign in to Windows", flip("Open when the computer starts", self.opens_itself, self.switch_open))] if self.can_open_itself() else [])]
         kept = [*([("Room for saved trailers", "The ones nobody watched for longest go first when it is full", pick(self.rooms, [(v, n, "", lambda v=v: self.set_room(v)) for v, n in ROOMS]))] if self.hoard else []), ("Save trailers on this computer", self.hoarded(), [*flip("Save trailers on this computer", lambda: self.hoard, self.switch_hoard), *([button("Delete saved trailers", "Your own videos, covers and pictures stay", self.purge)] if any(f.startswith(HOARD + "/") and f.endswith(".mp4") for f, _ in kept_known(self.kept_news) or ()) else [])]),
             ("Saved pictures and trailers", self.stored(), [button("Clear", "Frees the space. Your own covers and pictures stay", self.clear_stored)])]
-        news = [("Look for updates by itself", "Once a day. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
+        news = [("Look for updates by itself", "When it opens, and every hour. Nothing is installed until you say so", flip("Look for updates by itself", lambda: self.updates, self.switch_updates))]
         check = [button("Update", f"Shows what is new in {self.newer['version']}. Nothing is installed until you say so", lambda: self.beyond(self.update_panel))] if self.newer and not self.updating else [button("Check now", "Asks GitHub for a newer one", lambda: self.beyond(lambda: self.check_updates(True)))]      # once a newer version is known the button is for that: after "Check now" it was only at the top, behind this sheet
         fresh = f"All Games {self.newer['version']} is here" if self.newer and not self.updating else ""
         if SYS != "linux": return keys + [("Version " + VERSION, fresh or "What went wrong, for whoever helps you", [*(check if self.ours() else []), button("Open folder", "", lambda: (self.panel.close(), show(DATA), self.say("messages.log and games.log say what went wrong", 9)))]), *(news if self.ours() else []), *kept]      # a copy from the zip is a new download
@@ -6215,10 +6215,10 @@ class Updates:
         n = number(new["version"]) if new else None; self.newer = new if n and n > number(VERSION) else None
         if self.newer: self.fresher.set_tooltip_text(f"All Games {new['version']} is here. You have {VERSION}")
         self.bar is self.fresher and not self.newer and self.aim(None); self.fresher.set_visible(bool(self.newer))
-    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); GLib.timeout_add_seconds(25, self.seek_quietly); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(3600, lambda: bool(self.win) and (self.check_updates(), True)[1]))
+    def watch_updates(self): GLib.timeout_add_seconds(6, self.make_ready); GLib.timeout_add_seconds(25, self.seek_quietly); self.ours() and (GLib.timeout_add_seconds(8, lambda: self.check_updates() and False), GLib.timeout_add_seconds(300, lambda: bool(self.win) and (self.check_updates(), True)[1]))      # every five minutes it sees whether an hour is over: a timer of an hour would come a moment too early each second time, and stands still while the computer sleeps
     def check_updates(self, now=False):
-        """Ask GitHub, at most once a day, or now because the user wants it. Only then does it say anything besides showing the button."""
-        if self.looking or self.updating or not now and (self.first or not self.updates or 0 <= time.time() - self.asked < DAY): return
+        """Ask GitHub, at most once an hour, or now because the user wants it. Only then does it say anything besides showing the button."""
+        if self.looking or self.updating or not now and (self.first or not self.updates or 0 <= time.time() - self.asked < 3600): return
         self.looking = True; now and self.say("Looking for a newer version…")
         def work():
             new = e = None
