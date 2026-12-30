@@ -43,7 +43,7 @@ It installs by itself. Press **Finish**, and All Games opens. Later, double-clic
 </tr>
 </table>
 
-The first time, it says how many games it found. Press **Show my games**, and double-click a picture to play.
+The first time, it says how many games it found. Press **Show my games**. Then click a game, and press **Play**.
 
 No games yet? The window shows what to do. Games for old consoles are single files, called ROMs; if you have some, press **I have games in a folder** and show it where they are.
 
@@ -52,7 +52,7 @@ No games yet? The window shows what to do. Games for old consoles are single fil
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/grid.webp" alt="Covers of recently played and favorite games, with tabs for Steam and each console">
+<img src="docs/grid.webp" alt="Large covers of recently played and favorite games, with Steam and each console by name in a row above them">
 <h3>All your games together</h3>
 Steam, Epic, GOG, itch.io, Game Jolt and your console games, side by side.
 </td>

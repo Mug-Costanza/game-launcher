@@ -2925,7 +2925,7 @@ def trouble(g):
     if app and not installed(app): return f"{g.get('emulator', g['name'])} isn't installed, and this needs it."
     if s in MORE and app == RETRO and not core(s): return f"RetroArch needs one more part for {g['group']} games. Open RetroArch (under Emulators), choose Online Updater, then Core Downloader, then the line with \"{MORE[s][4][0]}\"."
     if s:
-        if not os.path.exists(g["file"]): return "The game's file is gone. Press Refresh, or copy it again with Steam Deck Games." if SYS == "linux" else "The game's file is gone. Press Refresh."
+        if not os.path.exists(g["file"]): return f"The game's file is gone. {look_button()}, or copy it again with Steam Deck Games." if SYS == "linux" else f"The game's file is gone. {look_button()}."
         if s == "xbox360" and SYS == "linux" and not glob.glob(HOME + "/Games/Xenia/app/*.AppImage"): return "Xenia is missing, and Xbox 360 games need it."
         if s == "wiiu" and g["file"].lower().endswith((".wux", ".wud")) and not has_disc_key(place(app, "data/Cemu/keys.txt")): return "Cemu needs this disc's key first: add it to keys.txt in Cemu's folder (in Cemu: File > Open Cemu folder)."
         if s == "ps2":
@@ -4392,21 +4392,21 @@ class Covers(Gtk.Box):
                 if hinge * math.sin(psi) - (2.6 - z) * math.cos(psi) >= 0: out.pop()      # seen from behind: the box hides it
                 x += one + .72 * e * part
         return out, px, eye, 0., False
-    HEAD = .16
+    HEAD = .16; plainly = False
     def label(self, text, wide, head=False):
         """Words as a picture, for Grid: a game's name for below its cover, two lines at most, or a section's title. Words of GTK's own would have it mix all of the window again."""
-        z = self.get_scale_factor(); ink = LOOK.get("ink", (.87, .88, .9)); k = f"words:n:{int(head)}:{wide}:{z}:{hexed(ink)}:{text}"
+        z = self.get_scale_factor(); ink = LOOK.get("ink", (.87, .88, .9)); k = f"words:n:{int(head) + 2 * self.plainly}:{wide}:{z}:{hexed(ink)}:{text}"
         if k in self.labels and (k in self.tex or k in self.pics): return k, self.labels[k]
-        gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); l = PangoCairo.create_layout(probe); PangoCairo.context_set_font_options(l.get_context(), gray); font = self.title.get_pango_context().get_font_description().copy(); font.set_size(int((11 if head else 10) * Pango.SCALE)); font.set_weight(Pango.Weight.BOLD if head else Pango.Weight.NORMAL)
+        gray = cairo.FontOptions(); gray.set_antialias(cairo.ANTIALIAS_GRAY); probe = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)); l = PangoCairo.create_layout(probe); PangoCairo.context_set_font_options(l.get_context(), gray); font = self.title.get_pango_context().get_font_description().copy(); font.set_size(int((11 + self.plainly if head else 10 + self.plainly) * Pango.SCALE)); font.set_weight(Pango.Weight.BOLD if head else Pango.Weight.NORMAL)
         l.set_font_description(font); l.set_text(text, -1); l.set_width(wide * Pango.SCALE); l.set_wrap(Pango.WrapMode.WORD_CHAR); l.set_height(-1 if head else -2); l.set_ellipsize(Pango.EllipsizeMode.END); l.set_alignment(Pango.Alignment.LEFT if head else Pango.Alignment.CENTER); W_ = min(wide, l.get_pixel_size()[0] + 4) if head else wide; H_ = l.get_pixel_size()[1] + 4
         s = cairo.ImageSurface(cairo.FORMAT_ARGB32, W_ * z, H_ * z); c = cairo.Context(s); c.scale(z, z); c.set_source_rgba(*ink, .78 if head else .94); c.move_to(0, 2); PangoCairo.show_layout(c, l); s.flush(); self.pics[k] = Gdk.pixbuf_get_from_surface(s, 0, 0, W_ * z, H_ * z); self.labels.pop(k, None); self.labels[k] = W_, H_
         for old in list(self.labels)[:-600]: self.labels.pop(old); t = self.tex.pop(old, None); t and self.gl and self.gl.forget(t); self.pics.pop(old, None)      # the last 600 stay
         return k, self.labels[k]
     def rows_now(self):
         """Grid's rows: for each how far down it is (in covers' heights), its first game and how many it has; then the sections' titles as (first game, how far down); how high all of it is, how high the window, and how far apart rows are."""
-        w, h = (max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height())) if self.area else (1, 1); N = len(self.games); key = w, h, N, Cover.BOX, tuple(self.heads)
+        w, h = (max(1, self.area.get_allocated_width()), max(1, self.area.get_allocated_height())) if self.area else (1, 1); N = len(self.games); key = w, h, N, Cover.BOX, tuple(self.heads), self.plainly
         if not self.plan or self.plan[0] != key:
-            W_, H_ = Cover.BOX; px = float(H_); cols = max(1, (w - 24 + 18) // (W_ + 18)); pitch = (H_ + 46 + 18) / px; rows, heads, y, i = [], [], 14 / px, 0; lows = []
+            W_, H_ = Cover.BOX; px = float(H_); cols = max(1, (w - 24 + 18) // (W_ + 18)); pitch = (H_ + (62 if self.plainly else 46) + 18) / px; rows, heads, y, i = [], [], 14 / px, 0; lows = []
             for title, n in (self.heads if sum(n for _, n in self.heads) == N else [("", N)]):
                 if not n: continue
                 if title: heads.append((i, y)); y += self.HEAD
@@ -4429,7 +4429,7 @@ class Covers(Gtk.Box):
             for c in range(n):
                 i = a + c; g = self.games[i]; x = (c - (cols - 1) / 2) * one; k = "s:" + self.name(g); s = self.shape.get(k, (2 / 3, 1, 1, 1)); up = self.pop.get(i, 0.); e = self.lit(i, up); sc = min(1 / s[1], tw / s[0]); more = .05 * up
                 out.append(self.item(i, k, x, 0., top - 1 - s[1] * sc * more / 2, scale=sc * (1 + more), light=.88 + .12 * max(up, e), glow=e, rad=.03, order=max(up, e)))
-                if self.gl: q, (nw, nh) = self.label(g["name"], W_ + 10); out.append(self.item(None, q, x, y=top - 1 - (6 + nh) / px, kind=2, s=(nw / px, nh / px, 1, 1), order=-1))
+                if self.gl: q, (nw, nh) = self.label(g["name"], W_ + 10); out.append(self.item(i if self.plainly else None, q, x, y=top - 1 - (6 + nh) / px, kind=2, s=(nw / px, nh / px, 1, 1), order=-1))
         return out, px, U / 2, 0., False
     def at_channels(self, w, h):
         """Pages of six by two. Every cover in its own shape, as big as its place allows."""
@@ -4575,8 +4575,10 @@ class Covers(Gtk.Box):
         if i is None: return True
         self.clicked = self.games[i]; self.side_click = now
         if self.mode in self.ENDLESS: self.hit == self.cell or self.goto(i, self.hit)
-        elif i != self.target() or abs(self.pos - i) >= .35: self.goto(i)
+        elif i != self.target() or abs(self.pos - i) >= .35: self.goto(i); self.mode == "grid" and self.tap(self.clicked)      # in the other views the first click brings a game to the middle
+        else: self.tap(self.clicked)
         return True
+    def tap(self, g): return False                                           # what else a click on a game does: see Simple
     # --- pictures: "s:" small ones, "b:" the backs of boxes, "q:" and "t:" little ones, the rest full size
     def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
     def little(self, k):
@@ -5270,7 +5272,7 @@ class Extras:
         """The window's content with the panel over it, and the controller's buttons in its bottom line."""
         self.hints = Hints(); self.hints.get_style_context().add_class("note"); self.hints.set_no_show_all(True); self.hints.set_margin_end(16); low.pack_start(self.hints, False, False, 0); self.typed.set_no_show_all(True); self.panel = Panel(self); self.panel.connect("hide", lambda *_: hasattr(self, "sifter") and self.opened(self.sifter, False)); over = Gtk.Overlay(); over.add(v); over.add_overlay(self.panel); self.wide = 0
         self.win.connect("size-allocate", lambda _w, a: (a.width, a.height) != self.wide and (setattr(self, "wide", (a.width, a.height)), GLib.idle_add(self.sized))); self.menu.connect("map", lambda *_: self.hint()); self.menu.connect("closed", lambda *_: GLib.idle_add(self.menu_gone)); self.guide.connect("show", lambda *_: self.hint()); self.guide.connect("hide", lambda *_: self.hint()); self.hold_up(); return over
-    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470 - (self.films is not False) * round(50 * self.text / 100)))), self.hint()); return False      # the menu has to fit in the window
+    def sized(self): self.win and (self.themes.get_ancestor(Gtk.ScrolledWindow).set_max_content_height(max(90, min(420, self.win.get_allocated_height() - 470 - (self.films is not False) * round(50 * self.letter_size() / 100)))), self.hint()); return False      # the menu has to fit in the window
     def menu_gone(self): self.win and (self.typing() or self.normal(), self.hint()); return False
     # --- what is in the hand: a controller, or keyboard and mouse
     def use(self, hand):
@@ -5326,7 +5328,7 @@ class Extras:
             c.set_source_rgba(*ink, .95 if on() else .28); c.fill(); c.arc(38 - h / 2 if on() else h / 2, h / 2, 7, 0, 6.2832); c.set_source_rgb(*(LOOK.get("hole", (.09, .094, .106)) if on() else ink)); c.fill()
         a = Gtk.DrawingArea(valign=Gtk.Align.CENTER); a.set_size_request(40, 24); a.connect("draw", draw); return a
     def extras(self, menu):
-        self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.rooms, self.flips = {}, {}, {}, {}, {}, {}, {}, {}, []      # the buttons of the settings that are on the screen now
+        self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.rooms, self.flips = {}, {}, {}, {}, {}, {}, {}, {}, []; self.shades = {}      # the buttons of the settings that are on the screen now
         def dots(w, c):                                                      # some consoles' colors, so that it is seen what this does
             for n, k in enumerate(("Steam", "GameCube", "PlayStation 2", "Xbox", "Wii")): q = console_look(k)[1].split(); c.arc(9 + n * 15, w.get_allocated_height() / 2, 8, 0, 6.2832); c.set_source_rgb(*rgb(q[2])); c.fill_preserve(); c.set_source_rgba(.6, .6, .6, .9); c.set_line_width(1); c.stroke()
         def line(y, name, tip, do, on, *art):
@@ -5336,6 +5338,7 @@ class Extras:
         row = Gtk.Box(spacing=6, homogeneous=True, margin_top=6); menu.attach(row, 0, 6, 3, 1)
         for name, pic, text, tip, do in (("filler", "fullscreen", "Full screen", lambda: "All of the screen, without a title bar" + self.paren("full"), self.full_screen), ("setter", "settings", "Settings\u2026", lambda: "Text size, clock, ROMs, updates and everything else" + self.paren("settings"), self.settings)):
             b = worded(Gtk.Button(hexpand=True), pic, text); setattr(self, name, b); b.get_style_context().add_class("wide"); b.connect("clicked", lambda _b, do=do: (self.menu.popdown(), do())); self.tip(b, tip); row.add(b)
+        b = self.whole = Gtk.Button(label="All views and themes", hexpand=True); b.get_style_context().add_class("wide"); b.connect("clicked", lambda *_: (self.slim_menu(True), self.picks[self.view].grab_focus())); row.add(b); self.menu.connect("map", lambda *_: self.slim_menu())
     def chapter(self, k):
         """One section's lines: (name, what it is about, its buttons). The buttons that show a choice are kept for lit()."""
         def dot(k):
@@ -5355,7 +5358,13 @@ class Extras:
         def flip(name, on, do):
             b = button(self.rocker(on), "", do, name); b.on = on; b.named = name; b.get_style_context().add_class("flip"); self.flips.append(b); return [b]
         def away(text, do): return [button(text, "", lambda: self.beyond(do))]
-        if k == "looks": return [("Big pictures behind the games", "Off: no game's wide picture is shown" if not self.bigs else (lambda l: "In List and Spotlight" if not l else "Also behind the covers in " + (", ".join(l) if len(l) < 3 else f"{len(l)} views"))([n for v, n in VIEWS if v in self.backs]), [*flip("Big pictures behind the games", lambda: self.bigs, self.switch_bigs), *away("Views\u2026", self.backs_panel)]), *([("Trailers in the background", self.trailless() or "After you've seen the picture for", [*flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers), *pick(self.waits, [(v, n, "They play without sound", lambda v=v: self.set_linger(v)) for v, n in LINGER]), *away("Views\u2026", self.screens_panel)])] if self.films is not False else []),
+        plainer = ("Simple screen", "Fewer buttons, larger text", flip("Simple screen", lambda: self.simple, self.switch_simple)) if k in ("basics", "looks") else None
+        if k == "basics": return [("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
+            ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
+            ("Colors", "All settings has more of them", pick(self.shades, [(v, n, "", lambda v=v: (self.wear(v), self.lit())) for v, n in (("default", "Dark"), ("black", "Black"), ("light", "Light"))])),
+            ("Full screen", "Without a title bar", flip("Full screen", lambda: self.full, self.full_screen)),
+            ("Trailers behind the games", self.trailless() or "They play without sound", flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers)), plainer]
+        if k == "looks": return [plainer, ("Big pictures behind the games", "Off: no game's wide picture is shown" if not self.bigs else (lambda l: "In List and Spotlight" if not l else "Also behind the covers in " + (", ".join(l) if len(l) < 3 else f"{len(l)} views"))([n for v, n in VIEWS if v in self.backs]), [*flip("Big pictures behind the games", lambda: self.bigs, self.switch_bigs), *away("Views\u2026", self.backs_panel)]), *([("Trailers in the background", self.trailless() or "After you've seen the picture for", [*flip("Trailers in the background", lambda: self.trails and not self.trailless(), self.switch_trailers), *pick(self.waits, [(v, n, "They play without sound", lambda v=v: self.set_linger(v)) for v, n in LINGER]), *away("Views\u2026", self.screens_panel)])] if self.films is not False else []),
             ("Accent color", "Play, the open tab, switches", pick(self.hues, [("", "Theme's", "The accent color that the theme has", lambda: self.tone("")), *((h, dot(h), n, lambda h=h: self.tone(h)) for n, h in ACCENTS), ("+", "Other\u2026", "Any other color", lambda: self.beyond(self.own_tone))])),
             ("Text size", "All text in All Games", pick(self.letters, [(k, letters(px), f"{n}: {k}%", lambda k=k: self.text_size(k)) for (k, n), px in zip(TEXTS, (10, 13, 17, 22))])),
             ("Cover size", "In the view Grid", pick(self.sizes, [(v, tile(n), name, lambda n=n: self.cover_size(to=n)) for n, (name, v) in enumerate(SIZES)])),
@@ -5408,6 +5417,7 @@ class Extras:
     chosen_part = "looks"
     def settings(self, k=None):
         """The settings, at section k or where they were left. LB and RB, or Tab, go to the next section."""
+        if self.simple and not k: self.basics(); return
         self.settle(); p = self.panel; p.home = None; self.chosen_part = k = k or self.chosen_part; names = list(SHEETS); p.shut(); top = []
         for n in names: b = worded(Gtk.Button(), {"looks": "palette", "sound": "volume_up", "games": "videogame_asset", "accounts": "group", "more": "tune"}[n], SHEETS[n]); b.get_style_context().add_class("part"); n == k and b.get_style_context().add_class("on"); b.connect("clicked", lambda _b, n=n: self.settings(n)); top.append(b)
         rows = self.chapter(k)
@@ -5416,11 +5426,11 @@ class Extras:
             for b in l: b.room = 0; b in self.hues.values() and isinstance(b.get_child(), Gtk.DrawingArea) and b.get_style_context().add_class("hue")                                             # as wide as it needs to be
         done = Gtk.Button(label="Done"); done.get_style_context().add_class("do"); done.connect("clicked", lambda *_: p.close())
         p.open("Settings", [top, *(l for _, _, l in rows), [done]], wide=min(850, self.win.get_allocated_width() - 40), after=self.unlist, first=top[names.index(k)]); p.turn = lambda step: self.settings(names[(names.index(k) + step) % len(names)]); self.lit()
-        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(604 * max(1, self.text / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
-    def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.rooms, self.flips)]
+        box = p.card.get_child(); done.get_parent().set_vexpand(True); done.get_parent().set_valign(Gtk.Align.END); done.get_parent().set_margin_top(10); box.set_size_request(box.get_size_request()[0], min(round(604 * max(1, self.letter_size() / 100)), self.win.get_allocated_height() - 20))      # as high in every section, so that the tabs stay where they are
+    def unlist(self): [d.clear() for d in (self.hues, self.sizes, self.orders, self.letters, self.binder, self.waits, self.paces, self.rooms, self.flips, self.shades)]
     def lit(self):
         """Mark what is chosen."""
-        for store, now in ((self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text), (self.waits, self.linger), (self.paces, self.fps), (self.rooms, HOARDED // 10 ** 9)):
+        for store, now in ((self.shades, self.theme), (self.binder, self.hours), (self.hues, self.accent if self.accent in self.hues else "+"), (self.sizes, Cover.BOX[0]), (self.orders, self.sort), (self.letters, self.text), (self.waits, self.linger), (self.paces, self.fps), (self.rooms, HOARDED // 10 ** 9)):
             for k, b in store.items(): q = b.get_style_context(); q.add_class("on") if k == now else q.remove_class("on")
         for b in self.flips: q = b.get_style_context(); (q.add_class if b.on() else q.remove_class)("on"); b.get_accessible().set_name(f"{b.named}: {'on' if b.on() else 'off'}"); b.queue_draw()
         self.filler.word.set_text("Leave full screen" if self.full else "Full screen"); x = self.leaver; x and (x.get_accessible().set_name("Leave full screen" if self.full else "Full screen"), x.cap.set_text("Window" if self.full else "Full screen"), x.queue_draw())
@@ -5431,8 +5441,8 @@ class Extras:
     def text_size(self, k): self.text = k; self.spell(); self.lit(); self.save()
     def spell(self):
         """Every size is in points, so the resolution that GTK reckons with makes all of the text larger or smaller. Only in this program."""
-        q = Gtk.Settings.get_default(); self.dpi = getattr(self, "dpi", 0) or max(0, q.get_property("gtk-xft-dpi")) or 96 * 1024; now = self.dpi * self.text // 100
-        PangoCairo.FontMap.get_default().set_resolution(96 * self.text / 100)     # for what is drawn without a widget
+        q = Gtk.Settings.get_default(); self.dpi = getattr(self, "dpi", 0) or max(0, q.get_property("gtk-xft-dpi")) or 96 * 1024; now = self.dpi * self.letter_size() // 100
+        PangoCairo.FontMap.get_default().set_resolution(96 * self.letter_size() / 100)     # for what is drawn without a widget
         if q.get_property("gtk-xft-dpi") != now: q.set_property("gtk-xft-dpi", now); self.win and self.win.get_child() and self.win.queue_resize()
     # --- how large covers are in Grid
     def cover_size(self, step=0, to=None):
@@ -5496,7 +5506,8 @@ class Extras:
         s = [self.span(g) for g in games]; return [(t, l) if t in ("Not played yet", "Size not known") else (t, "") for t, l in zip(s, letters(games))]
     def landed(self, games, i): self.by() in ("when", "time", "size") and games and self.say(self.span(games[i]), 1.2); return i
     # --- a game's own menu
-    def game_menu(self, g=None, mouse=False):
+    def game_menu(self, g=None, mouse=False, whole=False):
+        """whole: every line, also on the simple screen, which has the ones that are needed most and a way to the rest."""
         g = g or self.here()
         if not g: return
         self.settle(); at = None; i = g["id"]
@@ -5505,6 +5516,7 @@ class Extras:
         items = [(("Resume" if getattr(self, "epic_held", False) else "Pause") if mine else "Install" if g.get("get") or g.get("fetch") or SYS == "win" and i.startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Play", lambda: self.start(g)), ("Remove from favorites" if i in self.fav else "Add to favorites", lambda: self.like(g)), ("Choose the cover\u2026", lambda: self.artwork(g)), *([("Choose the trailer\u2026", lambda: self.film_panel(g))] if self.films is not False else []), *self.feat_choice(g), *self.gear_choice(g), ("Launch options\u2026" + ("  \u2713" if i in self.launch else ""), lambda: self.launch_options(g)),
                  *([("Show its folder", lambda: self.show_folder(g))] if folder_of(g) else []), ("Unhide this game" if i in self.hidden else "Hide this game", lambda: self.hide_game(g)), *([("Uninstall…", lambda: self.uninstall(g))] if i.startswith("steam:") and i[6:].isdigit() else [("Uninstall…", lambda: self.epic_uninstall(g))] if i.startswith("epic:") and SYS == "win" else [("Cancel download…", lambda: self.epic_stop(g))] if mine else [])]
         items[2:2] = [("Collections\u2026" + ("  \u2713" if any(i in l for l in self.sets.values()) else ""), lambda: self.collect(g)), ("About this game\u2026", lambda: self.about_game(g)), *([(f"{page_of(g)[0]} page", lambda: self.open_page(g))] if page_of(g) else [])]
+        if self.simple and not whole and mouse: few = [x for x in items if x[0].rstrip("\u2026") in SHORT_MENU]; items = [*few, ("More choices\u2026", lambda: self.game_menu(g, False, True))] if len(few) < len(items) else items
         def row(text, do): b = Gtk.Button(label=text); b.get_child().set_xalign(0); b.get_style_context().add_class("item"); b.connect("clicked", lambda *_: (self.panel.close(), do())); return [b]
         self.panel.open(g["name"], [row(*q) for q in items], at=at)
     def show_folder(self, g):
@@ -5560,7 +5572,7 @@ class Keys:
     def plain_key(self, a): k = self.of(a); return "Shift+" + k if len(k) == 1 and k.isalpha() and k.isupper() else k      # M is not m: here it is said so that nobody has to know
     def paren(self, a): k = self.plain_key(a); return f" ({k})" if k else ""
     def tip(self, w, text): self.tips.append((w.set_tooltip_text, text)); w.set_tooltip_text(text())
-    def at_rest(self): k = self.of("help"); return f"{k} for keys" if k else "Shortcuts are in the settings"
+    def at_rest(self): k = self.of("help"); return "" if self.simple else f"{k} for keys" if k else "Shortcuts are in the settings"
     def rekey(self):
         """Every text on the screen that names a key."""
         for put, text in self.tips: put(text())
@@ -5569,7 +5581,7 @@ class Keys:
         """The help's lines. A changed action shows all its keys, the others only the first."""
         ks = lambda *l, gap="  ": gap.join(shown(c) for a in l for c in (self.keys[a][:3] if self.keys[a] != USUAL[a] else self.keys[a][:1])); one = lambda a, t: f" ({t.format(self.of(a))})" if len(self.of(a)) == 1 else ""; views = [k for k, _ in VIEWS]
         return [(", ".join(t for t in (ks("left", "down", "up", "right", gap=" "), ks("on-up", "on-left", "on-down", "on-right", gap=" "), "arrows") if t), "move" + one("right", "5{0} moves 5")), (ks("first", "last"), "first, last" + one("last", "12{0}: number 12")), (ks("start", "end"), "start, end of the row"), (ks("letter-", "letter+"), "previous, next letter (or group)"), (ks("half+", "half-"), "half a page on, back"), (ks("page+", "page-"), "a page on, back"), (ks("search"), "search; Enter keeps it, Esc clears"), (ks("match+", "match-"), "next, previous match"), (ks("system+", "system-"), "next, previous system"),
-            ("  ".join(filter(None, ("Enter", ks("play")))), "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover", "achievements", "collect", "about"), "cover, achievements, collections, about it"), (ks("add"), "add a game (or drop its file here)"), (ks("roms", *["friends"] * self.befriended()), "open the ROMs folder" + ", Steam friends" * self.befriended()), (ks("random"), "random game"), (ks("menu", "settings"), "views and themes, the settings"), (ks("filter", "sort"), "filter, sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
+            ("  ".join(filter(None, ("Enter", ks("play")))), "play" if self.simple else "play (or double-click)"), (ks("options"), "the game's menu (or right-click)"), (ks("favorite"), "favorite"), (ks("cover", "achievements", "collect", "about"), "cover, achievements, collections, about it"), (ks("add"), "add a game (or drop its file here)"), (ks("roms", *["friends"] * self.befriended()), "open the ROMs folder" + ", Steam friends" * self.befriended()), (ks("random"), "random game"), (ks("menu", "settings"), "views and themes, the settings"), (ks("filter", "sort"), "filter, sort by the next thing"), (ks("theme+", "theme-"), "next, previous theme"), (ks("view+", "view-"), "next, previous view"),
             ("Ctrl+1 to 9  " + ks(*views[9:]), "a view directly") if all(self.keys[k] == USUAL[k] for k in views) else (next(filter(None, map(self.of, views)), ""), "a view directly (the others: Shortcuts)"), (ks("size+", "size-", "size"), "cover size in Grid"), (ks("tilt"), "tilt the Infinite Wall"), ("Esc", "clear the search or filter, or close")]
     def toward(self, c):
         """What a key means in menus, panels and the header: a direction, play, back, or nothing."""
@@ -8646,7 +8658,7 @@ class Details:
         if not self.befriended(): self.say("The friends button is off. It is in the settings, under Games" if has_steam() else "Your friends list is in Steam, and Steam isn't installed", 4); return
         try: spawn(steam_link("steam://open/friends")); self.say("Opening your friends in Steam\u2026", 3)
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
-    def switch_friends(self): self.friends = not self.friends; self.pals.set_visible(self.befriended()); self.save(); self.lit(); self.rekey(); self.say("The friends button is at the top" if self.friends else "The friends button is gone", 3)
+    def switch_friends(self): self.friends = not self.friends; self.pals.set_visible(self.befriended() and not self.simple); self.save(); self.lit(); self.rekey(); self.say("The friends button is at the top" if self.friends else "The friends button is gone", 3)
     def switch_discord(self): self.discord = not self.discord; self.save(); self.lit(); self.say("Discord shows the games that you start here" if self.discord else "Discord doesn't show your games from here", 3)
     def open_page(self, g=None):
         """The game's page in Steam, or on the website of the store it is from."""
@@ -8852,7 +8864,7 @@ class Details:
         a = Gtk.DrawingArea(halign=Gtk.Align.CENTER); a.set_size_request(16, 16); a.connect("draw", draw); box = Gtk.Box(spacing=7); col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER); a.set_valign(Gtk.Align.CENTER); hold = Gtk.Box(halign=Gtk.Align.CENTER); hold.set_size_request(-1, CAP_HIGH); hold.add(a); col.add(hold); cap = Gtk.Label(label="Filter", ellipsize=Pango.EllipsizeMode.END, no_show_all=True, visible=True); cap.get_style_context().add_class("cap"); col.add(cap); box.add(col); b = self.sifter = Gtk.Button(can_focus=False); b.word = Gtk.Label(ellipsize=Pango.EllipsizeMode.END, max_width_chars=22, no_show_all=True); b.word.get_style_context().add_class("key"); box.add(b.word); b.add(box); b.connect("clicked", lambda *_: self.sift_panel()); b.get_accessible().set_name("Filter")
         x = self.unsifter = Gtk.Button(label="\u2715", can_focus=False, no_show_all=True, tooltip_text="Take the filter off"); x.connect("clicked", lambda *_: self.unsift()); row = self.sieve = Gtk.Box(); row.add(b); row.add(x); top.pack_start(row, False, False, 0); self.tip(b, lambda: "Filter by genre, years, or what you have played" + self.paren("filter"))
     def sift_lit(self):
-        t = self.sifted(); self.sifter.word.set_text(t); self.sifter.word.set_visible(bool(t)); c = self.sifter.get_style_context(); (c.add_class if t else c.remove_class)("dice"); self.bar is self.unsifter and not t and self.aim(None); self.unsifter.set_visible(bool(t))
+        t = self.sifted(); self.sifter.word.set_text(t); self.sifter.word.set_visible(bool(t)); c = self.sifter.get_style_context(); (c.add_class if t else c.remove_class)("dice"); self.bar is self.unsifter and not t and self.aim(None); self.unsifter.set_visible(bool(t)); self.sieve.set_visible(bool(t) or not self.simple)
     def unsift(self): self.sift = {}; self.cur = self.here_id(); self.show(); self.typing() or self.normal(); self.say("The filter is off", 1.5)
     def sift_panel(self, first=None, at=0):
         """Every genre and decade there is, and how many games of the open tab each would leave."""
@@ -9675,14 +9687,14 @@ class Sounds:
         b = self.leaver = Gtk.Button(can_focus=False, no_show_all=True); a = Gtk.DrawingArea(); a.set_size_request(20, 16); a.connect("draw", out); a.show(); b.add(a); captioned(b, "Window" if self.full else "Full screen"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; b.connect("clicked", lambda *_: self.full_screen()); self.ends.add(b); self.tip(b, lambda: ("Leave full screen" if self.full else "Full screen") + self.paren("full")); b.get_accessible().set_name("Leave full screen" if self.full else "Full screen"); b.show(); b = told(Gtk.Button(can_focus=False), "Exit"); b.add(emblem("close", 22)); captioned(b, "Exit"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; self.tip(b, lambda: "Exit: close All Games"); b.connect("clicked", lambda *_: self.sure_close()); self.ends.add(b); b.show_all()      # Exit: the last one, after the window button. always there: into full screen with one click, and out of it, where there is no title bar
     def mute_says(self): return ("Turn the menu sounds on again" if self.hushed else "Mute the menu sounds") + self.paren("mute")
     def caps(self):
-        out = []; walk = lambda w: (out.append(w) if isinstance(w, Gtk.Label) and w.get_style_context().has_class("cap") else None, [walk(c) for c in w.get_children()] if isinstance(w, Gtk.Container) else None); walk(self.top); return out
+        out = []; walk = lambda w: (out.append(w) if isinstance(w, Gtk.Label) and w.get_style_context().has_class("cap") and (w is not self.views.cap or self.simple) else None, [walk(c) for c in w.get_children()] if isinstance(w, Gtk.Container) else None); walk(self.top); return out
     def caps_fit(self, _w=None, box=None):
         """The words below the pictures at the top are there while the window is wide enough for all of them, whole."""
         l = self.caps(); wide = (box or self.top.get_allocation()).width
         if all(x.get_visible() for x in l): self.caps_need = self.top.get_preferred_width()[1]      # measured while they are all there; buttons come and go (Friends, Sound, Update)
         self.capped = wide >= getattr(self, "caps_need", 0)
         if any(x.get_visible() != self.capped for x in l) and not getattr(self, "capping", False): self.capping = True; self.soon(lambda: (setattr(self, "capping", False), [x.set_visible(self.capped) for x in self.caps()]) and False)      # soon: an idle turn waits behind all the drawing, for seconds in a moving view
-    def dated(self): return 1240 + 70 * self.pals.get_visible() + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker, and the friends button takes some too
+    def dated(self): return 900 if self.simple else 1240 + 70 * self.pals.get_visible() + 8 * max(0, self.text - 100) * self.muter.get_visible()      # how wide the top has to be for the date: with large letters there isn't room for that and the speaker, and the friends button takes some too
     def date_fits(self): hasattr(self, "date") and self.date.get_visible() and self.top.get_allocated_width() < self.dated() and self.date.hide()      # at once, or the window would grow first
     def mute_lit(self):
         """The speaker at the top is only there for who uses the sounds."""
@@ -9900,8 +9912,8 @@ class Welcome:
         if not n: self.show(); return False
         shops = set(STORES.values()); many = lambda k, what: f"{k} {what}{'s' * (k != 1)}"; steam, pc, old = n["Steam"], n["PC"], sum(v for k, v in n.items() if k not in shops | {"Steam", "PC"})
         parts = [many(steam, "Steam game")] * bool(steam) + [many(n[k], "game") + " from " + k for k in dict.fromkeys(STORES.values()) if n[k]] + [many(old, "console game")] * bool(old) + [many(pc, "other game")] * bool(pc)
-        p = self.panel; l = self.big_sheet("Welcome to All Games", f"Found {', '.join(parts[:-1]) + ' and ' * (len(parts) > 1) + parts[-1]}.", "To play a game, double-click its picture.", ("Next", p.close), after=lambda: GLib.timeout_add(1000, self.consent), up=self.consent)
-        p.how = lambda: l.set_text(f"To play a game, go to its picture and press {PADS[self.kind]['play']}." if self.hand == "pad" else "To play a game, double-click its picture."); p.how()
+        p = self.panel; l = self.big_sheet("Welcome to All Games", f"Found {', '.join(parts[:-1]) + ' and ' * (len(parts) > 1) + parts[-1]}.", ("To play a game, click its picture, then press Play." if self.simple else "To play a game, double-click its picture."), ("Next", p.close), after=lambda: GLib.timeout_add(1000, self.consent), up=self.consent)
+        p.how = lambda: l.set_text(f"To play a game, go to its picture and press {PADS[self.kind]['play']}." if self.hand == "pad" else ("To play a game, click its picture, then press Play." if self.simple else "To play a game, double-click its picture.")); p.how()
         self.panel.keys.set_text("Or press Enter"); self.panel.pads.set([(("play",), "Next")], self.kind); return False
     def see_films(self):
         """Whether trailers can play here. The first time ever that can take seconds."""
@@ -9914,7 +9926,7 @@ class Welcome:
         self.choosing = True; p = self.panel; now = {"fetch": True, "online": self.online, "backs": True, "trails": True, "updates": self.updates}; lines = {}; on = lambda k: now[k] and (k != "trails" or now["online"])      # trailers start switched on in this sheet, like the rest; it is the first start, so nobody has switched them off
         about = {"online": ("Descriptions, genres and years", "What each game is about. They take next to no space."),
                  "backs": ("Big pictures behind the games", "A wide picture of the chosen game fills the background, in every view that has room for it."),
-                 "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Each one is fetched once and then kept on this computer, 6 GB at most."), "updates": ("Look for updates", "Once a day. Nothing is installed until you say so.")}
+                 "trails": ("Trailers", "Short videos of your games, in the views List and Spotlight. Each one is fetched once and then kept on this computer, 6 GB at most."), "updates": ("Look for updates", "Every hour while it is open. Nothing is installed until you say so.")}
         if SYS != "linux" and not self.ours(): del about["updates"]         # a newer version is a new download there
         def lit():
             for k, b in lines.items(): b.set_sensitive(k != "trails" or now["online"]); b.note.set_text(about[k][1] if b.get_sensitive() else "They need Descriptions, genres and years."); b.get_accessible().set_name(f"{about[k][0]}: {'on' if on(k) else 'off'}"); b.queue_draw()
@@ -10049,7 +10061,7 @@ class Welcome:
         """Grid is drawn by the graphics card, or by GTK: as 3D acceleration says, and by GTK if the card can't."""
         was = "grid" in MOVING; grid_moves()
         if was != ("grid" in MOVING) and self.view == "grid" and self.win: self.cur = self.here_id() if self.games else self.cur; self.show()
-    def switch_fetch(self): self.fetch = not self.fetch; self.save(); self.lit(); self.arted = False; self.fill_art(); self.say("Missing covers are looked for by themselves" if self.fetch else "Covers are only looked for when you press Find artwork", 3)
+    def switch_fetch(self): self.fetch = not self.fetch; self.save(); self.lit(); self.arted = False; self.fill_art(); self.say("Missing covers are looked for by themselves" if self.fetch else "Covers are only looked for when you press Find missing covers, under More" if self.simple else "Covers are only looked for when you press Find artwork", 3)
     # --- no games at all
     def void_page(self, over):
         """In the middle of the empty window: what to do, in plain words. It goes away as soon as there are games."""
@@ -10071,7 +10083,8 @@ class Welcome:
     def empty_store(self): return self.group in (FREE, DEMOS, DEALS, WEB) and not self.search.get_text() and not self.sift      # an empty page here is not "nothing found": the waiting page says what is going on
     def wait_show(self, hits=()):
         """Free games and Demos while they are empty: what is going on, in the middle of the page."""
-        w = self.wait; on = not hits and self.empty_store(); busy = getattr(self, "seeking", False); w.set_visible(on); (w.spin.start() if on and busy else w.spin.stop()); w.spin.set_visible(busy)
+        w = self.wait; words = self.search.get_text().strip(); none = self.simple and not hits and bool(words) and not self.lost(); on = none or not hits and self.empty_store(); busy = getattr(self, "seeking", False) and not none; w.set_visible(on); (w.spin.start() if on and busy else w.spin.stop()); w.spin.set_visible(busy)
+        if none: w.big.set_text(f"No game found for \u201c{words[:40]}\u201d"); w.small.set_text("Try fewer letters, or clear the search to see all games again."); return
         if on: w.big.set_text(("Looking for " + self.group.lower()) if busy else "Nothing to show yet"); w.small.set_text("Asking Steam, Epic and itch.io what they have right now.\nThis takes about a minute, once a day." if busy else "The stores didn't answer. " + OFFLINE + "\nChoose this tab again to try once more." if may_fetch() else "Looking things up on the internet is switched off in Settings.")
     def void_show(self, on):
         """The page's buttons depend on what is here: so they are made again when that changes."""
@@ -10149,7 +10162,7 @@ class Welcome:
             if self.getting is not stop or not self.win: return False
             self.getting = None; self.panel.up = None; stop.set(); FOUND.clear()
             if e or not installed(app):
-                print("emulator:", repr(e), file=sys.stderr); why = str(e) if isinstance(e, Trouble) else "There isn't enough space on the disk." if isinstance(e, OSError) and e.errno in (28, 122) else OFFLINE if isinstance(e, OSError) else "It was installed, but All Games can't find it. Try Refresh." if not e else "Something went wrong. Try again later."
+                print("emulator:", repr(e), file=sys.stderr); why = str(e) if isinstance(e, Trouble) else "There isn't enough space on the disk." if isinstance(e, OSError) and e.errno in (28, 122) else OFFLINE if isinstance(e, OSError) else f"It was installed, but All Games can't find it. {look_button()}." if not e else "Something went wrong. Try again later."
                 self.big_sheet(f"{name} couldn't be installed", why, "Your games and everything else stay as they were.", ("Close", self.panel.close)); return False
             self.panel.close(); self.say(f"{name} is here", 5); self.refresh(); return False
         sheet(); threading.Thread(target=work, daemon=True).start()
@@ -10190,7 +10203,134 @@ class Welcome:
             i = "emulator:" + name if theirs and g["app"] != RETRO else g["id"]; self.after_scan = lambda _n: self.start(next((x for x in self.games if x["id"] == i), g)); self.say(f"{what} is here. Opening it\u2026" if i != g["id"] else f"{what} is here. Starting {g['name']}\u2026"); self.refresh(); return False
         sheet(); self.win.connect("destroy", lambda *_: (stop.set(), setattr(self, "getting", None))); threading.Thread(target=work, daemon=True).start()
 
-class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
+PLAINLY = """ .note { font-size: 10.5pt; color: #c9ccd1; } .cap { font-size: 10pt; color: #ddd; } .name { font-size: 11pt; color: #f2f3f5; } .head { font-size: 12pt; color: #c9ccd1; } .sort { font-size: 10.5pt; } .clock { font-size: 11pt; } entry { font-size: 12pt; padding: 9px 12px; }
+.mast flowboxchild { padding: 3px; } .mast flowboxchild button { padding: 7px 16px; } .mast flowboxchild button label { font-size: 11.5pt; } .turner { font-size: 17pt; padding: 0 13px 3px 13px; background: #26292e; } popover button label { font-size: 10.5pt; } .guide label { font-size: 11pt; } .guide .loud { font-size: 12pt; } .guide .title { font-size: 17pt; } .guide .item { padding: 11px 18px; } .guide .item label { font-size: 12pt; }
+.guide button.go { min-height: 38px; } .guide button.go label { font-size: 17pt; } .guide .about { font-size: 11.5pt; color: #ddd; } """      # what the simple screen adds to CSS, in the same colors, so that every theme changes them too
+def look_button(): return "Press More, then Look for new games" if Covers.plainly else "Press Refresh"      # where the button is that looks again
+SHORT_MENU = ("Play", "Open", "Install", "Resume", "Pause", "Get it", "See the offer", "Add to favorites", "Remove from favorites", "About this game", "Choose the cover", "Cancel download", "Uninstall", "Hide this game", "Unhide this game")
+def in_short(text, most=230):
+    """The first sentences of a description, as many as fit in most letters; one that is longer by itself is cut between two words."""
+    text = " ".join(text.split()); out = ""
+    for s in re.findall(r".+?[.!?](?=\s+[\"'(]?[A-Z0-9]|$)|.+$", text):
+        if len(out) + len(s) > most: break
+        out += s
+    return out.strip() or (text if len(text) <= most else text[:most].rsplit(" ", 1)[0].rstrip(",;:") + "\u2026")
+class Simple:
+    """Part of the launcher: the simple screen, for whoever sees it for the first time. Few buttons at the top, the rest behind More with a word about each, the consoles in one row by name, larger text, and a click on a game asks what to do with it. Nothing is gone: each key still does what it did, and Settings has the switch."""
+    simple = True
+    def recall(self):
+        super().recall()
+        try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
+        except (OSError, ValueError): s = {}
+        self.simple = s.get("simple") is not False
+        if self.simple and "simple" not in s and Cover.BOX[0] == W: Cover.BOX = self.LARGE, self.LARGE * 3 // 2      # the first time: covers one size larger, unless another size was chosen
+        Covers.plainly = self.simple; self.simpler = self.simple and "simple" not in s and bool(s.get("played") or s.get("favorites"))
+    LARGE = dict(SIZES)["Large"]
+    def letter_size(self): return min(150, self.text * 6 // 5) if self.simple else self.text      # percent
+    def slim_top(self):
+        """Which of the buttons at the top are there."""
+        on = self.simple
+        for b in (self.renewer, self.adder, self.romer, self.finder, self.covers, self.dice, self.leaver): b.set_visible(not on); self.bar is b and on and self.aim(None)
+        self.pals.set_visible(self.befriended() and not on); self.deeper.set_visible(on); self.views.cap.set_visible(on); self.viewname.set_visible(not on); self.sift_lit(); self.line_up(); self.caps_need = 0; self.caps_fit()
+    def ready_top(self):
+        """Once all of the top is built: from now on only slim_top() says what is seen of it."""
+        for b in (self.renewer, self.adder, self.romer, self.finder, self.covers, self.dice, self.leaver, self.deeper): b.set_no_show_all(False); b.show_all(); b.set_no_show_all(True)
+        self.sieve.show_all(); self.sieve.set_no_show_all(True); self.viewname.set_no_show_all(True); self.slim_top()
+        if self.simpler: self.save(); GLib.timeout_add(3000, lambda: self.win and self.say("The screen is simpler now. Everything else is under More, and \u201cShow everything\u201d there brings the old screen back", 10) and False)      # once, for who knew it as it was
+    def switch_simple(self):
+        self.simple = Covers.plainly = not self.simple; size = {True: (W, self.LARGE), False: (self.LARGE, W)}[self.simple]; here = self.here_id()
+        if Cover.BOX[0] == size[0]: Cover.BOX = size[1], size[1] * 3 // 2
+        self.tabbed = None; [c.destroy() for c in self.body.get_children()]; self.parts = {}; self.spell(); self.put_on(); self.slim_top(); self.rekey(); self.cur = here; self.save(); self.show()
+        if self.panel.get_visible(): self.settings(None if self.simple else "looks")
+        self.say("The simple screen is on" if self.simple else "Everything is at the top again. Settings, Looks has the switch for the simple screen", 3 if self.simple else 6)
+    # --- the consoles: all of them in one row, which can be moved
+    def rail_box(self, mast):
+        """The row, with an arrow at each end while there is more that way."""
+        self.mast = mast; self.railing = 0; self.rail = r = Gtk.Box(spacing=4, margin_start=8, margin_end=8, no_show_all=True); q = self.track = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER, visible=True); self.turners = []
+        for text, way, name in (("\u2039", -1, "Earlier tabs"), ("\u203a", 1, "More tabs")): b = told(Gtk.Button(label=text, can_focus=False, visible=True, valign=Gtk.Align.CENTER), name); b.get_style_context().add_class("turner"); b.connect("clicked", lambda _b, way=way: self.along_rail(way)); self.turners.append(b)
+        r.pack_start(self.turners[0], False, False, 0); r.pack_start(q, True, True, 0); r.pack_start(self.turners[1], False, False, 0); mast.pack_start(r, False, False, 0); a = q.get_hadjustment(); a.connect("changed", self.rail_ends); a.connect("value-changed", self.rail_ends)
+        q.add_events(Gdk.EventMask.SCROLL_MASK | Gdk.EventMask.SMOOTH_SCROLL_MASK); q.connect("scroll-event", self.rail_wheel)
+    def rail_ends(self, a):
+        left, right = a.get_value() > 1, a.get_value() + a.get_page_size() < a.get_upper() - 1; more = a.get_upper() > a.get_page_size() + 1
+        for b, on in zip(self.turners, (left, right)): b.set_sensitive(on); b.set_opacity(1. if on else .25 if more else 0.)      # they keep their room, so that the row doesn't jump
+    def rail_wheel(self, _w, e):
+        ok, x, y = e.get_scroll_deltas(); step = (x or y) if ok else {Gdk.ScrollDirection.UP: -1, Gdk.ScrollDirection.LEFT: -1, Gdk.ScrollDirection.DOWN: 1, Gdk.ScrollDirection.RIGHT: 1}.get(e.direction, 0); self.rail_to(self.track.get_hadjustment().get_value() + step * 90, True); return True
+    def along_rail(self, way): a = self.track.get_hadjustment(); self.rail_to(a.get_value() + way * a.get_page_size() * .75)
+    def rail_to(self, x, now=False):
+        a = self.track.get_hadjustment(); x = max(0, min(x, a.get_upper() - a.get_page_size())); self.railing and GLib.source_remove(self.railing); self.railing = 0
+        if now: a.set_value(x); return
+        def step():
+            d = x - a.get_value()
+            if abs(d) < 1.5 or not self.win: a.set_value(x); self.railing = 0; return False
+            a.set_value(a.get_value() + d * .22); return True
+        self.railing = GLib.timeout_add(16, step)
+    def rail_sight(self, b, now=False):
+        """Bring a tab into the part of the row that is seen."""
+        at = self.simple and b and b.get_mapped() and b.is_ancestor(self.tabs) and b.translate_coordinates(self.tabs, 0, 0)
+        if at: a = self.track.get_hadjustment(); wide = b.get_allocated_width(); v = a.get_value(); (at[0] - 50 < v or at[0] + wide + 50 > v + a.get_page_size()) and self.rail_to(at[0] + wide / 2 - a.get_page_size() / 2, now)
+        return False
+    def line_up(self):
+        """Put the tabs into the row, or below each other as they were."""
+        t = self.tabs; at = t.get_parent(); one = isinstance(at, Gtk.Viewport)
+        if self.simple != one:
+            at and at.remove(t)
+            if self.simple: self.track.get_child() and self.track.remove(self.track.get_child()); v = Gtk.Viewport(hscroll_policy=Gtk.ScrollablePolicy.NATURAL, shadow_type=Gtk.ShadowType.NONE, visible=True); v.add(t); self.track.add(v)
+            else: self.mast.pack_start(t, False, False, 0)
+        t.set_max_children_per_line(400 if self.simple else 30); t.set_margin_start(0 if self.simple else 8); t.set_margin_end(0 if self.simple else 8); self.rail.set_visible(self.simple); self.rail_length()
+    def rail_length(self): self.tabs.set_min_children_per_line(max(1, len(self.tabs.get_children())) if self.simple else 0)
+    def tab_face(self, n, lit):
+        """What is on a tab: the name in words, or the console's logo."""
+        return Gtk.Label(label={"All": "All games", "Recent": "Played lately"}.get(n, n)) if self.simple else system_mark(n, 20, .5, lit)
+    # --- a game
+    def verb(self, g):
+        i = g["id"]; return "Install" if g.get("get") or g.get("fetch") or SYS == "win" and i.startswith("offer:gamejolt:") else "See the offer" if g.get("price") else "Get it" if i.startswith("offer:") and not i.startswith("offer:web:") else "Open" if g["group"] == "Emulators" else "Play"
+    def tapped(self, g):
+        """One click on a game. On the simple screen it opens the game's card; otherwise a click only chooses, as before."""
+        if not self.simple or self.starting: return False
+        self.start(g) if g.get("door") else self.card(g); return True
+    def card(self, g):
+        """What the game is, and one large button that plays it."""
+        self.settle(); p = self.panel; line, _who, text, _from = self.gist(g); i = g["id"]; do = lambda f: lambda *_: (p.close(), f())
+        go = worded(Gtk.Button(), "play_arrow" if self.verb(g) in ("Play", "Open") else "download", self.verb(g), 26); go.get_style_context().add_class("go"); go.connect("clicked", do(lambda: self.start(g)))
+        p.open(g["name"], [[go], [self.update_choice("Remove from favorites" if i in self.fav else "Add to favorites", do(lambda: self.like(g))), self.update_choice("More choices\u2026", do(lambda: self.game_menu(g)))], [self.update_choice("Back", p.close)]], wide=min(600, self.win.get_allocated_width() - 60), first=go); p.still = time.monotonic() + .45      # a double-click is a click too many: its second half doesn't close this
+        row = Gtk.Box(spacing=20, margin_bottom=10); pic = None
+        try: pic = GdkPixbuf.Pixbuf.new_from_file_at_scale(g["cover"], 170, 220, True) if g["cover"] else None
+        except GLib.Error: pass
+        if pic: row.pack_start(Gtk.Image.new_from_pixbuf(pic), False, False, 0)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.CENTER); row.pack_start(words, True, True, 0); known = g["group"] not in ASIDE
+        for x, look in ((g.get("source") or g["group"], "note"), (line, "note"), (in_short(text), "about"), (self.about(g).split("  \u00b7  ")[0] if known else "", "note")):
+            if x: l = Gtk.Label(label=x, xalign=0, wrap=True, max_width_chars=38); l.get_style_context().add_class(look); words.add(l)
+        box = p.note.get_parent(); box.add(row); box.reorder_child(row, 1); row.show_all()
+    # --- everything else
+    def big_choice(self, pic, name, about, do):
+        """A picture, what it is, and a few words about it."""
+        b = told(Gtk.Button(), name); b.get_style_context().add_class("wide-choice"); b.get_style_context().add_class("ask"); q = Gtk.Box(spacing=16); b.add(q); q.add(emblem(pic, 26)); v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER); q.pack_start(v, True, True, 0); b.connect("clicked", lambda *_: (self.panel.close(), do()))
+        for x, look in ((name, "loud"), (about, "note")): l = Gtk.Label(label=x, xalign=0, ellipsize=Pango.EllipsizeMode.END); l.get_style_context().add_class(look); v.add(l)
+        b.set_size_request(330, -1); return b
+    def deeper_panel(self):
+        """What isn't needed to play a game."""
+        self.settle(); l = [("videogame_asset", "Pick a game for me", "For when you can't decide", self.random), ("refresh", "Look for new games", "After you added some", self.look_all_over),
+            ("tune", "Show only some games", "By kind or by year", self.sift_panel), ("add", "Add a game", "One that wasn't found", self.add_game),
+            ("image_search", "Find missing covers", "Searches the internet", self.find_art), ("photo_library", "Change the covers", "Choose other pictures", self.artwork),
+            ("folder_open", "Folder for console games", "Copy your games there", self.open_roms), ("fullscreen_exit" if self.full else "fullscreen", "Leave full screen" if self.full else "Full screen", "Back to a window" if self.full else "All Games fills the screen", self.full_screen),
+            *([("group", "Steam friends", "Opens the list in Steam", self.open_friends)] if self.befriended() else []), ("open_in_new", "Keys", "What each key does", self.guide.show), ("palette", "Show everything", "All buttons at the top, smaller text", self.switch_simple)]
+        b = [self.big_choice(*x) for x in l]; self.panel.open("More", [b[n:n + 2] for n in range(0, len(b), 2)], wide=min(720, self.win.get_allocated_width() - 40), fixed=0)
+    def look_all_over(self): self.arted = False; every_drive.wanted = "all"; self.refresh(True)
+    def basics(self):
+        """The settings that nearly everybody looks for, and the way to the others."""
+        self.settle(); p = self.panel; p.home = None; p.shut(); rows = self.chapter("basics")
+        for name, about, l in rows:
+            l[0].text, l[0].about = name, about
+            for b in l: b.room = 0
+        p.open("Settings", [*(l for _, _, l in rows), [self.update_choice("All settings\u2026", lambda: self.settings("looks")), self.update_choice("Done", p.close)]], wide=min(760, self.win.get_allocated_width() - 40), after=self.unlist); p.rows[-1][0].get_parent().set_margin_top(12); self.lit()
+    def advice(self): return "" if self.hand == "pad" or not self.hits else "Choose a game, then press Play" if self.view == "list" else "Click a game to play it"
+    def slim_menu(self, all_=False):
+        """The view menu: four views, or everything there is."""
+        few = self.simple and not all_; first = [k for k, _ in VIEWS[:4]]
+        for k, _ in VIEWS: self.picks[k].set_visible(not few or k in first or k == self.view)
+        self.themes.get_ancestor(Gtk.ScrolledWindow).set_visible(not few); self.painter.set_visible(not few); self.filler.set_visible(not few); self.setter.set_visible(not few); self.whole.set_visible(few)
+
+class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
         super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.fetching = None; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); every_drive.mine = True; every_drive.told = lambda: self.soon(self.drives_told); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.scanned = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
@@ -10229,9 +10369,9 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "room": HOARDED // 10 ** 9, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar, "drives": self.everywhere}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "room": HOARDED // 10 ** 9, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar, "drives": self.everywhere, "simple": self.simple}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
-        if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: False if self.under_covers(w, c) else Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); self.watch_drives(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
+        if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: False if self.under_covers(w, c) else Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.ready_top(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); self.watch_drives(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -10241,21 +10381,21 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
     def build(self):
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
         v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); top = Gtk.Box(spacing=10, margin=14, margin_bottom=6); mast = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); mast.get_style_context().add_class("mast"); mast.connect("draw", self.band, "mast"); v.pack_start(mast, False, False, 0); mast.pack_start(top, False, False, 0)
-        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
-        b = told(Gtk.Button(tooltip_text="Refresh: look for new games"), "Refresh"); b.add(emblem("refresh", 22)); captioned(b, "Refresh"); b.connect("clicked", lambda *_: (setattr(self, "arted", False), setattr(every_drive, "wanted", "all"), self.refresh(True))); b.set_can_focus(False); top.pack_start(b, False, False, 0)
+        self.search = Gtk.SearchEntry(); self.tips.append((self.search.set_placeholder_text, lambda: "Search for a game" if self.simple else f"Press {self.of('search')} to search your games" if self.of("search") else "Search your games")); self.search.connect("search-changed", lambda *_: self.search.get_text() != self.shown and self.show()); top.pack_start(self.search, True, True, 0); self.sift_button(top); self.update_button(top)
+        self.renewer = b = told(Gtk.Button(tooltip_text="Refresh: look for new games"), "Refresh"); b.add(emblem("refresh", 22)); captioned(b, "Refresh"); b.connect("clicked", lambda *_: self.look_all_over()); b.set_can_focus(False); top.pack_start(b, False, False, 0)
         self.adder = b = told(Gtk.Button(can_focus=False), "Add game"); b.add(emblem("add", 24)); captioned(b, "Add game"); self.tip(b, lambda: f"Add game: any program or game file{self.paren('add')}" + ", or drop it on this window" * DROPS); b.connect("clicked", lambda *_: self.add_game()); top.pack_start(b, False, False, 0)
-        b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
+        self.romer = b = told(Gtk.Button(can_focus=False), "ROMs"); b.add(emblem("folder_open", 22)); captioned(b, "ROMs"); self.tip(b, lambda: "ROMs: open their folder, or the chosen console's folder in it" + self.paren("roms")); b.connect("clicked", lambda *_: self.open_roms()); top.pack_start(b, False, False, 0)
         self.finder = b = told(Gtk.Button(can_focus=False, tooltip_text="Find artwork: look for missing covers now"), "Find artwork"); b.add(emblem("image_search", 22)); captioned(b, "Find art"); b.connect("clicked", lambda *_: self.find_art()); top.pack_start(b, False, False, 0); self.covers = b = told(Gtk.Button(can_focus=False), "Covers"); b.add(emblem("photo_library", 22)); captioned(b, "Covers"); self.tip(b, lambda: "Covers: choose them yourself (" + ", or ".join(filter(None, (self.of("cover"), "right-click a game"))) + ")"); b.connect("clicked", lambda *_: self.artwork()); top.pack_start(b, False, False, 0)
         self.pals = b = told(Gtk.Button(can_focus=False, no_show_all=True), "Friends"); b.add(emblem("group", 22)); captioned(b, "Friends"); self.tip(b, lambda: "Friends: open your friends list in Steam" + self.paren("friends")); b.connect("clicked", lambda *_: self.open_friends()); b.set_visible(self.befriended()); top.pack_start(b, False, False, 0); b = told(Gtk.Button(can_focus=False), "Settings"); b.add(emblem("settings", 22)); captioned(b, "Settings"); self.tip(b, lambda: "Settings: text size, clock, ROMs, updates and everything else" + self.paren("settings")); b.connect("clicked", lambda *_: self.settings()); top.pack_start(b, False, False, 0); row = Gtk.Box(spacing=0); top.pack_start(row, False, False, 0); self.top, self.ends, self.picks = top, row, {}; top.connect("size-allocate", self.caps_fit)
         self.dice = b = Gtk.Button(can_focus=False); self.tip(b, lambda: "Random game" + self.paren("random")); b.add(view_icon("dice", 1.2)); captioned(b, "Random"); b.get_style_context().add_class("dice"); b.get_style_context().add_class("view"); b.connect("clicked", lambda *_: self.random()); row.add(b)
-        self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box)
+        self.views = b = Gtk.MenuButton(can_focus=False); self.tip(b, lambda: "Change the view" + self.paren("menu")); b.get_style_context().add_class("view"); self.menu = p = Gtk.Popover(); b.set_popover(p); p.connect("map", lambda *_: self.opened(self.views, True)); p.connect("unmap", lambda *_: self.opened(self.views, False)); self.mouse.watch(p); grid = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); p.add(grid); row.add(b); self.faces = Gtk.Stack(); box = Gtk.Box(spacing=6); box.add(self.faces); self.viewname = Gtk.Label(); box.add(self.viewname); b.add(box); captioned(b, "View"); self.deeper = b = told(Gtk.Button(can_focus=False), "More"); b.add(emblem("more_horiz", 24)); captioned(b, "More"); [b.get_style_context().add_class(x) for x in ("dice", "view")]; self.tip(b, lambda: "More: everything else that All Games can do"); b.connect("clicked", lambda *_: self.deeper_panel()); row.add(b)
         faces = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
         for n, (k, name) in enumerate(VIEWS):
             self.faces.add_named(view_icon(k), k); b = self.picks[k] = Gtk.Button(); self.tip(b, lambda k=k: self.of(k) or None); v2 = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6); v2.add(view_icon(k, 2.4)); v2.add(Gtk.Label(label=f"{n + 1}  {name}")); b.add(v2); b.connect("clicked", lambda _b, k=k: (self.menu.popdown(), self.look(k), self.normal())); faces.attach(b, n % 4, n // 4, 1, 1)
         grid.attach(faces, 0, 0, 3, 1); grid.show_all(); self.menu.connect("map", lambda *_: GLib.idle_add(lambda: self.picks[self.view].grab_focus() and False))
-        self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); mast.pack_start(self.tabs, False, False, 0)
+        self.tabs = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=30, margin_start=8, margin_end=8, homogeneous=False, can_focus=False); mast.pack_start(self.tabs, False, False, 0); self.rail_box(mast)
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); self.body.get_style_context().add_class("grid"); self.scroll.add(self.body); over = Gtk.Overlay(); self.stack = Gtk.Stack(); over.add(self.stack); self.stack.add_named(self.scroll, "grid")
-        Cover.art = Covers.art = lambda _w, g: self.game_menu(g, True); self.scroll.connect("scroll-event", self.zoom)
+        Cover.art = Covers.art = lambda _w, g: self.game_menu(g, True); Covers.tap = lambda _w, g: self.tapped(g); self.scroll.connect("scroll-event", self.zoom)
         self.shelf = Covers(self.start, self.toggle_game, lambda g: g["id"] in self.fav, self.about); self.stack.add_named(self.shelf, "shelf"); grid_moves(); self.shelf.zoom = self.zoom; self.shelf.failed = lambda: (MOVING.discard("grid"), self.view == "grid" and self.show()); self.tip(self.shelf.star, lambda: "Favorite" + self.paren("favorite")); self.shelf.furnish(self); self.shelf.tilted = self.tilted; self.shelf.leaner.connect("clicked", lambda *_: self.tilt()); self.tip(self.shelf.leaner, lambda: "Straight on, or seen from the side" + self.paren("tilt"))
         lists = Gtk.Box(orientation=Gtk.Orientation.VERTICAL); lists.set_size_request(360, -1); lists.set_hexpand(False); both = Gtk.Box(); both.pack_start(lists, False, False, 0); self.page = Page(self); both.pack_start(self.page, True, True, 0); head = Gtk.Box(spacing=4, margin_start=12, margin_end=8); lists.pack_start(head, False, False, 0); self.sorts = {}; self.stack.add_named(both, "list")
         for k, name in ORDERS: b = self.sorts[k] = Gtk.Button(label=name, can_focus=False, tooltip_text="Sort by this"); b.get_style_context().add_class("sort"); b.connect("clicked", lambda _b, k=k: self.arrange(k)); head.pack_start(b, False, False, 0)
@@ -10543,7 +10683,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
-        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
+        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = "  \u00b7  ".join(filter(None, (self.counted, self.advice()))) if self.simple else self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -10612,7 +10752,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         """Put the theme on, or the console's colors over it, at once and everywhere."""
         name, was, self.over = self.theme, self.over, self.coat(); _, p, more = own = THEMES[name]
         if self.over: _, p, more = console_look(self.over); more = more | ({k: own[2][k] for k in ("scan", "own") if k in own[2]} | {"css": own[2].get("css", "") + more["css"]} if name not in ("cover", *WORN) else {})      # only colors: a theme's letters and scan lines stay
-        p = p.split(); css = CSS.decode(); LOOK.clear(); LOOK.update({"logo": (.87, .88, .9)}); GL.BACK = rgb(p[0] if p else "#17181b"); a = self.hot(p) if name != "~" and not self.over else None      # not while a theme is being made
+        p = p.split(); css = CSS.decode() + PLAINLY * self.simple; LOOK.clear(); LOOK.update({"logo": (.87, .88, .9)}); GL.BACK = rgb(p[0] if p else "#17181b"); a = self.hot(p) if name != "~" and not self.over else None      # not while a theme is being made
         if name == "cover" and was and not self.over: g = self.here(); GL.BACK = self.tints.get(g and (g["cover"] or ""), GL.BACK)      # back from a console: no way round over another color
         if a and p: p[7] = a
         elif a: css = css.replace("#8fc7ff", a); LOOK["hot"] = rgb(a)
@@ -10782,7 +10922,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         for x, on in ((self.bar, False), (w, True)):
             if x: c = x.get_style_context(); c.add_class("aim") if on else c.remove_class("aim")
         if w in self.void.on: y = w.translate_coordinates(self.void.box, 0, 0); y and self.void.get_vadjustment().clamp_page(y[1] - (999 if w is self.void.on[0] else 10), y[1] + w.get_allocated_height() + 10)
-        self.bar = w; self.typed.set_text(self.at_rest() if not w else (w.called + ": " if hasattr(w, "called") and not hasattr(w, "word") else "") + "Enter to choose, Esc to go back"); self.hint(); return True
+        w and self.rail_sight(w); self.bar = w; self.typed.set_text(self.at_rest() if not w else (w.called + ": " if hasattr(w, "called") and not hasattr(w, "word") else "") + "Enter to choose, Esc to go back"); self.hint(); return True
     def rise(self, go, again=False):
         """Do a step up. If there was nothing above, and the key isn't just being held, go on into the header."""
         was = self.here_id(); go()
@@ -10899,6 +11039,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden", LOADS)) and (g["group"] != "Emulators" or n != "All" or bool(words)) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
+        if new and self.shown.strip() and self.simple and self.group not in ("All", "Hidden", LOADS, *ASIDE): self.group = "All"      # whoever looks for a game looks for it everywhere
         order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *([LOADS] if self.loading() else []), *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS, DEALS, WEB) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
         self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
@@ -10906,13 +11047,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         if groups == self.tabbed:                                             # the same tabs: only another one is lit
             for c, n in zip(self.tabs.get_children(), groups):
                 b = c.get_child(); i = b.get_child(); on = n == self.group; getattr(b.get_style_context(), "add_class" if on else "remove_class")("on")
+                on and GLib.idle_add(self.rail_sight, b)
                 if getattr(i, "lit", on) != on: i.lit = on; show_logo(i, *i.shown)
         else:
             self.tabbed = groups; [c.destroy() for c in self.tabs.get_children()]
             for n in groups:
-                b = Gtk.Button(can_focus=False); b.add(system_mark(n, 20, .5, n == self.group)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and ((self.edit_set(n) if n in self.sets else self.shut_tab(n)) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
+                b = Gtk.Button(can_focus=False); b.add(self.tab_face(n, n == self.group)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and ((self.edit_set(n) if n in self.sets else self.shut_tab(n)) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
             b = told(Gtk.Button(can_focus=False, tooltip_text="Tabs: choose which ones show here"), "Tabs"); b.add(emblem("more_horiz", 22)); b.connect("clicked", lambda *_: self.tabs_panel()); self.tabs.add(b); b.get_parent().set_can_focus(False)
-            self.tabs.show_all()
+            self.tabs.show_all(); self.rail_length(); GLib.timeout_add(60, lambda: self.win and self.group in self.groups and self.rail_sight(self.lit_tab(), True))
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
         if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
@@ -10921,7 +11063,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         elif self.group in (FREE, DEMOS, DEALS, WEB): self.seek_offers(); hits.sort(key=lambda g: (g["group"] == DEALS and not str(g.get("row")).startswith("Bundles"), g.get("rank", 0)) if self.sort != "name" or self.group != DEALS else (not str(g.get("row")).startswith("Bundles"), str(g.get("row")), self.bare(g["name"]))); parts = self.shop_parts(hits, [(r, [g for g in hits if g.get("row") == r]) for r in dict.fromkeys(g.get("row") for g in hits)]); hits = [g for _, x in parts for g in x] if self.shop_order() else hits      # as a store's page: a heading for each list, in the store's own order
         elif self.group != "All": parts = [("", hits)]
         else:
-            recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:7]; fav = [g for g in hits if g["id"] in self.fav]
+            recent = sorted((g for g in hits if self.when(g) and g["group"] != "Emulators"), key=self.when, reverse=True)[:max(4, min(7, (self.win.get_allocated_width() - 24) // (Cover.BOX[0] + 12))) if self.simple else 7]; fav = [g for g in hits if g["id"] in self.fav]
             parts = [("Recently played", recent), ("Favorites", fav), *((o, [g for g in hits if g["group"] == o]) for o in order), ("Others", [g for g in hits if g["group"] not in order])]
         own_grid = self.view == "grid" and "grid" not in MOVING                # GTK's Grid: not while the graphics card draws it
         if not own_grid and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
@@ -10931,14 +11073,14 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
                 l = Gtk.Box(spacing=10, margin_start=8, margin_top=8, margin_bottom=2, no_show_all=True); i = Gtk.Image(); i.get_style_context().add_class("logo"); i.set_halign(Gtk.Align.START); shop = next((k for k in ("Steam", "Epic Games", "itch.io", "Microsoft Store", "Battle.net", "EA") if title.endswith(k) or k + " until" in title), title); has = show_logo(i, shop, 22); i.set_visible(has); l.add(i); i = Gtk.Label(label=title, xalign=0, visible=not has or shop != title); i.get_style_context().add_class("head"); l.add(i); self.body.pack_start(l, False, False, 0)
-                f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=False, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
-                f.connect("child-activated", lambda _f, c: self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
+                f = Gtk.FlowBox(homogeneous=True, max_children_per_line=30, valign=Gtk.Align.START, halign=Gtk.Align.START, activate_on_single_click=self.simple, selection_mode=Gtk.SelectionMode.NONE, no_show_all=True); f.set_sort_func(lambda a, b: a.rank - b.rank)
+                f.connect("child-activated", lambda _f, c: self.tapped(c.g) or self.start(c.g)); f.connect("keynav-failed", self.over_edge); f.connect("button-press-event", self.overhang); self.body.pack_start(f, False, False, 0); at = 2 * sum(t in self.parts for t in names[:names.index(title)]); self.body.reorder_child(l, at); self.body.reorder_child(f, at + 1); self.parts[title] = l, f, {}
             (named, games), (l, f, cells) = wanted.get(title, (False, [])), self.parts[title]; l.set_visible(named and bool(games)); f.set_visible(bool(games)); games and self.boxes.append(f)
             high = max(map(tall, games), default=H); f.set_min_children_per_line(3 if Cover.BOX[0] <= W else 1); roomy(f, high * Cover.BOX[0] / W)
             for n, g in enumerate(games):
                 c = cells.get(g["id"])
                 if c and c.g == g: c.g = c.cover.g = g; c.cover.over = False; c.cover.lift(high); c.rank = n; c.show(); continue
-                c and c.destroy(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); c = cells[g["id"]] = Gtk.FlowBoxChild(no_show_all=True); c.cover = Cover(g, self.fav, self.toggle, high); box.add(c.cover); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g.get('source') or g['group']}"); l.get_style_context().add_class("name"); box.add(l)
+                c and c.destroy(); box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5); c = cells[g["id"]] = Gtk.FlowBoxChild(no_show_all=True); c.cover = Cover(g, self.fav, self.toggle, high); box.add(c.cover); l = Gtk.Label(label=g["name"], ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, tooltip_text=f"{g['name']} · {g.get('source') or g['group']}"); l.get_style_context().add_class("name"); box.add(l); self.simple and (l.set_line_wrap(True), l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR), l.set_lines(2), l.set_justify(Gtk.Justification.CENTER))      # a long name on two lines, not cut off
                 c.g = g; c.rank = n; c.add(box); box.show_all(); c.show(); f.add(c)
             keep = {g["id"] for g in games}; [cells[i].hide() if i in now else cells.pop(i).destroy() for i in list(cells) if i not in keep]; f.invalidate_sort()
         self.scroll.get_vadjustment().set_value(0)
@@ -10978,7 +11120,7 @@ class Launcher(Gtk.Application, Welcome, Sounds, Night, Details, Achievements, G
         x, y = f.translate_coordinates(q, int(e.x), int(e.y)); once = e.type == Gdk.EventType.BUTTON_PRESS
         if q.on_star(x, y): once and self.toggle(q); return True
         x0, y0, w, _h = q.shape(); k, up = q.grown; hit = abs(x - x0 - w / 2) < w * k / 2 and y0 - up <= y < 0
-        hit and e.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and self.start(c.g); return hit
+        hit and (once and self.tapped(c.g) or e.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and self.start(c.g)); return hit
     def over_edge(self, f, way):
         """Up and down go on into the next section, and at the top they stay: a stick that Steam turns into arrow keys must not land in the search box."""
         i = self.boxes.index(f) + {Gtk.DirectionType.DOWN: 1, Gtk.DirectionType.UP: -1}.get(way, 99)

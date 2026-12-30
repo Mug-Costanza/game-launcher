@@ -200,6 +200,13 @@ class Platforms(unittest.TestCase):
                     try: ast.parse(rest)
                     except (SyntaxError, ValueError): continue
                     self.fail(f"{f}:{x.start[0]}: {rest[:80]}")
+    def test_simple(self):
+        """The simple screen: none of its names is one that another part of the window has already (one was, and then no key worked), its short menu has lines that there are, and descriptions end where a sentence does."""
+        import ast; m = self.load("linux"); text = open(f"{REPO}/bin/game-launcher", encoding="utf-8").read(); classes = {c.name: c for c in ast.parse(text).body if isinstance(c, ast.ClassDef)}
+        names = {k: {x.name for x in c.body if isinstance(x, ast.FunctionDef)} for k, c in classes.items()}; parts = [b.id for b in classes["Launcher"].bases if isinstance(b, ast.Name)]; self.assertIn("Simple", parts)
+        for p in ["Launcher", *parts]: p == "Simple" or self.assertEqual(names["Simple"] & names[p] - {"recall"}, set(), p)
+        for line in m.SHORT_MENU: self.assertGreater(text.count(f'"{line}"') + text.count(f'"{line}\\u2026"'), 1, line)
+        self.assertEqual(m.in_short("One. Two is longer. " + "Three " * 60), "One. Two is longer."); long = m.in_short("word " * 90); self.assertTrue(len(long) < 235 and long.endswith("word\u2026"), long); self.assertEqual(m.in_short(""), "")
     def test_asking(self):
         """One site that says "too many questions" is left alone, and the others go on; what several games need is asked for once."""
         import urllib.error; m = self.load("linux"); asked = []

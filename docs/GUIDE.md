@@ -2,13 +2,28 @@
 
 Everything All Games can do. [Back to the front page](../README.md)
 
-[Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [The first start](#the-first-start) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
+[The simple screen](#the-simple-screen) · [Views](#twelve-views) · [Find a game](#find-a-game) · [Themes](#themes) · [About each game](#about-each-game) · [Games](#games) · [Saves](#saves-on-all-your-computers) · [Keys and controller](#keys-and-controller) · [Install, update, remove](#install-update-remove) · [The first start](#the-first-start) · [Storage](#storage) · [Updates](#updates) · [If it doesn't work](#if-it-doesnt-work) · [Where it looks for games](#where-it-looks-for-games)
 
 This guide is for the Linux version. The play times, dates and achievements in the pictures are made up.
 
+## The simple screen
+
+All Games starts with only what is needed to play: **Search**, **Settings**, **View**, **More** and **Exit**, the consoles by name in one row, and large covers with large text.
+
+**One click on a game** opens its card, with a few words about it and a large **Play** button.
+
+<p align="center"><img src="play.webp" width="800" alt="The card of a game: its cover, a few words about it, a large Play button, and below it Add to favorites, More choices and Back"></p>
+
+- **More** has everything else, each with a word about it: pick a game for me, look for new games, show only some games, add a game, find missing covers, change the covers, the folder for console games, full screen, Steam friends and the keys.
+- **The row of consoles** moves with the arrows at its ends, or with the mouse wheel.
+- **Search** looks through all games, whichever tab is open.
+- **Settings** first shows the size of the text and the covers, the colors, full screen and trailers. **All settings** has the rest.
+
+**To see all buttons at once**, choose **Show everything** under More, or switch off **Simple screen** in Settings. That brings back the smaller text, all buttons at the top, the consoles' logos, and one click to select and two to play. Nothing gets lost either way, and all keys work on both screens. The rest of this guide names the buttons as that screen has them, and most of its pictures show it.
+
 ## Twelve views
 
-Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
+Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. On the simple screen the menu has the first four, and **All views and themes** shows the others. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
 
 <table>
 <tr><th width="33%">1 Grid</th><th width="33%">2 Cover Flow</th><th width="33%">3 Carousel</th></tr>
@@ -49,9 +64,9 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` f
 
 ## Find a game
 
-Every console and store with games has a tab at the top, next to Recent, Favorites and your collections. Consoles and Steam show their logos there, and also in List and Grid. `/` searches in the open tab.
+Every console and store with games has a tab at the top, next to Recent, Favorites and your collections. Consoles and Steam show their logos there, and also in List and Grid. `/` searches in the open tab, or everywhere on the simple screen.
 
-- **Filters**: the funnel beside the search box, or `F`, leaves only one genre, one decade, or what you have or haven't played. **Clear filter** in the panel, the cross beside the funnel, or Esc takes the filter off.
+- **Filters**: the funnel beside the search box (**Show only some games** under More), or `F`, leaves only one genre, one decade, or what you have or haven't played. **Clear filter** in the panel, the cross beside the funnel, or Esc takes the filter off.
 - **Your own collections**: `C`, or Collections in a game's own menu, puts a game in or takes it out. Each collection with games in it gets a tab; a right-click on that tab renames or deletes it.
 - **Sorting**: by name, system, last played or play time, in every view. Grid also has five cover sizes.
 
@@ -207,7 +222,7 @@ The **Covers** button opens it, so that you can pick another picture for any gam
 
 ## Keys and controller
 
-The mouse works too: one click selects, a double-click plays. `?` shows all keys, and **Shortcuts** in Settings changes them: choose a key and press another one. If it is taken, the launcher offers to swap.
+The mouse works too: one click opens a game's card, where **Play** starts it. Without the simple screen, one click selects and a double-click plays. `?` shows all keys, and **Shortcuts** in Settings changes them: choose a key and press another one. If it is taken, the launcher offers to swap.
 
 | Keys | |
 |---|---|
@@ -311,7 +326,7 @@ macOS 11 or later, with an Apple or an Intel processor. Unpack `All-Games-…-ma
 ### On both
 
 - Other ROM or emulator folders: one a line in `rom-folders.txt` or `emulator-folders.txt` in the favorites folder, or in the variables `ALL_GAMES_ROMS` and `ALL_GAMES_EMULATORS`.
-- Covers are looked for when All Games opens or you press Find artwork; there is no timer.
+- Covers are looked for when All Games opens or you press Find artwork (**Find missing covers** under More); there is no timer.
 - The moving views use simpler drawing than on Linux. Setting `ALL_GAMES_GL=1` turns on OpenGL, which may leave black or old parts in the window.
 
 ## If it doesn't work
