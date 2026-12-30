@@ -66,9 +66,9 @@ class Platforms(unittest.TestCase):
         put(f"{top}/EpicGamesLauncher/Data/Manifests/{name}.item", json.dumps({"AppName": name, "DisplayName": name + "™", "CatalogNamespace": "ns", "CatalogItemId": "it", "MainGameAppName": name, "AppCategories": ["public", "games", "applications"], "InstallLocation": d, **more}))
     def cave(self, path, exe, flavor):
         d = self.home + "/itch"; put(f"{d}/{exe}/x" if flavor == "app-macos" else f"{d}/{exe}"); os.makedirs(os.path.dirname(path)); db = sqlite3.connect(path)
-        db.executescript("CREATE TABLE games (id, title, classification); CREATE TABLE caves (game_id, custom_install_folder, install_location_id, install_folder_name, verdict); CREATE TABLE install_locations (id, path);")
+        db.executescript("CREATE TABLE games (id, title, classification, cover_url, still_cover_url); CREATE TABLE caves (game_id, custom_install_folder, install_location_id, install_folder_name, verdict); CREATE TABLE install_locations (id, path);")
         ok = json.dumps({"candidates": [{"path": "index.html", "flavor": "html"}, {"path": exe, "flavor": flavor}]}); db.execute("INSERT INTO install_locations VALUES ('a', ?)", (self.home,))
-        for i, name, kind, own, v in ((1, "Paper Boat", "game", "", ok), (2, "Level Maker", "tool", "", ok), (3, "Broken Boat", "game", "", "{"), (4, "Web Boat", "game", "", json.dumps({"candidates": [{"path": "index.html", "flavor": "html"}]}))): db.execute("INSERT INTO games VALUES (?, ?, ?)", (i, name, kind)); db.execute("INSERT INTO caves VALUES (?, ?, 'a', 'itch', ?)", (i, own, v))
+        for i, name, kind, own, v in ((1, "Paper Boat", "game", "", ok), (2, "Level Maker", "tool", "", ok), (3, "Broken Boat", "game", "", "{"), (4, "Web Boat", "game", "", json.dumps({"candidates": [{"path": "index.html", "flavor": "html"}]}))): db.execute("INSERT INTO games (id, title, classification) VALUES (?, ?, ?)", (i, name, kind)); db.execute("INSERT INTO caves VALUES (?, ?, 'a', 'itch', ?)", (i, own, v))
         db.commit(); db.close()
     def heroic(self, top):
         """Heroic with one game that Epic's own program has too and one of its own."""
@@ -217,10 +217,10 @@ class Platforms(unittest.TestCase):
         for p in ("darwin", "win32"):
             with mock.patch.object(subprocess, "run"): m = self.load(p, {"LOCALAPPDATA": self.home + "/L"}, "game-artwork")
             self.assertEqual(m.DATA, m.L.DATA + "/artwork"); self.assertTrue(m.entries())
+    @unittest.skipUnless(sys.platform == "darwin" and __import__("shutil").which("clang"), "takes a Mac with Xcode's command line tools")
     def test_mac_start(self):
-        """The Mac app's start script: with everything there, and with GTK missing."""
-        r = self.home + "/x.app/Contents"; s = r + "/MacOS/start"; os.makedirs(r + "/Resources"); put(s, open(REPO + "/packaging/macos/start.sh").read().replace("PROGRAM", "game-launcher")); b = self.home + "/brew"; put(b + "/python3", '#!/bin/sh\n[ -e "$0.bad" ] && exit 1\n[ "$2" = -c ] || printf "%s|" "$@"\n'); put(self.home + "/bin/osascript", '#!/bin/sh\ncat >/dev/null; echo "Copy Command"\n'); put(self.home + "/bin/pbcopy", f'#!/bin/sh\ncat > "{self.home}/copied"\n')
-        for f in (s, b + "/python3", self.home + "/bin/osascript", self.home + "/bin/pbcopy"): os.chmod(f, 0o755)
-        run = lambda: subprocess.run(["sh", s, "--now"], env={"PATH": self.home + "/bin:/usr/bin:/bin", "ALL_GAMES_BREW": b}, capture_output=True, text=True, check=True).stdout
-        self.assertEqual(run(), f"-I|-X|utf8|{r}/Resources/bin/game-launcher|--now|"); put(b + "/python3.bad"); self.assertEqual(run(), ""); self.assertIn("brew install gtk+3", open(self.home + "/copied").read())
+        """Game Artwork's own program hands over to the All Games beside it, also from a folder with a space. All Games' own is tried by packaging/macos/build.py."""
+        r = os.path.realpath(self.home) + "/two apps/"; a = r + "Game Artwork.app/Contents/MacOS/Game Artwork"; g = r + "All Games.app/Contents/"; put(a); put(g + "Resources/bin/game-artwork"); put(g + "MacOS/All Games", '#!/bin/sh\nprintf "%s|" "$@"\n'); os.chmod(g + "MacOS/All Games", 0o755)
+        subprocess.run(["clang", "-Wall", "-Werror", "-DARTWORK", REPO + "/packaging/macos/start.c", "-o", a, "-framework", "CoreFoundation"], check=True)
+        said = subprocess.run([a, "-psn_0_1", "--now"], capture_output=True, text=True, check=True).stdout.split("|"); self.assertEqual(said[:3] + said[4:], ["-I", "-X", "utf8", "--now", ""]); self.assertTrue(os.path.samefile(said[3], g + "Resources/bin/game-artwork"))
 if __name__ == "__main__": unittest.main(warnings="ignore")

@@ -299,13 +299,7 @@ Windows 10 or later, 64-bit. Run `All-Games-windows-setup.exe`, or unpack the zi
 
 ## On a Mac
 
-It uses GTK and Python from [Homebrew](https://brew.sh), and shows this command if they are missing:
-
-```sh
-brew install gtk+3 pygobject3 adwaita-icon-theme python@3.14
-```
-
-Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. They aren't signed: the first time, choose Open Anyway in System Settings > Privacy & Security. **This version hasn't been tried on a Mac yet.**
+macOS 11 or later, with an Apple or an Intel processor. Unpack `All-Games-…-macos.tar.gz` and move both apps to Applications. Everything they need is inside. They aren't signed: the first time, choose Open Anyway in System Settings > Privacy & Security. **It opens and finds games on a Mac, but starting games from it hasn't been tried much yet.**
 
 - Add game takes an app, a script or a game file, but nothing can be dropped on the window.
 - Installed games from Epic Games, GOG, itch.io and Heroic show up by themselves. EA, Ubisoft, Battle.net and Amazon games aren't looked for on a Mac.
