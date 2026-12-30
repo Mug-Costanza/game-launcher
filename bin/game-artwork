@@ -5,7 +5,7 @@ and "--now" does so at once for everything (the Find artwork button in All Games
 Pictures come from the libretro box art collection (ROMs) and Steam's store (PC games); no account needed. With a free SteamGridDB key
 (the Key button) it also finds the rest. Automatic runs fill gaps and swap a small, blurry cover for a larger one of the same game; a picture you
 chose yourself and Steam's own library are left alone, and the old cover is kept in the "replaced" folder."""
-import glob, html, importlib.machinery, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import collections, glob, html, importlib.machinery, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 sys.dont_write_bytecode = True
 import gi
 gi.require_version("GdkPixbuf", "2.0")
@@ -22,19 +22,27 @@ class Offline(Exception): pass
 def fetch(url, limit=12 << 20, **headers):
     """The bytes at an address, None if there is nothing there, Offline if the site can't be reached. A store's answer is kept while this runs: a game's cover and its wide picture ask the same questions."""
     k = (url, limit, *sorted(headers.items()))
-    if k not in fetch.had:
-        d = asked(url, limit, **headers)
-        if d is not None and len(d) > 1 << 20: return d
-        len(fetch.had) > 400 and fetch.had.clear(); fetch.had[k] = d
-    return fetch.had[k]
-fetch.had = {}
+    with fetch.locks[k]:                                                      # several games look for the same thing at once: it is asked for once
+        if k not in fetch.had:
+            d = asked(url, limit, **headers)
+            if d is not None and len(d) > 1 << 20: return d
+            len(fetch.had) > 2000 and fetch.had.clear(); fetch.had[k] = d
+        return fetch.had.get(k)
+fetch.had = {}; fetch.locks = collections.defaultdict(threading.RLock)
+HANDS = 14                                                                   # how many games are looked for at once
+GENTLY = {"store.steampowered.com": 4, "api.steampowered.com": 3, "en.wikipedia.org": 1, "itch.io": 2, "gamejolt.com": 2, "api.github.com": 2, "www.steamgriddb.com": 4, "www.microsoft.com": 3, "displaycatalog.mp.microsoft.com": 4, "gamesdb.gog.com": 4, "www.blizzard.com": 1}      # how many questions a site gets at the same time; those that only hand out pictures get as many as there are
+SITES = collections.defaultdict(lambda: threading.Semaphore(HANDS), {k: threading.Semaphore(n) for k, n in GENTLY.items()}); PAUSE = {}      # a site that said "too many": when it may be asked again
 def asked(url, limit=12 << 20, **headers):
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "game-artwork/1.0", **headers}), timeout=20) as r: return r.read(limit)
-    except urllib.error.HTTPError as e:
-        if e.code in (400, 404, 410): return None
-        raise Offline(f"{urllib.parse.urlsplit(url).netloc} answered {e.code}")
-    except (OSError, ValueError) as e: raise Offline(str(e))
+    at = urllib.parse.urlsplit(url).netloc
+    for turn in range(3):
+        try:
+            with SITES[at]: time.sleep(max(0, PAUSE.get(at, 0) - time.monotonic())); return L.pull(url, limit, {"User-Agent": "game-artwork/1.0", **headers})[0]
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404, 410): return None
+            n = str(e.headers.get("Retry-After") or ""); n = int(n) if n.isdigit() else 3 * (turn + 1)
+            if e.code not in (429, 503) or turn == 2 or n > 20: raise Offline(f"{at} answered {e.code}")
+            PAUSE[at] = time.monotonic() + n
+        except (OSError, ValueError) as e: raise Offline(str(e))
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True); f, t = tempfile.mkstemp(dir=os.path.dirname(path))
     with os.fdopen(f, "wb") as o: o.write(data)
@@ -48,6 +56,9 @@ def picture(data):
 def key(title):
     """Titles compared without case, accents, punctuation, "the" or trademark signs. Numbers must match."""
     t = unicodedata.normalize("NFKD", re.sub("[\u2122\u00ae\u00a9\u2120]", "", title)).encode("ascii", "ignore").decode().casefold().replace("&", " and "); return " ".join(w for w in re.findall(r"[a-z0-9]+", t.replace("'", "")) if w != "the")
+
+def title(e): return L.sought(e["name"]) or e["name"]                        # Mother 3 (English translation) is looked for as Mother 3, and a fan-made version as its game
+def keys(e): return {key(e["name"]), key(title(e))} - {""}
 
 # --- what there is, and what is missing
 def grid_dir(): return next(iter(glob.glob(L.STEAM + "/userdata/*/config")), None)
@@ -72,35 +83,68 @@ def entries():
     return sorted(out.values(), key=lambda e: (not e["missing"], e["name"].casefold()))
 
 # --- where pictures come from; each gives [{source, title, p, "", _hero, _logo}] with addresses
-def libretro(e):
+def boxes(system, more=False):
+    """[(name, the same in small letters)] of all the boxes in the collection for a console: from the list its server shows, which takes one question; the project's GitHub copy, which has the newest ones too, is asked only where that didn't do."""
+    with boxes.locks[system]:
+        f = f"{DATA}/index-{system}.json"; repo = REPOS[system]; k = system, more
+        if k in boxes.had: return boxes.had[k]
+        try: names = json.load(open(f)) if time.time() - os.path.getmtime(f) < 30 * 86400 else []
+        except (OSError, ValueError): names = []
+        whole = bool(names) and names[0] == "*"; names = names[whole:]      # a star first: GitHub was asked as well
+        if not names: t = (asked("https://thumbnails.libretro.com/" + urllib.parse.quote(repo) + "/Named_Boxarts/", 40 << 20) or b"").decode("utf-8", "replace"); names = [urllib.parse.unquote(html.unescape(n)) for n in re.findall(r'<a href="([^"/]+)\.png">', t)]; names and write(f, json.dumps(names).encode())
+        if (more or not names) and not whole:
+            api = "https://api.github.com/repos/libretro-thumbnails/" + repo.replace(" ", "_") + "/git/trees/"
+            try:
+                root = json.loads(asked(api + "master") or "{}"); sha = next((t["sha"] for t in root.get("tree", []) if t["path"] == "Named_Boxarts"), None); new = [t["path"][:-4] for t in json.loads(asked(api + sha, 40 << 20) or "{}").get("tree", []) if t["path"].endswith(".png")] if sha else []
+                if new: names = list(dict.fromkeys(names + new)); write(f, json.dumps(["*", *names]).encode())
+            except (Offline, ValueError):
+                if not names: raise
+        boxes.had[k] = l = [(n, n.casefold() if n.isascii() else key(n)) for n in names]; return l
+boxes.had = {}; boxes.locks = collections.defaultdict(threading.Lock)
+def loose(k): return "".join(w for w in k.split() if w != "version")          # "Pokemon Fire Red" is "Pokemon - FireRed Version" there
+def loosely(system, more):
+    """{a title without its spaces and the word Version: the boxes that have it}, for names that aren't written as the collection writes them."""
+    b = boxes(system, more)
+    if loosely.had.get(system, (0,))[0] != len(b):
+        d = collections.defaultdict(list); [d[loose(key(re.sub(r"\s*[(\[].*", "", n)))].append(n) for n, _ in b]; loosely.had[system] = len(b), d
+    return loosely.had[system][1]
+loosely.had = {}
+def libretro(e, more=False):
     if e["system"] not in REPOS: return []
-    repo = REPOS[e["system"]]; f = f"{DATA}/index-{e['system']}.json"
-    if not os.path.exists(f) or time.time() - os.path.getmtime(f) > 30 * 86400:
-        api = "https://api.github.com/repos/libretro-thumbnails/" + repo.replace(" ", "_") + "/git/trees/"; root = json.loads(fetch(api + "master") or "{}")
-        sha = next((t["sha"] for t in root.get("tree", []) if t["path"] == "Named_Boxarts"), None); names = [t["path"][:-4] for t in json.loads(fetch(api + sha, 40 << 20) or "{}").get("tree", []) if t["path"].endswith(".png")] if sha else []
-        if names: write(f, json.dumps(names).encode())
-    try: names = json.load(open(f))
-    except (OSError, ValueError): return []
-    want = key(e["name"]); mine = re.sub(r"[&*/:`<>?\\|\"]", "_", re.sub(r"\.(\w{2,4})$", "", e["file"] or ""))
+    repo = REPOS[e["system"]]; want = keys(e); mine = re.sub(r"[&*/:`<>?\\|\"]", "_", re.sub(r"\.(\w{2,4})$", "", e["file"] or "")); words = {max(k.split(), key=len) for k in want}
+    names = [n for n, low in boxes(e["system"], more) if n == mine or any(w in low or w in low.replace("'", "").replace(".", "") for w in words) and key(L.nice(n + ".iso")) in want]
+    names = names or [n for k in want if loose(k) for n in loosely(e["system"], more).get(loose(k), ())]
+    if not names and not more:
+        try: return libretro(e, True)
+        except Offline: return []
     rank = lambda n: (n != mine, bool(re.search(r"\((Beta|Demo|Proto|Sample|Kiosk)", n)), next((k for k, r in enumerate(("USA", "World", "Europe", "Japan")) if r in n), 9), len(n))
-    return [{"source": "Box art", "title": n, "p": "https://thumbnails.libretro.com/" + urllib.parse.quote(f"{repo}/Named_Boxarts/{n}.png")} for n in sorted((n for n in names if n == mine or key(L.nice(n + ".iso")) == want), key=rank)[:6]]
+    return [{"source": "Box art", "title": n, "p": "https://thumbnails.libretro.com/" + urllib.parse.quote(f"{repo}/Named_Boxarts/{n}.png")} for n in sorted(names, key=rank)[:6]]
+ASSETS = {}                                                                  # {a game's number on Steam: the names of its pictures there}
+def steam_assets(ids):
+    """Ask Steam's store for the pictures of many games in one question."""
+    ids = [i for i in dict.fromkeys(ids) if i not in ASSETS]
+    def some(l):
+        ask = {"ids": [{"appid": i} for i in l], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}
+        for x in json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or []:
+            if isinstance(x, dict) and x.get("appid"): ASSETS[int(x["appid"])] = x.get("assets") or {}
+        [ASSETS.setdefault(i, {}) for i in l]
+    crew(some, [ids[n:n + 100] for n in range(0, len(ids), 100)], 3)
+def crew(work, l, hands=HANDS): L.crew(work, l, hands)
 def steam_store(e):
     cdn = lambda i, t: {"source": "Steam", "title": t, "p": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_600x900_2x.jpg", "": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/header.jpg",
                         "_hero": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/library_hero.jpg", "_logo": f"https://steamcdn-a.akamaihd.net/steam/apps/{i}/logo.png"}
     if e["id"].startswith(("steam:", "getsteam:")):                          # newer games keep their covers at an address only Steam's shop service knows
-        i = e["id"].split(":")[1]; ask = {"ids": [{"appid": int(i)}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}; out = [cdn(i, e["name"])]
-        x = (json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or [{}])[0].get("assets") or {}
+        i = e["id"].split(":")[1]; out = [cdn(i, e["name"])]; steam_assets([int(i)]); x = ASSETS.get(int(i)) or {}
         c = x.get("library_capsule_2x") or x.get("library_capsule"); at = x.get("asset_url_format", "")
         if c and "${FILENAME}" in at: out.insert(0, {"source": "Steam", "title": e["name"], "p": "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", c)})
         return out
-    r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": e["name"], "l": "english", "cc": "US"})) or "{}")
-    hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) == key(e["name"])][:2]
+    r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": title(e), "l": "english", "cc": "US"})) or "{}")
+    hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) in keys(e)][:2]
     if e.get("page") and "by" in e:                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
         hits = [x for x in hits if same_makers(e, int(x["id"]))]; itch_note(e["page"], steam=int(hits[0]["id"]) if hits else 0)
     out = []
     if hits:                                                                  # a newer game's pictures are at an address only Steam's shop service knows: the plain one answers "not there" (skate.)
-        ask = {"ids": [{"appid": int(x["id"])} for x in hits], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_assets": True}}
-        got = {i.get("appid"): i.get("assets") or {} for i in json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps(ask)})) or "{}").get("response", {}).get("store_items") or [] if isinstance(i, dict)}
+        steam_assets([int(x["id"]) for x in hits]); got = ASSETS
     for x in hits:
         a = got.get(int(x["id"]), {}); at = a.get("asset_url_format", ""); there = lambda k: "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", a[k]) if a.get(k) and "${FILENAME}" in at else None; c = there("library_capsule_2x") or there("library_capsule")
         if c: out.append({"source": "Steam", "title": x["name"], "p": c, "": there("header"), "_hero": there("library_hero_2x") or there("library_hero"), "_logo": there("library_logo_2x") or there("library_logo")})
@@ -111,7 +155,7 @@ def steamgriddb(e):
     except OSError: return []
     if not k: return []
     ask = lambda path: json.loads(fetch("https://www.steamgriddb.com/api/v2/" + path, Authorization="Bearer " + k) or "{}").get("data") or []
-    hit = next((x for x in ask("search/autocomplete/" + urllib.parse.quote(e["name"], safe="")) if key(x["name"]) == key(e["name"])), None)
+    hit = next((x for x in ask("search/autocomplete/" + urllib.parse.quote(title(e), safe="")) if key(x["name"]) in keys(e)), None)
     if not hit: return []
     first = lambda path: next((x["url"] for x in ask(path)), None); i = hit["id"]; rest = {"": first(f"grids/game/{i}?dimensions=460x215,920x430"), "_hero": first(f"heroes/game/{i}"), "_logo": first(f"logos/game/{i}")}
     return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
@@ -154,10 +198,11 @@ def blizzard_page(e):
     """A Battle.net game's cover as Blizzard's own list of its games shows it: the picture there, 600 by 800, with the game's lettering laid over it the way that page does. Blizzard's store itself answers no program, and half its games aren't on Steam."""
     if not e["id"].startswith(("battlenet:", "getbattlenet:", "offer:battlenet:")): return []
     if not hasattr(blizzard_page, "had"):
-        blizzard_page.had = {}
+        had = {}
         for c in (fetch("https://www.blizzard.com/en-us/games/", 1 << 20) or b"").decode("utf-8", "replace").split('<a class="product-card-link"')[1:]:
             c = c.split("</a>")[0]; n = re.search(r"<h2[^>]*>([^<]{1,120})</h2>", c); at = lambda slot: m[1] if (m := re.search(r'<blz-image[^>]*slot="%s"[^>]*src="(%s[\w/.()%%-]{1,300})"' % (slot, re.escape(BLIZZARD)), c)) else ""
-            if n and at("background"): blizzard_page.had.setdefault(key(html.unescape(n[1])), (" ".join(html.unescape(n[1]).split()), at("background"), at("logo")))
+            if n and at("background"): had.setdefault(key(html.unescape(n[1])), (" ".join(html.unescape(n[1]).split()), at("background"), at("logo")))
+        blizzard_page.had = had
     names = {key(e["name"]), key(re.sub(r"\s+2$", "", e["name"]))}; got = next((v for k, v in blizzard_page.had.items() if k in names), None)      # Overwatch 2 is Overwatch again
     if not got: return []
     back = picture(get_picture(got[1] + "?format=jpg") or b""); word = got[2] and picture(get_picture(got[2] + "?format=png") or b"")
@@ -178,7 +223,10 @@ def gamejolt_page(e):
     d = g.get("developer") if isinstance(g.get("developer"), dict) else {}; e["by"] = [str(d[k]) for k in ("username", "name", "display_name") if d.get(k)]; pic, hero = at("thumbnail_media_item"), at("header_media_item")
     if title: e["name"] = title; itch_note(e["page"], title)
     return [{"source": "Game Jolt", "title": title or e["name"], "p": pic, "_heroes": [hero] if hero else []}] if pic else []
+NOTING = threading.Lock()
 def itch_note(page, title=None, steam=None):
+    with NOTING: itch_noted(page, title, steam)
+def itch_noted(page, title, steam):
     try: names = json.load(open(L.ITCH_NAMES, encoding="utf-8"))
     except (OSError, ValueError): names = {}
     names = names if isinstance(names, dict) else {}; was = names.get(page); was = [was, 0] if isinstance(was, str) else was if isinstance(was, list) and len(was) == 2 else ["", 0]; now = [title or was[0], was[1] if steam is None else steam]
@@ -217,10 +265,10 @@ def gamejolt_site(e):
 def wikipedia(e):
     """Last of all for a PC game that no store shows (Battle.net's, for one): the picture of Wikipedia's article about it, where an article of exactly its name is about a game."""
     if e["system"] or e.get("page"): return []
-    d = json.loads(fetch("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrsearch": e["name"] + " video game", "gsrlimit": 4, "prop": "pageimages|description", "piprop": "original", "pilicense": "any"})) or "{}")
+    d = json.loads(fetch("https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search", "gsrsearch": title(e) + " video game", "gsrlimit": 4, "prop": "pageimages|description", "piprop": "original", "pilicense": "any"})) or "{}")
     for p in sorted((d.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 9)):
         u = str((p.get("original") or {}).get("source") or ""); about = str(p.get("description") or "").lower()
-        if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and re.search(r"\bgame\b", about) and "genre" not in about and "series" not in about and "franchise" not in about and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
+        if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) in keys(e) and re.search(r"\bgame\b", about) and "genre" not in about and "series" not in about and "franchise" not in about and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
     return []
 def emulator_art(e):
     """An emulator's own mark, from Wikipedia's article about it: no store has a box for an emulator."""
@@ -230,6 +278,14 @@ def emulator_art(e):
         if key(re.sub(r"\s*\([^)]*\)$", "", str(p.get("title")))) == key(e["name"]) and "emulat" in str(p.get("description") or "").lower() and u.startswith("https://upload.wikimedia.org/"): return [{"source": "Wikipedia", "title": p["title"], "p": u}]
     return []
 def own_store(e): return [{"source": e["group"], "title": e["name"], "p": e["art"]}] if e.get("art") else []      # the address that the game's own store gave Heroic
+def places(e): return (libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (own_store, steam_store, steamgriddb) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, gog_store, steam_store, steamgriddb, ms_store) if e["group"] == "GOG" else (own_store, steam_store, gog_store, steamgriddb, ms_store)      # each store's own picture first, then Steam's box for the same name
+def first_find(e):
+    """The matches with a cover, one place after the other: the next place is only asked if the picture from the one before couldn't be used."""
+    if e["group"] == "Emulators" or e.get("page") or e["id"].startswith(("battlenet:", "getbattlenet:", "offer:")): return
+    for source in places(e):
+        try: l = source(e)
+        except (Offline, ValueError, KeyError, TypeError): l = []            # find() asks once more, and says what is wrong
+        yield from [m for m in l if m.get("p")][:3]
 def find(e, quick=False):
     """All matches, best first. Only exact titles count: no picture is better than the wrong one. quick: Microsoft's store, which takes seconds to answer, is only asked if nobody before it has a cover."""
     out, broken, own = [], None, []
@@ -237,7 +293,7 @@ def find(e, quick=False):
     try: own = itch_page(e) or gamejolt_page(e) or blizzard_page(e)                                                  # first: it also says what the game is really called
     except Offline as x: broken = x
     except (ValueError, KeyError, TypeError, OSError) as x: print("itch_page", repr(x), file=sys.stderr)
-    for source in ((libretro, steamgriddb, steam_store, ms_store) if e["system"] in ("xbox", "xbox360") else (libretro, steamgriddb, steam_store) if e["system"] else (own_store, steam_store, steamgriddb) if e["group"] == "itch.io" else (ms_store, steam_store, steamgriddb) if e["group"] == "Microsoft Store" else (own_store, gog_store, steam_store, steamgriddb, ms_store) if e["group"] == "GOG" else (own_store, steam_store, gog_store, steamgriddb, ms_store)):      # each store's own picture first, then Steam's box for the same name
+    for source in places(e):
         try: out += [] if quick and source is ms_store and any(m.get("p") for m in out) else source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
@@ -269,7 +325,7 @@ def spread(pic, w, h):
     s = h * .86 / pic.get_height(); a, b = int(pic.get_width() * s), int(pic.get_height() * s); pic.composite(out, (w - a) // 2, (h - b) // 2, a, b, (w - a) / 2, (h - b) / 2, s, s, GdkPixbuf.InterpType.BILINEAR, 255); return out
 def save(pic, path, fit=None):
     if fit and (pic.get_width() > fit[0] or pic.get_height() > fit[1]): k = min(fit[0] / pic.get_width(), fit[1] / pic.get_height()); pic = pic.scale_simple(max(1, round(pic.get_width() * k)), max(1, round(pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
-    write(path, pic.save_to_bufferv("png", [], [])[1])
+    write(path, pic.save_to_bufferv("png", ["compression"], ["2"])[1])      # packed quickly, not tightly: three times as fast, and a tenth larger
 def keep_old(path):
     if os.path.exists(path): os.makedirs(DATA + "/replaced", exist_ok=True); shutil.copy2(path, f"{DATA}/replaced/{int(time.time())}-{os.path.basename(path)}")
 def put(e, match, replace=False):
@@ -280,12 +336,12 @@ def put(e, match, replace=False):
         return got[p]
     cover = get("p")
     if "p" in parts and cover and cover.get_width() >= 100:
-        if replace or not e["system"] and not e["grid"]: old = L.own_file(e["id"]); keep_old(old); save(cover, old, (600, 900)); done.add("p")
-        elif e["system"]: save(cover, f"{L.COVERS}/{e['system']}/{e['file']}.png", (600, 900)); done.add("p")
+        if replace or not e["system"] and not e["grid"]: old = L.own_file(e["id"]); keep_old(old); save(cover, old, (600, 900)); done.add("p"); e["now"] = old
+        elif e["system"]: e["now"] = f"{L.COVERS}/{e['system']}/{e['file']}.png"; save(cover, e["now"], (600, 900)); done.add("p")
         if e["grid"]:
             d, i = e["grid"]
             for f in glob.glob(f"{glob.escape(d)}/{i}p.*"): keep_old(f); os.remove(f)
-            save(cover, f"{d}/{i}p.png", (600, 900)); done.add("p")
+            save(cover, f"{d}/{i}p.png", (600, 900)); done.add("p"); e["now"] = f"{d}/{i}p.png"
     if e["grid"]:
         d, i = e["grid"]
         for p, size in (("", (920, 430)), ("_hero", (1920, 620)), ("_logo", None)):
@@ -328,28 +384,26 @@ def lacks_wide(e, force, state, key_time):
     """Whether a wide picture is looked for now, and whether there is only a screenshot so far: then a new key may find something better."""
     tried = state.setdefault("wide", {}); to = L.wide_file(e["id"]); small = os.path.exists(to) and state.setdefault("scenes", {}).get(e["id"]) == os.path.getmtime(to)
     return not (e["id"].startswith("steam:") or os.path.exists(to) and not (small and (force or key_time > tried.get(e["id"], 0))) or not force and time.time() - 4 * RETRY < tried.get(e["id"], 0) > key_time), small
-def widen(say, force, state, key_time, step=lambda: None, all_=None):
+def widen(say, force, state, key_time, step=lambda: None, all_=None, got=lambda e, wide: None):
     """Wide pictures for the list, for games that Steam doesn't have in its own library. True if a site couldn't be reached."""
-    tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {})      # scenes: the time of the file, so that one the user chose since then is never replaced
-    for e in all_ or entries():
-        if not force and not L.may_fetch(): break
-        if e["group"] == "Emulators": continue
-        to = L.wide_file(e["id"]); due, small = lacks_wide(e, force, state, key_time)
-        if not due: continue
-        say(f"Looking for a wide picture of {e['name']}\u2026"); step()
+    tried = state.setdefault("wide", {}); scenes = state.setdefault("scenes", {}); l = [(e, small) for e in all_ or entries() if e["group"] != "Emulators" for due, small in [lacks_wide(e, force, state, key_time)] if due]      # scenes: the time of the file, so that one the user chose since then is never replaced
+    def one(x):
+        e, small = x
+        if not force and not L.may_fetch(): return
+        to = L.wide_file(e["id"]); say(f"Looking for a wide picture of {e['name']}\u2026"); step()
         try:
             mine = itch_page(e) if e.get("page") else []; mine = [{"_hero": x, "small": True} for m in mine for x in m.get("_heroes") or []]      # a game from itch.io's website: its own screenshots, which are smaller than a store's wide picture
             for m in (x for look in ((lambda: steamgriddb(e)[:1]), *(() if e["system"] else (lambda: gog_store(e), lambda: steam_store(e), lambda: mine, lambda: epic_store(e), lambda: microsoft_store(e)))) for x in look()):      # one place after the other, and the next only if this one had nothing      # Steam often has the remake of a console game
                 d = m.get("_hero") and get_picture(m["_hero"]); pic = d and picture(d)
                 if pic and pic.get_width() >= (800 if m.get("small") else 1200) and pic.get_width() > 1.6 * pic.get_height():
                     if pic.get_width() > 1920: pic = pic.scale_simple(1920, round(pic.get_height() * 1920 / pic.get_width()), GdkPixbuf.InterpType.BILINEAR)
-                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); break
+                    os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["90"])[1]); tried.pop(e["id"], None); scenes.pop(e["id"], None); got(e, True); break
             else:
-                tried[e["id"]] = time.time(); pic = None if small else scene(e)
-                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["84"])[1]); scenes[e["id"]] = os.path.getmtime(to)
-        except Offline: return True
+                pic = None if small else scene(e); tried[e["id"]] = time.time()
+                if pic: os.makedirs(os.path.dirname(to), exist_ok=True); write(to, pic.save_to_bufferv("jpeg", ["quality"], ["84"])[1]); scenes[e["id"]] = os.path.getmtime(to); got(e, True)
         except (OSError, GLib.Error, ValueError, KeyError, TypeError) as x: print(e["name"], repr(x), file=sys.stderr); tried[e["id"]] = time.time()
-    return False
+    try: crew(one, l); return False
+    except Offline: return True
 def put_wide(e, data):
     """A wide picture that was chosen, for List and Spotlight. None if it can't be read, False if it isn't wide."""
     p = picture(data) if data else None
@@ -368,10 +422,10 @@ def sharpen(e):
     for m in find(e)[:3]:
         d = m.get("p") and get_picture(m["p"]); pic = d and picture(d)
         if pic and max(pic.get_width(), pic.get_height()) >= 1.3 * max(w, h):
-            to = f"{L.COVERS}/{e['system']}/{e['file']}.png" if e["system"] else L.own_file(e["id"]); keep_old(to); save(pic, to, (600, 900)); return True
+            to = e["now"] = f"{L.COVERS}/{e['system']}/{e['file']}.png" if e["system"] else L.own_file(e["id"]); keep_old(to); save(pic, to, (600, 900)); return True
     return False
-def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: None):
-    """Fill every gap. Returns (names that got pictures, names still without, whether a site couldn't be reached). far: is told how many games were looked at, and of how many."""
+def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: None, got=lambda e, wide=False: None, first=()):
+    """Fill every gap, several games at once. Returns (names that got pictures, names still without, whether a site couldn't be reached). far: is told how many games were looked at, and of how many. got: is told each game whose picture is there now. first: the numbers of the games to begin with."""
     os.makedirs(DATA, exist_ok=True); lock = open(DATA + "/lock", "w")
     try: L.hold(lock, wait)
     except OSError: return [], [], None
@@ -381,32 +435,46 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
     if state.get("sources") != SOURCES: state["tried"] = {}; state["wide"] = {}; state["sources"] = SOURCES      # this version knows places to look that the last one didn't: what found nothing then is looked for again now, not in a few days
     tried = state.setdefault("tried", {}); added, left, broken = [], [], None; key_time = os.path.getmtime(KEY) if os.path.exists(KEY) else 0; soft = state.setdefault("small", {})
     lately = lambda e: not force and time.time() - RETRY < tried.get(e["id"], 0) > key_time; blurry = lambda e: small(e) and not (not force and time.time() - 4 * RETRY < soft.get(e["id"], 0) > key_time)
-    at = [0, 0]                                                              # how many games were looked at, and how many it will be: covers, then sharper ones, then wide pictures. Counted again before each part, as one changes the next
+    at = [0, 0]; turn = threading.Lock(); row = [0, False]                   # how many games were looked at, and how many it will be: covers, then sharper ones, then wide pictures. Counted again before each part, as one changes the next. row: how many times in a row a site couldn't be reached, and whether it ever went well
     def ahead(*parts): at[1] = max(at[1], at[0] + sum(parts)); far(*at)
-    def step(): at[0] += 1; at[1] = max(at); far(*at)
-    all_ = entries(); ahead(sum(1 for e in all_ if e["missing"] and not lately(e)), sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
-    for e in all_:
-        if not go(): break
-        if not e["missing"]: continue
-        if lately(e): left.append(e["name"]); continue
-        say(f"Looking for {e['name']}\u2026"); step()
-        try: first = find(e, True)[:3]; ok = any(put(e, m) for m in first) or any(put(e, m) for m in [m for m in find(e) if m not in first][:3])      # stops at the first one that works; all the stores only if the quick ones had nothing that could be used
-        except Offline as x: broken = x; left.append(e["name"]); continue
+    def step():
+        with turn: at[0] += 1; at[1] = max(at); far(*at)
+    place = {i: n for n, i in enumerate(first)}; soonest = lambda l: sorted(l, key=lambda e: place.get(e["id"], len(place)))
+    all_ = soonest(entries()); ahead(sum(1 for e in all_ if e["missing"] and not lately(e)), sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    left += [e["name"] for e in all_ if e["missing"] and lately(e)]; todo = [e for e in all_ if e["missing"] and not lately(e)]
+    def cover(e):
+        if not go() or row[0] > 2 * HANDS: left.append(e["name"]); return row[0] > 2 * HANDS and lost(e)      # there is no internet
+        say(f"Looking for {e['name']}\u2026"); step(); bare = e["missing"] - {"p"}
+        try:
+            ok = "p" in e["missing"] and any(put(e, m) for m in first_find(e)) and not bare      # stops at the first one that works
+            if not ok: l = find(e, True)[:3]; ok = any(put(e, m) for m in l) or any(put(e, m) for m in [m for m in find(e) if m not in l][:3])      # all the stores only if the quick ones had nothing that could be used
+            row[:] = 0, True
+        except Offline:
+            row[0] += 1; left.append(e["name"])
+            if e.get("now"): got(e); added.append(e["name"])
+            raise
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
-        if ok: added.append(e["name"]); tried.pop(e["id"], None)
+        if ok or e.get("now"): added.append(e["name"]); tried.pop(e["id"], None); e.get("now") and got(e)
         else: left.append(e["name"])
-        if e["id"] not in tried and (not ok or e["missing"] - {"p"}): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
-    added += tidy(say, None if added else all_); all_ = entries() if added else all_; had = len(added); ahead(sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
-    for e in all_:
-        if broken or not go(): break
-        if not blurry(e): continue
+        if e["id"] not in tried and (not (ok or e.get("now")) or bare): tried[e["id"]] = time.time()     # e.g. a logo that doesn't exist: don't ask every time
+    def lost(e): raise Offline("no internet")
+    def sharper(e):
+        if not go(): return
         say(f"Looking for a sharper {e['name']}\u2026"); step()
         try: ok = sharpen(e)
-        except Offline as x: broken = x; break
         except (OSError, GLib.Error) as x: print(e["name"], repr(x), file=sys.stderr); ok = False
-        if ok: added.append(e["name"]); soft.pop(e["id"], None)
+        if ok: added.append(e["name"]); soft.pop(e["id"], None); got(e)
         else: soft[e["id"]] = time.time()                                     # nothing larger: ask again in a month
-    if not broken and go(): all_ = entries() if len(added) > had else all_; ahead(sum(lacks_wide(e, force, state, key_time)[0] for e in all_)); widen(say, force, state, key_time, step, all_)
+    try:
+        try: steam_assets([int(i[1]) for e in todo if (i := re.fullmatch(r"(?:get)?steam:(\d{1,9})", e["id"]))])
+        except (Offline, ValueError, KeyError, TypeError): pass              # each is asked about on its own then
+        crew(cover, todo)
+    except Offline as x: broken = x
+    write(STATE, json.dumps(state, indent=1).encode())
+    added += tidy(say, None if added else all_); all_ = soonest(entries()) if added else all_; ahead(sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    if not (broken and not row[1]) and go():                                      # one site that is down doesn't keep the others from being asked; no internet at all does
+        try: crew(lambda part: part(), [lambda: widen(say, force, state, key_time, step, all_, got), lambda: crew(sharper, [e for e in all_ if blurry(e)])])      # side by side: a store that is slow with one of them doesn't hold up the other
+        except Offline as x: broken = x
     far(max(at), max(at)); write(STATE, json.dumps(state, indent=1).encode()); return added, left, broken
 
 CSS = b"""window, flowbox, scrolledwindow, viewport, dialog { background: #17181b; } * { color: #ddd; } button { background: #26292e; border: none; box-shadow: none; border-radius: 99px; padding: 4px 14px; text-shadow: none; transition: background-color 200ms ease-out; } button:hover { background: #464a52; transition: background-color 130ms ease-out; } button:hover label { color: #fff; } button:checked { background: #dfe2e7; } button:checked label { color: #111316; font-weight: bold; } stackswitcher button { margin: 0 4px; }
@@ -588,10 +656,14 @@ def window():
             d.destroy()
     return App()
 def told(force):
-    """For All Games, which shows a bar: a line for each step, {"say": what, "at": how many games so far, "of": how many}, and the answer as the last line."""
-    now = {"say": "", "at": 0, "of": 0}
-    def tell(**new): now.update(new); print(json.dumps(now), flush=True)
-    added, _, broken = auto(lambda t: tell(say=t), force, force, lambda done, of: tell(at=done, of=of)); print(json.dumps({"added": added, "without": [e["name"] for e in entries() if "p" in e["missing"]], "offline": bool(broken)}), flush=True)
+    """For All Games, which shows a bar: a line for each step, {"say": what, "at": how many games so far, "of": how many}, one for each picture that is there now, {"got": the game's number, "cover": its file or null for a wide picture}, and the answer as the last line. All Games may write a line first: the numbers of the games on the screen, which go first."""
+    now = {"say": "", "at": 0, "of": 0}; turn = threading.Lock(); first = []
+    def out(d):
+        with turn: print(json.dumps(d), flush=True)
+    def tell(**new): now.update(new); out(now)
+    try: first = json.loads(not sys.stdin.isatty() and sys.stdin.readline() or "[]")
+    except (ValueError, OSError, AttributeError): pass
+    added, _, broken = auto(lambda t: tell(say=t), force, force, lambda done, of: tell(at=done, of=of), lambda e, wide=False: out({"got": e["id"], "cover": None if wide else e.get("now")}), [i for i in first if isinstance(i, str)] if isinstance(first, list) else []); print(json.dumps({"added": added, "without": [e["name"] for e in entries() if "p" in e["missing"]], "offline": bool(broken)}), flush=True)
 if __name__ == "__main__":
     if sys.argv[1:] in (["--auto", "--progress"], ["--now", "--progress"]): told(sys.argv[1] == "--now")
     elif sys.argv[1:] == ["--auto"]:

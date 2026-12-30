@@ -148,6 +148,62 @@ class Platforms(unittest.TestCase):
             put(h + "/C/RetroArch-Win64/retroarch.exe"); self.assertIsNone(m.lacking(g["Block Hero"])); self.assertIn("Online Updater", m.trouble(g["Block Hero"])); self.assertTrue(all(x[2] in m.SITES for x in m.SYSTEMS.values()))
             m.keep_roms(h + "/D/ROMs"); self.assertEqual(m.rom_folder(), h + "/D/ROMs"); self.assertTrue(m.store("menu-x", 1)[0].startswith(m.DATA)); self.assertEqual(m.brief("D:/ROMs/nes"), "D:\\ROMs\\nes")
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(m.os.path, "isdir", lambda d: d in ("C:/", "D:/")): self.assertEqual(m.drives(), ["C:", "D:"])
+    def test_names(self):
+        """What a file's name says besides the title is left out, a game keeps the number it had, and two different translations stay apart."""
+        m = self.load("linux")
+        for n, want in (("Mother 3 (English translation).gba", "Mother 3"), ("Mother 3 (Japan) [T-En by Tomato v1.3].gba", "Mother 3"), ("Policenauts (Disc 1) (English translation).cue", "Policenauts"), ("0043 - Advance Wars (USA).gba", "Advance Wars"), ("Star Fox 64.z64", "Star Fox 64"), ("Legend of Zelda, The - A Link to the Past (USA).sfc", "The Legend of Zelda: A Link to the Past")): self.assertEqual(m.nice(n), want, n)
+        self.assertEqual(m.sought("Mother 3 (English translation)"), "Mother 3"); f = self.home + "/Games/ROMs/"
+        for n in ("gba/Moon Base (Japan).gba", "gba/Moon Base (Japan) (English translation).gba", "gba/Sea Quest (English translation).gba", "gba/Sea Quest (French translation).gba"): put(f + n, b"x")
+        with mock.patch.object(m, "USUAL_ROMS", [self.home + "/Games/ROMs"]): g = [x for x in self.games(m).values() if x.get("system") == "gba"]
+        self.assertEqual([x["file"] for x in g if x["name"] == "Moon Base"], [f + "gba/Moon Base (Japan) (English translation).gba"]); self.assertEqual(len([x for x in g if x["name"].startswith("Sea Quest")]), 2); self.assertEqual(len({x["id"] for x in g}), 3)
+    def test_boxes(self):
+        """A box is found although the collection writes the name another way, but never one with another number or of another game."""
+        a = self.load("linux", program="game-artwork"); there = ["Pokemon - Crystal Version (USA, Europe)", "Pokemon - FireRed Version (USA, Europe)", "Mother 3 (Japan)", "Mega Man 2 (USA)", "Mega Man (USA)"]
+        with mock.patch.object(a, "boxes", lambda s, more=False: [(n, n.casefold()) for n in there]):
+            for n, want in (("Pokemon Crystal (USA).gba", there[0]), ("Pokemon Fire Red.gba", there[1]), ("Mother 3 (English translation).gba", there[2]), ("Megaman 2.gba", there[3]), ("Mega Man 3.gba", None), ("Crystal.gba", None)): self.assertEqual([x["title"] for x in a.libretro({"system": "gba", "name": a.L.nice(n), "file": n})], [want] if want else [], n)
+    def test_every_drive(self):
+        """Games anywhere on a Windows drive, a stick and a memory card: found by what is in the files, and nothing else is taken for one. Away with the drive, away with its games."""
+        T = self.home + "/drives"; gba = bytes(0xb2) + b"\x96" + bytes(0x400); pe = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + bytes(200); W = T + "/Windows"; nes = b"NES\x1a" + bytes(0x6000)
+        put(W + "/Users/Me/Downloads/Sky Race (English translation).gba", gba); put(W + "/Games/Deep Cave/Deep Cave.exe", pe); put(W + "/Games/Deep Cave/Deep Cave_Data/level0"); put(W + "/Program Files (x86)/Tool/Tool.exe", pe)
+        for x in ("/Windows/System32/a.gba", "/ProgramData/b.gba", "/$Recycle.Bin/c.gba", "/Users/Me/AppData/Local/d.gba"): put(W + x, gba)
+        put(W + "/src/chair.3ds", b"MM"); put(W + "/src/README.md", b"# hi"); put(W + "/src/md/notes.md", b"# hi"); put(W + "/src/form.vb", b"Public Class")
+        put(T + "/Stick/a/b/c/Red Hero (USA).nes", nes); put(T + "/Card/Roms/PS/Long Road (Disc 1).cue", b"x"); put(T + "/Card/Roms/PS/Long Road (Disc 2).cue", b"x"); put(T + "/Card/Roms/GBA/Tiny Farm (USA).gba", b"x"); os.symlink(W, T + "/Stick/round")
+        import zipfile; os.makedirs(T + "/Stick/more")
+        with zipfile.ZipFile(T + "/Stick/more/Blue Hero (USA).zip", "w") as z: z.writestr("Blue Hero (USA).nes", nes)
+        with zipfile.ZipFile(T + "/Stick/more/holiday.zip", "w") as z: z.writestr("beach.jpg", b"x")
+        m = self.load("linux"); there = [T + "/Windows", T + "/Stick", T + "/Card"]
+        with mock.patch.object(m, "searched_places", lambda: there), mock.patch.object(m, "USUAL_ROMS", [self.home + "/Games/ROMs"]):
+            m.every_drive.mine = True; m.every_drive.busy = True; m.every_drive.found = {}
+            for d in there: b = m.comb(d, lambda both: None, there); m.every_drive.found[d] = {"games": b[0], "pcs": b[1], "free": m.free_on(d), "at": 1}
+            g = self.games(m); mine = {n for n, x in g.items() if str(x.get("file")).startswith(T)}; self.assertEqual(mine, {"Sky Race", "Deep Cave", "Red Hero", "Blue Hero", "Long Road", "Tiny Farm"})
+            self.assertEqual(m.reach(["flatpak", "run", "a.b", "x"], ["/away/n/a.nes"]), ["flatpak", "run", "--filesystem=/away/n", "a.b", "x"]); self.assertEqual(m.reach(["wine", "x"], ["/away/a"]), ["wine", "x"])
+            there.remove(T + "/Stick"); m.pc_folder.at = -99.; self.assertNotIn("Red Hero", self.games(m)); put(m.STATE, json.dumps({"drives": False})); m.pc_folder.at = -99.; self.assertNotIn("Sky Race", self.games(m))
+        says = {"blockdevices": [{"path": "/dev/a", "type": "disk", "size": 9 << 30, "children": [dict(path=f"/dev/a{n}", type="part", size=9 << 30, fstype=k, label=l, parttype=p, mountpoint=at) for n, k, l, p, at in ((1, "vfat", "SYSTEM", "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", None), (2, "ntfs", "Windows", "x", None), (3, "ext4", None, "x", "/"), (4, "ntfs", "Recovery", "x", None), (5, "swap", None, "x", None), (6, "BitLocker", None, "x", None))]}]}
+        with mock.patch.object(m.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(says))): self.assertEqual([x[0] for x in m.shut_drives()], ["/dev/a2", "/dev/a6"])
+    def test_greeting(self):
+        """The first start's sheets come: a setting for Windows' stores once had the same name as the mark that says whether they were shown, and no new user got covers or trailers. And no comment has swallowed the code after it."""
+        import ast, io, tokenize
+        for f in ("game-launcher", "game-artwork"):
+            text = open(f"{REPO}/bin/{f}", encoding="utf-8").read(); self.assertNotIn("self.ready = s.get", text)
+            for x in tokenize.generate_tokens(io.StringIO(text).readline):
+                w = x.string.lstrip("# ").split(" ") if x.type == tokenize.COMMENT and x.start[0] > 5 else []
+                for i in range(len(w)):
+                    rest = " ".join(w[i:])
+                    if "self." not in rest and "lambda" not in rest: break
+                    try: ast.parse(rest)
+                    except (SyntaxError, ValueError): continue
+                    self.fail(f"{f}:{x.start[0]}: {rest[:80]}")
+    def test_asking(self):
+        """One site that says "too many questions" is left alone, and the others go on; what several games need is asked for once."""
+        import urllib.error; m = self.load("linux"); asked = []
+        def pull(url, *a, **k):
+            asked.append(url)
+            if "wikidata" in url: raise urllib.error.HTTPError(url, 429, "Too many", {"Retry-After": "40"}, None)
+            return b'{"items": [{"type": "app", "id": 7, "name": "Star Miner"}]}', {}
+        with mock.patch.object(m, "pull", pull):
+            for _ in range(3): self.assertRaises(m.Later, m.ask, "data", x=1)
+            self.assertEqual(len(asked), 1); g = {"id": "gog:1", "name": "Star Miner\u2122", "group": "GOG"}; self.assertEqual([m.in_shop(g), m.in_shop(g)], [7, 7]); self.assertEqual(len(asked), 2)
+        done = []; self.assertRaises(ZeroDivisionError, m.crew, lambda n: done.append(1 // n), [2, 0, 1]); self.assertEqual(sorted(done), [0, 1])
     def test_pc_folder(self):
         """The folder PC among the ROMs: what can be played on each system, how it starts, and what is gone."""
         h = self.home; top = h + "/Games/ROMs/"; P = top + "PC/"; pe = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0"; dos = b"MZ" + bytes(100); elf = b"\x7fELF" + bytes(20)
