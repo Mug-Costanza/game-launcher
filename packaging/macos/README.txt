@@ -1,10 +1,8 @@
 All Games for Mac
 
-It needs GTK and Python from Homebrew (brew.sh). In Terminal:
+It works on macOS 11 or later, on Macs with an Apple or an Intel processor. Everything it needs is inside.
 
-    brew install gtk+3 pygobject3 adwaita-icon-theme python@3.14
-
-Then move All Games and Game Artwork to Applications and open them. Game Artwork finds missing covers and lets you swap any picture.
+Move All Games and Game Artwork to Applications, both of them, and open All Games. Game Artwork finds missing covers and lets you swap any picture; it works together with All Games.
 
 They aren't signed, so macOS stops them the first time: open System Settings > Privacy & Security and choose Open Anyway.
 

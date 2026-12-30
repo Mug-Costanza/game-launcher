@@ -33,7 +33,7 @@ While this repository is private and has no downloads, `./make-setup.sh` makes t
 | `systemd/` | The timer that looks for missing covers |
 | `install.sh`, `uninstall.sh` | Put it in place and take it away |
 | `package/` | The `.deb`'s description, menu entries and copyright note |
-| `packaging/windows/`, `packaging/macos/` | The Windows build, which runs on Linux with Wine (`build.py VERSION WORK OUT`), and the Mac package |
+| `packaging/windows/`, `packaging/macos/` | The Windows build, which runs on Linux with Wine, and the Mac build, which runs on a Mac; both are `build.py VERSION WORK OUT`. What the Mac app has inside is in `packaging/macos/packages.txt` |
 | `tests/test_platforms.py` | Which games are found and how they start on Linux, a Mac and Windows |
 | `make-setup.sh` | Makes `All-Games.deb` and the one-file setup |
 
