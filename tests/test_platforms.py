@@ -207,6 +207,25 @@ class Platforms(unittest.TestCase):
         for p in ["Launcher", *parts]: p == "Simple" or self.assertEqual(names["Simple"] & names[p] - {"recall"}, set(), p)
         for line in m.SHORT_MENU: self.assertGreater(text.count(f'"{line}"') + text.count(f'"{line}\\u2026"'), 1, line)
         self.assertEqual(m.in_short("One. Two is longer. " + "Three " * 60), "One. Two is longer."); long = m.in_short("word " * 90); self.assertTrue(len(long) < 235 and long.endswith("word\u2026"), long); self.assertEqual(m.in_short(""), "")
+    def test_web_games(self):
+        """Web games: which browser shows them, what a controller's keys become, that a page can ask for nothing else, the line to the browser, and that the cloud services are gone, also from an older list."""
+        import re, socket, struct, threading, types; m = self.load("linux"); text = open(f"{REPO}/bin/game-launcher", encoding="utf-8").read(); self.assertNotIn("play.geforcenow.com", text)
+        with tempfile.TemporaryDirectory() as d:
+            m.OFFERS = d + "/offers.json"; one = {"id": "offer:web:known.wordle", "name": "Wordle", "page": "https://x.org/", "web": True, "row": "Well-known web games"}; json.dump({"games": [one, {**one, "id": "offer:web:known.gfn", "name": "GeForce NOW", "row": "Play in the cloud"}]}, open(m.OFFERS, "w")); self.assertEqual([g["name"] for g in m.offers()], ["Wordle"])
+            have = {}; m.shutil = types.SimpleNamespace(**{**vars(m.shutil), "which": have.get}); m.installed = lambda a: a in have; real = d + "/firefox"; open(real, "wb").write(b"x" * 9000); snap = d + "/chromium-browser"; open(snap, "w").write("#!/bin/sh\nexec /snap/bin/chromium \"$@\"\n")
+            self.assertIsNone(m.web_browser()); have["firefox"] = real; self.assertEqual(m.web_browser(), ([real], m.WEB_HOME + "/firefox", False)); have.update({"flatpak": "/usr/bin/flatpak", "org.chromium.Chromium": 1}); self.assertEqual(m.web_browser(), (["flatpak", "run", "org.chromium.Chromium"], m.HOME + "/.var/app/org.chromium.Chromium/all-games", True))
+            have["chromium-browser"] = snap; self.assertEqual(m.web_browser(), ([snap], m.HOME + "/snap/chromium/common/all-games", True)); m.WEB_HOME = d
+            said = []; g = m.WebGame({"id": "own:a", "name": "A"}, "https://x.org/", False, None); g.main = "one"; g.line = types.SimpleNamespace(ask=lambda what, on=None, **k: said.append((what, on, k))); pages = {"one": "T1", "two": "T2"}
+            g.does("one", pages, "k", "Up", True); self.assertEqual((said[-1][0], said[-1][2]["type"], said[-1][2]["key"], said[-1][2]["windowsVirtualKeyCode"]), ("Input.dispatchKeyEvent", "rawKeyDown", "ArrowUp", 38)); g.does("one", pages, "c", "Q"); self.assertEqual([(k["type"], k["key"], k["modifiers"]) for _, _, k in said[-2:]], [("keyDown", "Q", 8), ("keyUp", "Q", 8)])
+            g.does("two", pages, "x"); self.assertEqual(said[-1][::2], ("Target.closeTarget", {"targetId": "T2"})); g.does("one", pages, "x"); self.assertEqual(said[-1][0], "Browser.close"); n = len(said); [g.does("one", pages, *a) for a in (("k", "F4", True), ("k", None, True), ("c", "two"), ("s", "other"), ("Browser.close",))]; self.assertEqual(len(said), n); g.does("one", pages, "s", "keys"); self.assertEqual(g.ways(), {"own:a": "keys"})
+        for row in ("LOW", "HIGH"): self.assertEqual(len(json.loads(re.search(row + r' = ("(?:[^"\\]|\\.)*")', m.WEB_PAD)[1])), 48, row)
+        s = socket.create_server(("127.0.0.1", 0)); port = s.getsockname()[1]; got = []
+        def browser():
+            c, _ = s.accept(); c.recv(4096); b = json.dumps({"webSocketDebuggerUrl": f"ws://127.0.0.1:{port}/devtools/browser/1"}).encode(); c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(b) + b); c.close(); c, _ = s.accept(); c.recv(4096); c.sendall(b"HTTP/1.1 101 Switching Protocols\r\n\r\n\x01\x06{\"a\": "); c.sendall(b"\x89\x00\x80\x02" + b"1}"); long = json.dumps({"b": "x" * 70000}).encode(); c.sendall(b"\x81\x7f" + struct.pack(">Q", len(long)) + long); f = c.makefile("rb")
+            for _ in range(3): a, n = f.read(2); n &= 127; n = struct.unpack(">H", f.read(2))[0] if n == 126 else struct.unpack(">Q", f.read(8))[0] if n == 127 else n; mask = f.read(4); got.append((a & 15, bytes(x ^ mask[i % 4] for i, x in enumerate(f.read(n)))))
+            c.close()
+        t = threading.Thread(target=browser, daemon=True); t.start(); l = m.Line(port); self.assertEqual(l.news(), {"a": 1}); self.assertEqual(len(l.news()["b"]), 70000); l.ask("Page.enable", "s1"); l.ask("Page.navigate", url="y" * 300); t.join(5); self.assertRaises(OSError, l.news); l.close(); s.close()
+        self.assertEqual(got[0], (10, b"")); self.assertEqual(json.loads(got[1][1]), {"id": 1, "method": "Page.enable", "params": {}, "sessionId": "s1"}); self.assertEqual(json.loads(got[2][1])["params"]["url"], "y" * 300)
     def test_asking(self):
         """One site that says "too many questions" is left alone, and the others go on; what several games need is asked for once."""
         import urllib.error; m = self.load("linux"); asked = []

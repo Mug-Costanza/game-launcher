@@ -302,7 +302,7 @@ if SYS == "win" and sys.stderr is None:                                       # 
     except OSError: pass
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0")
-import cairo, collections, colorsys, datetime, functools, hashlib, itertools, random, shlex, shutil, stat, tempfile, unicodedata, urllib.parse
+import cairo, collections, colorsys, datetime, functools, hashlib, itertools, random, shlex, shutil, socket, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango, PangoCairo
 if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.repository import GdkX11
 if SYS == "linux": getattr(ctypes.CDLL(None), "mallopt", lambda *a: 0)(-8, 2)                  # M_ARENA_MAX: or each thread that reads pictures gets a heap of its own, and what is free in one is of no use to the others; about 19 MB less once a view with many covers was open
@@ -510,6 +510,7 @@ def offers():
         try:
             f = offer_art(o["id"]); get = o.get("get") if has_steam() else None; row = o.get("row") or "From " + (o.get("from") or "other stores"); t = o.get("until")
             if t and t < time.time(): continue                               # Epic's free game of last week
+            if row == "Play in the cloud": continue                          # Xbox Cloud Gaming and the like, in a list from before 1.1.9
             if t: d = datetime.datetime.fromtimestamp(t); row += f" until {d:%A}, {d:%B} {d.day}"
             yield game(o["id"], o["name"], DEALS if o.get("deal") else WEB if o.get("web") else DEMOS if o.get("demo") else FREE, steam_link(f"steam://install/{get}") if get else [], f if os.path.basename(f) in own_pictures(OFFER_ART) else None, page=o["page"], get=get, source=o.get("from", ""), row=row, rank=n, banner=o.get("wide"), look=o.get("look") if isinstance(o.get("look"), int) else None, **({"price": o["price"]} if isinstance(o.get("price"), str) else {}), **({"tag": tuple(o["tag"]), "also": str(o.get("also") or "")} if isinstance(o.get("tag"), list) and len(o["tag"]) == 3 else {}), **({"rate": o["rate"]} if isinstance(o.get("rate"), int) else {}), **({"age": o["age"]} if isinstance(o.get("age"), int) and not isinstance(o.get("age"), bool) else {}))      # row: the heading it stands under, as on a store's page; rank: the store's own order
         except (KeyError, TypeError): continue
@@ -624,8 +625,6 @@ def find_offers(owned=()):
         """Web games that most people have heard of, each on its own website. No list of those can be asked, so they are named here; choosing one opens it alone, filling the screen. The picture is the one its site names for itself; a site that answers no program (agar.io) or names none has just its name."""
         for k, name, page, pic in (("wordle", "Wordle", "https://www.nytimes.com/games/wordle/index.html", 1), ("connections", "Connections", "https://www.nytimes.com/games/connections", 1), ("2048", "2048", "https://play2048.co/", 1), ("tetris", "Tetris", "https://tetris.com/play-tetris", 1), ("agar", "Agar.io", "https://agar.io/", 0), ("slither", "Slither.io", "https://slither.io/", 0), ("paper2", "Paper.io 2", "https://paper-io.com/", 1), ("krunker", "Krunker", "https://krunker.io/", 1), ("venge", "Venge.io", "https://venge.io/", 1), ("skribbl", "skribbl.io", "https://skribbl.io/", 1), ("gartic", "Gartic Phone", "https://garticphone.com/", 1), ("quickdraw", "Quick, Draw!", "https://quickdraw.withgoogle.com/", 1), ("cookie", "Cookie Clicker", "https://orteil.dashnet.org/cookieclicker/", 0), ("alchemy2", "Little Alchemy 2", "https://littlealchemy2.com/", 1), ("linerider", "Line Rider", "https://www.linerider.com/", 1), ("slowroads", "Slow Roads", "https://slowroads.io/", 1), ("minesweeper", "Minesweeper Online", "https://minesweeper.online/", 1), ("lichess", "Lichess", "https://lichess.org/", 1), ("chess", "Chess.com", "https://www.chess.com/play/computer", 1)):
             add("offer:web:known." + k, name, page, None, row="Well-known web games", web=True, **({"shot": page} if pic else {}), **{"from": urllib.parse.urlsplit(page).netloc.removeprefix("www.")})
-        for k, name, page, who in (("xcloud", "Xbox Cloud Gaming", "https://www.xbox.com/en-US/play", "Xbox"), ("gfn", "GeForce NOW", "https://play.geforcenow.com/", "NVIDIA"), ("luna", "Amazon Luna", "https://luna.amazon.com/", "Amazon")):      # games that run on the service's computers and are shown here: each opens alone, filling the screen, and asks for its own account there
-            add("offer:web:known." + k, name, page, None, row="Play in the cloud", web=True, shot=page, **{"from": who})
     def gamejolt():
         """Game Jolt's popular games that cost nothing and run on this system, as its own front page lists them. Its rating says who a game is for: all ages, teens, or adults."""
         for page in range(1, 9 if SYS == "mac" else 4):                       # few of them run on a Mac
@@ -8466,6 +8465,253 @@ def app_browser():
     except (OSError, TypeError): pass
     found += [f"{os.environ.get(v, '')}/Microsoft/Edge/Application/msedge.exe" for v in ("ProgramFiles(x86)", "ProgramFiles")]
     return next((x for x in found if x and os.path.basename(x).lower() in kinds and os.path.isfile(x)), None)
+# --- web games: each in a window of its own that fills the screen, without tabs or an address bar, in a browser that is here already but with settings and sign-ins of its own. All Games keeps a line to it, for the controller: a pointer, keys, and letters to choose.
+WEB_HOME = DATA + "/web"; WEB_WAYS = ("mouse", "keys", "own")
+WEB_BROWSERS = {"linux": ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi"),
+                "mac": tuple(f"/Applications/{n}.app/Contents/MacOS/{n}" for n in ("Google Chrome", "Chromium", "Brave Browser", "Microsoft Edge", "Vivaldi"))}
+WEB_APPS = "com.google.Chrome", "org.chromium.Chromium", "com.brave.Browser", "com.microsoft.Edge", "com.vivaldi.Vivaldi", "io.github.ungoogled_software.ungoogled_chromium"
+def snap_of(f):
+    """The Snap a program is from, or None. Ubuntu's own /usr/bin/firefox and chromium-browser are only scripts that start one."""
+    try: b = os.path.realpath(f) == "/usr/bin/snap" or f.startswith("/snap/") or os.path.getsize(f) < 8192 and b"/snap/bin/" in read_bytes(f)
+    except (OSError, TypeError): return None
+    return ("firefox" if "firefox" in os.path.basename(f) else "chromium") if b else None
+def web_browser():
+    """([command], the folder for its settings, is it one of Chrome's kind), or None. Firefox can fill the screen as well, but has no line to All Games. A Flatpak and a Snap may only write in folders of their own."""
+    if SYS == "win": b = app_browser(); return ([b], WEB_HOME + "/chrome", True) if b else None
+    if SYS == "mac": b = next((x for x in WEB_BROWSERS[SYS] if os.path.isfile(x)), None); return ([b], WEB_HOME + "/chrome", True) if b else None
+    def own(f, name, kind): s = snap_of(f); return [f], f"{HOME}/snap/{s}/common/all-games" if s else f"{WEB_HOME}/{name}", kind
+    apps = lambda l, kind: next(((["flatpak", "run", a], f"{HOME}/.var/app/{a}/all-games", kind) for a in l if installed(a) and shutil.which("flatpak")), None)
+    b = next(filter(None, map(shutil.which, WEB_BROWSERS[SYS])), None)
+    if b: return own(b, "chrome", True)
+    a = apps(WEB_APPS, True)
+    if a: return a
+    b = shutil.which("firefox") or shutil.which("librewolf"); return own(b, "firefox", False) if b else apps(("org.mozilla.firefox", "io.gitlab.librewolf-community"), False)
+def web_key(k):
+    """What the browser wants to know about a key: its name, its place, its number, and what it writes."""
+    named = {"Up": ("ArrowUp", "ArrowUp", 38, ""), "Down": ("ArrowDown", "ArrowDown", 40, ""), "Left": ("ArrowLeft", "ArrowLeft", 37, ""), "Right": ("ArrowRight", "ArrowRight", 39, ""), "Enter": ("Enter", "Enter", 13, "\r"), "Escape": ("Escape", "Escape", 27, ""), "Space": (" ", "Space", 32, " "), "Shift": ("Shift", "ShiftLeft", 16, ""), "Backspace": ("Backspace", "Backspace", 8, "")}
+    if k in named: return named[k]
+    if not isinstance(k, str) or len(k) != 1 or not k.isprintable(): return None
+    return named["Space"] if k == " " else (k, "Key" + k.upper(), ord(k.upper()), k) if k.isascii() and k.isalpha() else (k, "Digit" + k, ord(k), k) if k in "0123456789" else (k, "", 0, k)
+class Line:
+    """A line to the web browser that All Games started, on this computer only: the browser's own DevTools, over a WebSocket."""
+    def __init__(self, port, wait=5.):
+        import base64, http.client
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=wait); c.request("GET", "/json/version"); at = urllib.parse.urlsplit(json.loads(c.getresponse().read(1 << 20))["webSocketDebuggerUrl"]); c.close()
+        self.n = 0; self.lock = threading.Lock(); self.rest = b""; s = self.s = socket.create_connection(("127.0.0.1", port), wait)
+        s.sendall(f"GET {at.path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        while b"\r\n\r\n" not in self.rest: self.more()
+        head, _, self.rest = self.rest.partition(b"\r\n\r\n")
+        if b" 101 " not in head.split(b"\r\n")[0] + b" ": raise OSError("the browser didn't answer")
+        s.settimeout(None)
+    def more(self):
+        b = self.s.recv(1 << 16)
+        if not b: raise OSError("the browser was closed")
+        self.rest += b
+    def take(self, n):
+        while len(self.rest) < n: self.more()
+        b, self.rest = self.rest[:n], self.rest[n:]; return b
+    def frame(self, kind, b):
+        n = len(b); size_ = bytes([0x80 | n]) if n < 126 else b"\xfe" + struct.pack(">H", n) if n < 65536 else b"\xff" + struct.pack(">Q", n); mask = os.urandom(4); long = (mask * (n // 4 + 1))[:n]
+        with self.lock: self.s.sendall(bytes([0x80 | kind]) + size_ + mask + (int.from_bytes(b, "big") ^ int.from_bytes(long, "big")).to_bytes(n, "big"))
+    def ask(self, what, on=None, **more): self.n += 1; self.frame(1, json.dumps({"id": self.n, "method": what, "params": more, **({"sessionId": on} if on else {})}).encode()); return self.n      # nothing here waits for an answer
+    def news(self):
+        """The next thing the browser says."""
+        whole = b""
+        while True:
+            a, b = self.take(2); n = b & 127; n = struct.unpack(">H", self.take(2))[0] if n == 126 else struct.unpack(">Q", self.take(8))[0] if n == 127 else n; d = self.take(n); kind = a & 15
+            if kind == 8: raise OSError("the browser was closed")
+            if kind == 9: self.frame(10, d); continue
+            if kind == 10: continue
+            whole += d
+            if a & 128: return json.loads(whole.decode("utf-8", "replace"))
+    def close(self):
+        try: self.s.close()
+        except OSError: pass
+class WebGame:
+    """One web game, from its start to when its window is closed. over(how) comes at the end: "closed", or "no" when no browser could show it."""
+    def __init__(self, g, page, pad, over, old=None): self.old = old; self.g = g; self.page = page; self.pad = pad; self.over = over; self.line = self.p = None; self.main = None; self.gone = False; self.thread = threading.Thread(target=self.run, daemon=True)
+    def ways(self):
+        try: d = json.load(open(WEB_HOME + "/ways.json", encoding="utf-8")); return {k: v for k, v in d.items() if v in WEB_WAYS} if isinstance(d, dict) else {}
+        except (OSError, ValueError, TypeError): return {}
+    def run(self):
+        how = "no"; self.old and self.old.thread.join(10); self.old = None      # one at a time
+        try:
+            b = web_browser()
+            if b: how = self.show(*b)
+        except Exception as e: print("web game:", repr(e), file=sys.stderr)
+        GLib.idle_add(lambda: self.over(self, how) and False)
+    def show(self, cmd, home, chrome):
+        import html; os.makedirs(WEB_HOME, mode=0o700, exist_ok=True); os.makedirs(home, mode=0o700, exist_ok=True); quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not chrome:
+            with open(home + "/user.js", "w", encoding="utf-8") as o: o.write("".join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in {"browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False, "browser.startup.homepage_override.mstone": "ignore", "datareporting.policy.dataSubmissionEnabled": False, "browser.preonboarding.enabled": False, "termsofuse.bypassNotification": True, "signon.rememberSignons": False, "browser.sessionstore.resume_from_crash": False, "full-screen-api.warning.timeout": 0, "permissions.default.desktop-notification": 2}.items()))
+            self.p = subprocess.Popen([*cmd, "--new-instance", "--profile", home, "--kiosk", self.page], **quiet); at = time.monotonic(); self.p.wait(); return "closed" if time.monotonic() - at > 3 or self.gone else "no"
+        f = home + "/Default/Preferences"
+        if not os.path.exists(f):                                             # no questions over the game that a controller couldn't answer
+            os.makedirs(home + "/Default", mode=0o700, exist_ok=True)
+            with open(f, "w", encoding="utf-8") as o: json.dump({"credentials_enable_service": False, "profile": {"password_manager_enabled": False, "default_content_setting_values": {"notifications": 2, "geolocation": 2}}, "translate": {"enabled": False}}, o)
+        self.clear(home)
+        with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+        with open(home + "/line", "w") as o: o.write(str(port))
+        self.p = subprocess.Popen([*cmd, "--user-data-dir=" + os.path.normpath(home), f"--remote-debugging-port={port}", "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--noerrdialogs", "--disable-features=Translate,DefaultBrowserPromptRefresh", *(["--password-store=basic"] if SYS == "linux" else []), "--kiosk", "--app=data:text/html," + urllib.parse.quote(f"<title>{html.escape(self.g['name'])}</title><body style='background:#17181b'>")], **quiet); at = time.monotonic()
+        while self.p.poll() is None and not self.gone and time.monotonic() - at < 20:
+            try: self.line = Line(port); break
+            except (OSError, ValueError, KeyError): time.sleep(.1)
+        if self.line:
+            try: self.serve()
+            except (OSError, ValueError) as e: self.gone or "closed" in str(e) or print("web game:", repr(e), file=sys.stderr)
+            self.line.close()
+            try: self.p.wait(6)
+            except subprocess.TimeoutExpired: self.p.terminate()
+        else: self.p.poll() is None and self.p.terminate(); return "closed" if self.gone else "no"
+        try: os.remove(home + "/line")
+        except OSError: pass
+        return "closed"
+    def clear(self, home):
+        """A web game from before All Games was last closed may still be open: the browser would only hand this one over to it."""
+        try: l = Line(int(open(home + "/line").read()), 1.); l.ask("Browser.close"); l.s.settimeout(4)
+        except (OSError, ValueError, KeyError): return
+        try:
+            while True: l.news()
+        except (OSError, ValueError): l.close(); time.sleep(.3)
+    def serve(self):
+        l = self.line; token = "_" + os.urandom(12).hex(); wire = "_" + os.urandom(12).hex(); follow = dict(autoAttach=True, waitForDebuggerOnStart=True, flatten=True); l.ask("Target.setAutoAttach", **follow); pages = {}; others = set()      # every window and frame that opens waits until it has its part
+        while True:
+            m = l.news(); d = m.get("params") or {}; on = m.get("sessionId"); what = m.get("method")
+            if what == "Target.attachedToTarget":
+                s, i = d["sessionId"], d["targetInfo"]
+                if i["type"] in ("page", "iframe"):
+                    main = i["type"] == "page" and self.main is None
+                    if i["type"] == "page": pages[s] = i["targetId"]; self.main = self.main or s
+                    c = {"token": token, "wire": wire, "name": self.g["name"], "mode": self.ways().get(self.g["id"], ""), "first": main, "known": self.pad, "close": "Close the game" if main else "Back to the game", "leave": "\u2318Q" if SYS == "mac" else "Alt+F4"}
+                    l.ask("Page.enable", s); l.ask("Runtime.enable", s); l.ask("Runtime.addBinding", s, name=wire); l.ask("Page.addScriptToEvaluateOnNewDocument", s, source=WEB_PAD.replace("CONFIG", json.dumps(c), 1), runImmediately=True); l.ask("Target.setAutoAttach", s, **follow); main and l.ask("Page.navigate", s, url=self.page)
+                    if i["type"] == "page" and not main: others.add(l.ask("Browser.getWindowForTarget", targetId=i["targetId"]))
+                l.ask("Runtime.runIfWaitingForDebugger", s)
+            elif m.get("id") in others and (m.get("result") or {}).get("windowId"): others.discard(m["id"]); l.ask("Browser.setWindowBounds", windowId=m["result"]["windowId"], bounds={"windowState": "fullscreen"})      # another window that the game opens fills the screen like the first
+            elif what == "Target.detachedFromTarget": pages.pop(d.get("sessionId"), None)
+            elif what == "Page.javascriptDialogOpening" and d.get("type") == "beforeunload": l.ask("Page.handleJavaScriptDialog", on, accept=True)      # "Leave site?": yes
+            elif what == "Runtime.bindingCalled" and d.get("name") == wire and on in pages:
+                try: self.does(on, pages, *json.loads(d.get("payload") or ""))
+                except (ValueError, TypeError, KeyError): pass
+    def does(self, on, pages, what, *a):
+        """What the part in the page asks for: only what a mouse and a keyboard could do there, and to close the window."""
+        l = self.line; ints = lambda v: [max(-10 ** 7, min(10 ** 7, int(x))) for x in v]
+        if what == "m": x, y = ints(a[:2]); l.ask("Input.dispatchMouseEvent", on, type="mouseMoved", x=x, y=y, button="left" if a[2] == "left" else "none", buttons=int(a[2] == "left"))
+        elif what in ("d", "u"): x, y = ints(a[:2]); b = "right" if a[2] == "right" else "left"; l.ask("Input.dispatchMouseEvent", on, type="mousePressed" if what == "d" else "mouseReleased", x=x, y=y, button=b, buttons=(2 if b == "right" else 1) * (what == "d"), clickCount=1)
+        elif what == "w": x, y, dx, dy = ints(a[:4]); l.ask("Input.dispatchMouseEvent", on, type="mouseWheel", x=x, y=y, deltaX=dx, deltaY=dy)
+        elif what in ("k", "c"):
+            k = web_key(a[0]); up = what == "c" and len(a[0]) == 1 and a[0].isupper()
+            for down in ((True, False) if what == "c" else (bool(a[1]),)) if k else (): l.ask("Input.dispatchKeyEvent", on, type="keyUp" if not down else "keyDown" if k[3] else "rawKeyDown", key=k[0], code=k[1], windowsVirtualKeyCode=k[2], modifiers=8 * up, **({"text": k[3]} if down and k[3] else {}))
+        elif what == "s" and a[0] in WEB_WAYS:
+            w = self.ways() | {self.g["id"]: a[0]}
+            with open(WEB_HOME + "/ways.json.new", "w", encoding="utf-8") as o: json.dump(w, o)
+            os.replace(WEB_HOME + "/ways.json.new", WEB_HOME + "/ways.json")
+        elif what == "x": l.ask("Browser.close") if on == self.main else l.ask("Target.closeTarget", targetId=pages[on])
+    def stop(self):
+        self.gone = True
+        try: self.line.ask("Browser.close") if self.line else self.p and self.p.terminate()
+        except OSError: pass
+WEB_PAD = r"""(() => {
+  // Runs in every frame of a web game before the game does. C: what All Games says about it. The browser gave this window a wire to All Games, which the page doesn't get to see.
+  const C = CONFIG, T = C.token, wire = window[C.wire], first = window === window.top, real = Navigator.prototype.getGamepads; if (window[T]) return;
+  Object.defineProperty(window, T, {value: 1}); try { delete window[C.wire] } catch {}
+  const send = (...m) => wire && wire(JSON.stringify(m)), post = (w, m) => w.postMessage({[T]: m}, "*"), tell = (...m) => first ? hear(m) : post(window.top, m), all = m => { for (let i = 0; i < window.length; i++) post(window[i], m) };
+  let quiet = false, calls = 0, since = 0, told = false, bare = false, sheet;
+  const pads = () => Array.from(real ? real.call(navigator) : []).filter(p => p && p.connected);
+  // The page sees a controller at rest while the controller is a mouse or keys, or writes
+  const still = p => p && ({id: p.id, index: p.index, connected: p.connected, mapping: p.mapping, timestamp: p.timestamp, axes: p.axes.map(() => 0), buttons: p.buttons.map(() => ({pressed: false, touched: false, value: 0})), vibrationActuator: p.vibrationActuator});
+  if (real) Object.defineProperty(Navigator.prototype, "getGamepads", {configurable: true, enumerable: true, writable: true, value: {getGamepads() {
+    const t = performance.now(); if (t > since + 2000) { since = t; calls = 0 } if (++calls > 25 && !told) { told = true; tell("reads") }      // a game asks many times a second; whoever asks once only wants to know the computer
+    const l = Array.from(real.call(navigator)); return quiet ? l.map(still) : l }}.getGamepads});
+  const hush = m => { quiet = m[1]; if (m[2] !== bare) { bare = m[2]; try { sheet = sheet || new CSSStyleSheet(); sheet.replaceSync(bare ? "* { cursor: none !important }" : ""); if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet] } catch {} } all(m) };
+  const writes = e => !!e && (e.isContentEditable || !e.readOnly && !e.disabled && (e.tagName === "TEXTAREA" || e.tagName === "INPUT" && !/^(button|checkbox|radio|range|color|file|image|submit|reset|hidden)$/.test(e.type)));
+  const inside = () => { let e = document.activeElement; while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement; return e };
+  const field = () => { const e = inside(); if (writes(e)) { const r = e.getBoundingClientRect(); tell("write", first ? (r.top + r.bottom) / 2 / innerHeight : 0) } };
+  addEventListener("message", e => { const m = e.data && typeof e.data === "object" && e.data[T]; if (Array.isArray(m)) { e.stopImmediatePropagation(); hear(m, e.source) } }, true);
+  addEventListener("focusin", field, true); addEventListener("click", e => e.isTrusted && field(), true); addEventListener("focusout", () => setTimeout(() => writes(inside()) || tell("written"), 60), true);
+  function hear(m, from) {
+    if (m[0] === "quiet") return hush(m);
+    if (!first) return;
+    if (m[0] === "hello") from && post(from, ["quiet", quiet, bare]);
+    else if (m[0] === "reads") own = true;
+    else if (m[0] === "write") { if (!open && performance.now() - used < 1200) { low = m[1] > .5; byField = true; show("keys") } }
+    else if (m[0] === "written") { if (open === "keys" && byField) show("") }
+  }
+  if (!first) { tell("hello"); return }
+
+  // --- the window's own frame: the pointer, the keyboard, the menu
+  let own = false, mode = C.mode, open = "", used = -9999, low = false, byField = false, x = innerWidth / 2, y = innerHeight / 2, mx = x, my = y, lx = 0, ly = 0, seen = false, greeted = false, was = [], last = 0, viewAt = 0, caps = false, at = [1, 5], row = 0, next = 0, going = "", closed = false;
+  let host, root, arrow, board, menu, note, pill, noteOff; const held = new Set(), down = new Set();
+  const how = () => mode || (own ? "own" : "mouse");
+  const el = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e };
+  const CARD = "position:absolute;left:50%;transform:translateX(-50%);background:#202226;color:#f2f3f5;border:1px solid #3a3e46;border-radius:14px;box-shadow:0 12px 50px #000b;font-family:Inter,Ubuntu,'Segoe UI',system-ui,sans-serif;";
+  const LOW = "1234567890-=qwertyuiop/\\asdfghjkl:'\"zxcvbnm,.@!?", HIGH = "!@#$%^&*()_+QWERTYUIOP[]ASDFGHJKL;{}ZXCVBNM<>~`|", LAST = [["Shift", 2], ["Space", 4], ["Delete", 2], ["Enter", 2], ["Done", 2]];
+  const N = () => { const i = pads().map(p => p.id).join(" "); return /054c|sony|dualsense|dualshock|playstation/i.test(i) ? {a: "\u2715", b: "\u25cb", x: "\u25a1", y: "\u25b3", lb: "L1", start: "Options", view: "Share"} : /057e|nintendo|joy-con/i.test(i) ? {a: "B", b: "A", x: "Y", y: "X", lb: "L", start: "+", view: "\u2212"} : {a: "A", b: "B", x: "X", y: "Y", lb: "LB", start: "Menu", view: "View"} };
+  const NAMES = () => [["mouse", "Controller as a mouse", `Left stick moves the pointer, ${N().a} clicks`], ["keys", "Controller as a keyboard", "Left stick is WASD, the cross is the arrow keys"], ["own", "Controller for the game itself", "For games that know controllers"]];
+  function build() {
+    if (host && host.isConnected) return true;
+    if (!document.documentElement) return false;
+    if (!host) {
+      host = el("div", "all:initial;display:block;position:fixed;inset:0;width:auto;height:auto;margin:0;padding:0;border:0;background:none;pointer-events:none;overflow:visible;z-index:2147483647;color-scheme:dark"); host.setAttribute("popover", "manual"); root = host.attachShadow({mode: "closed"});
+      arrow = el("div", "position:absolute;left:0;top:0;display:none;filter:drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000)"); arrow.append(el("div", "width:26px;height:34px;background:#fff;clip-path:polygon(0 0,0 82%,24% 64%,42% 100%,58% 92%,41% 58%,74% 58%)"));
+      board = el("div", CARD + "display:none;padding:14px;width:min(900px,94vw);box-sizing:border-box;grid-template-columns:repeat(12,1fr);gap:6px"); menu = el("div", CARD + "display:none;top:50%;transform:translate(-50%,-50%);padding:22px;width:min(520px,90vw);box-sizing:border-box");
+      note = el("div", CARD + "display:none;bottom:34px;padding:12px 20px;font-size:17px;max-width:90vw;box-sizing:border-box;text-align:center"); pill = el("div", CARD + "display:none;top:12px;padding:12px 22px;font-size:17px;font-weight:600;pointer-events:auto;cursor:pointer", "\u2715  " + C.close); pill.addEventListener("click", e => { if (e.isTrusted) { e.stopPropagation(); send("x") } });
+      root.append(board, menu, note, pill, arrow);
+    }
+    document.documentElement.append(host); raise(); return true;
+  }
+  const raise = () => { try { host.matches(":popover-open") && host.hidePopover(); host.showPopover() } catch {} };      // above everything, also what the page itself put on top since
+  const tellAll = (text, ms) => { if (!build()) return; note.textContent = text; note.style.display = "block"; clearTimeout(noteOff); noteOff = setTimeout(() => note.style.display = "none", ms) };
+  const KEY = "display:flex;align-items:center;justify-content:center;height:46px;border-radius:9px;font-size:18px;box-sizing:border-box;", lit = on => on ? "background:#33507a;box-shadow:inset 0 0 0 2px #8fc7ff;" : "background:#2f3339;";
+  function draw() {
+    board.style.display = open === "keys" ? "grid" : "none"; menu.style.display = open === "menu" ? "block" : "none";
+    if (open === "keys") {
+      board.style.top = low ? "20px" : "auto"; board.style.bottom = low ? "auto" : "20px"; const n_ = N(), l = [...(caps ? HIGH : LOW)].map((c, i) => el("div", KEY + lit(at[0] === (i / 12 | 0) && at[1] === i % 12), c)); let n = 0;
+      for (const [name, w] of LAST) { l.push(el("div", KEY + `grid-column:span ${w};font-size:16px;` + lit(at[0] === 4 && at[1] >= n && at[1] < n + w || name === "Shift" && caps), name)); n += w }
+      l.push(el("div", "grid-column:1/-1;font-size:14px;color:#a7adb7;padding-top:4px", `${n_.a} type  \u00b7  ${n_.x} delete  \u00b7  ${n_.y} space  \u00b7  ${n_.lb} capitals  \u00b7  ${n_.start} Enter  \u00b7  ${n_.b} close`)); board.replaceChildren(...l);
+    }
+    if (open === "menu") menu.replaceChildren(el("div", "font-size:22px;font-weight:700;margin-bottom:14px", C.name), ...items().map(([t, s], i) => { const e = el("div", "border-radius:10px;padding:11px 15px;margin-top:6px;" + (i === row ? lit(true) : "background:#26292e;")); e.append(el("div", "font-size:17px;font-weight:600", t)); if (s) e.append(el("div", "font-size:14px;color:#c9ccd1;margin-top:2px", s)); return e }));
+  }
+  const items = () => [["Keep playing", "", () => show("")], ["Type something", "Opens the keyboard", () => { byField = false; low = false; show("keys") }],
+    ...NAMES().map(([k, t, s]) => [t + (how() === k ? "  \u2713" : ""), s, () => { mode = k; send("s", k); show("") }]), [C.close, "", () => { closed = true; show(""); send("x") }]];
+  function show(what) { if (!build()) return; open = what; if (what) { letGo(); note.style.display = "none"; raise() } if (what === "menu") row = 0; if (what === "keys") { caps = false; at = [1, 5] } draw() }
+  const key = (k, on) => { if (on !== held.has(k)) { on ? held.add(k) : held.delete(k); send("k", k, on) } }, tap = k => { send("k", k, true); send("k", k, false) };
+  const button = (b, on) => { if (on !== down.has(b)) { on ? down.add(b) : down.delete(b); send(on ? "d" : "u", Math.round(x), Math.round(y), b); if (!on) setTimeout(raise, 200) } };
+  const letGo = () => { for (const k of [...held]) key(k, false); for (const b of [...down]) button(b, false) };
+  const bent = v => { const a = Math.abs(v); return a < .16 ? 0 : Math.sign(v) * ((a - .16) / .84) ** 2 };
+  function move(dx, dy, dt) {
+    if (!dx && !dy) return; if (!seen) { seen = true; x = mx; y = my } const s = innerHeight * 1.25 * dt / 1000; if (document.pointerLockElement) { lx += dx * s; ly += dy * s; return send("m", Math.round(x + lx), Math.round(y + ly), down.has("left") ? "left" : "none") }      // the page holds the mouse, to look around: there is no edge then
+    lx = ly = 0; x = Math.min(innerWidth - 2, Math.max(1, x + dx * s)); y = Math.min(innerHeight - 2, Math.max(1, y + dy * s));
+    arrow.style.transform = `translate(${x}px,${y}px)`; send("m", Math.round(x), Math.round(y), down.has("left") ? "left" : "none") }
+  function press() {      // what is chosen on the keyboard
+    if (at[0] < 4) return send("c", (caps ? HIGH : LOW)[at[0] * 12 + at[1]]); let n = 0;
+    for (const [name, w] of LAST) { if (at[1] >= n && at[1] < n + w) return name === "Shift" ? (caps = !caps, draw()) : name === "Space" ? send("c", " ") : name === "Delete" ? tap("Backspace") : name === "Enter" ? tap("Enter") : show(""); n += w } }
+  function step(way) {
+    if (open === "menu") { const n = items().length; if (way === "up") row = (row + n - 1) % n; if (way === "down") row = (row + 1) % n }
+    else { if (way === "delete") return tap("Backspace"); if (way === "up") at[0] = (at[0] + 4) % 5; if (way === "down") at[0] = (at[0] + 1) % 5;
+      const d = way === "left" ? -1 : way === "right" ? 1 : 0; if (d && at[0] < 4) at[1] = (at[1] + d + 12) % 12; else if (d) { let n = 0, i = LAST.findIndex(([, w]) => (n += w) > at[1]); i = (i + d + LAST.length) % LAST.length; at[1] = LAST.slice(0, i).reduce((s, [, w]) => s + w, 0) } }
+    draw() }
+  function tick(now) {
+    const l = pads(); l.length && !closed ? requestAnimationFrame(tick) : setTimeout(() => tick(performance.now()), 250); const dt = Math.min(50, Math.max(0, now - last)); last = now;
+    if (!l.length || closed || !document.hasFocus()) { letGo(); was = []; return } if (!build()) return;
+    const b = Array(17).fill(0), a = [0, 0, 0, 0]; for (const p of l) { p.buttons.forEach((q, i) => { if (i < 17) b[i] = Math.max(b[i], q.value || +q.pressed) }); for (let i = 0; i < 4; i++) if (Math.abs(p.axes[i] || 0) > Math.abs(a[i])) a[i] = p.axes[i] }
+    const on = i => b[i] > .5, hit = i => on(i) && !was[i], any = b.some(v => v > .5) || a.some(v => Math.abs(v) > .4), h = how(); if (any) { used = now; if (!greeted) { greeted = true; const n_ = N(); tellAll(h === "own" ? `Hold ${n_.view} for the keyboard and to leave` : h === "keys" ? `Hold ${n_.view} for the menu` : `Left stick: pointer  \u00b7  ${n_.a}: click  \u00b7  ${n_.y}: keyboard  \u00b7  Hold ${n_.view}: menu`, 7000) } }
+    if (on(8)) { viewAt = viewAt || now; if (viewAt > 0 && now - viewAt > 550) { viewAt = -1; show(open === "menu" ? "" : "menu") } } else { if (viewAt > 0 && !open && h === "keys") tap("Escape"); viewAt = 0 }
+    if (open) {
+      const way = on(12) || a[1] < -.55 ? "up" : on(13) || a[1] > .55 ? "down" : on(14) || a[0] < -.55 ? "left" : on(15) || a[0] > .55 ? "right" : open === "keys" && on(2) ? "delete" : ""; if (way !== going) { going = way; next = now + 380; way && step(way) } else if (way && now > next) { next = now + 85; step(way) }
+      if (hit(1)) show(""); else if (hit(0)) { open === "menu" ? items()[row][2]() : press() } else if (open === "keys") { hit(3) && send("c", " "); if (hit(4) || hit(5)) { caps = !caps; draw() } hit(9) && tap("Enter") }
+    } else if (h !== "own" && !(quiet && was.block && b.some(v => v > .5))) {
+      const k = h === "keys"; move(bent(a[k ? 2 : 0]), bent(a[k ? 3 : 1]), dt); arrow.style.display = seen && !document.pointerLockElement ? "block" : "none";
+      key("Up", on(12)); key("Down", on(13)); key("Left", on(14)); key("Right", on(15)); key("Enter", on(9)); button("right", on(6)); button("left", on(7) || !k && on(0));
+      if (k) { key("a", a[0] < -.4); key("d", a[0] > .4); key("w", a[1] < -.4); key("s", a[1] > .4); key("Space", on(0)); key("x", on(1)); key("z", on(2)); key("c", on(3)); key("q", on(4)); key("e", on(5)); key("Shift", on(10)) }
+      else { key("Escape", on(1)); key("Space", on(2)); if (hit(3)) { byField = false; low = false; show("keys") } const v = bent(a[3]), u = bent(a[2]); if (v || u) send("w", Math.round(x), Math.round(y), Math.round(u * dt * 1.4), Math.round(v * dt * 1.4)) }
+    }
+    const block = !!open || !!was.block && b.some(v => v > .5); was = b.map(v => v > .5); was.block = block;      // the button that closed the keyboard isn't meant for the game
+    if (h === "own" && !open) arrow.style.display = "none"; const q = block || how() !== "own", c = seen && how() !== "own"; if (q !== quiet || c !== bare) hush(["quiet", q, c]) }
+  addEventListener("mousemove", e => { if (!e.isTrusted) return; mx = e.clientX; my = e.clientY; if (seen && Math.abs(mx - x) + Math.abs(my - y) > 6 && performance.now() - used > 400) { seen = false; arrow && (arrow.style.display = "none"); hush(["quiet", quiet, false]) }
+    if (!seen && build()) { if (my <= 2 && pill.style.display === "none") { raise(); pill.style.display = "block" } else if (my > 90) pill.style.display = "none" } }, true);
+  addEventListener("fullscreenchange", () => host && raise(), true);
+  C.first && !C.known && setTimeout(() => greeted || tellAll("To leave, move the mouse to the top edge, or press " + C.leave, 6000), 1500); tick(performance.now());
+})()"""
 def page_facts(page):
     """What a game's own page on itch.io or Game Jolt says about it: what it is, who made it, when it came out, and its description. {} where the page says nothing. Raises OSError when it can't be reached."""
     import html, urllib.request
@@ -10365,7 +10611,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         self.refresh()
     def wire(self):
         w = self.win; t = self.triggers = Gtk.GestureMultiPress(widget=w, button=0, propagation_phase=Gtk.PropagationPhase.CAPTURE); t.connect("pressed", lambda t, *_: self.pad.clicked(t.get_current_button()) and t.set_state(Gtk.EventSequenceState.CLAIMED))      # before anything in the window sees the click
-        w.connect("window-state-event", self.new_state); w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.dropped, True); w.connect("drag-motion", self.over_line); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
+        w.connect("window-state-event", self.new_state); w.connect("destroy", lambda *_: getattr(self, "web_game", None) and (self.web_game.stop(), self.web_game.thread.join(4))); w.connect("key-press-event", self.key); w.connect("key-release-event", lambda _w, e: self.down.discard(e.hardware_keycode) and False); w.connect("focus-out-event", lambda *_: self.down.clear()); self.catch(w, self.dropped, True); w.connect("drag-motion", self.over_line); w.connect("notify::is-active", lambda *_: (self.pad.on(w.is_active()), self.arting and w.is_active() and self.refresh())); w.connect("destroy", lambda *_: self.pad.on(False))
         w.connect("set-focus", lambda _w, f: self.see(f)); self.busy_menu = False; self.mouse = Mouse(w); self.mouse.used = lambda: self.use("keys"); self.mouse.moved = self.under; w.connect("leave-notify-event", lambda _w, e: e.detail != Gdk.NotifyType.INFERIOR and e.mode == Gdk.CrossingMode.NORMAL and self.under(()) and False); w.connect("map", lambda *_: self.mouse.show())
     def build(self):
         self.spell(); css = Gtk.CssProvider(); css.load_from_data(CSS); Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION); Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme", True)
@@ -11203,19 +11449,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             return
         if g["id"].startswith("offer:gamejolt:") and SYS == "win": self.gamejolt_install(g); return
         if g["id"].startswith("offer:") and not g["page"].startswith("http"): show(g["page"]); self.say(f"{'The Microsoft Store' if g['page'].startswith('ms-') else g.get('source') or 'Its launcher'} opens at {g['name']}", 6); return
-        if g.get("web") and g["id"].startswith("own:"):
-            b = app_browser()
-            try: spawn([b, "--start-fullscreen", "--app=" + g["page"]]) if b else show(g["page"]); self.say(f"{g['name']} fills the screen. F11 or Alt+F4 leaves it" if b else f"{g['name']} opens in your web browser", 8)
-            except OSError as e: self.say(f"{g['name']} couldn't open: {e.strerror}.", 5)
-            return
-        if g["id"].startswith("offer:web:"):                                  # the game alone, filling the screen, where the browser can do that; else its page
-            self.say(f"Starting {g['name']}\u2026", 6)
-            def work():
-                b = app_browser(); u = b and (web_game_frame(g["page"]) or (g["page"] if g["id"].startswith("offer:web:known.") else None))      # a well-known one is its page already
-                try: spawn([b, "--start-fullscreen", "--app=" + u]) if u else show(g["page"])
-                except OSError: show(g["page"])
-                GLib.idle_add(self.say, f"{g['name']} fills the screen. F11 or Alt+F4 leaves it" if u else f"{g['name']} opens in your web browser", 8)
-            threading.Thread(target=work, daemon=True).start(); return
+        if g.get("web") or g["id"].startswith("offer:web:"): self.web_play(g); return
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if g.get("zipped"): self.unzip(g); return
         if self.missing(g): return
@@ -11261,6 +11495,18 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
                 except OSError as e: print("no card:", e, file=sys.stderr)
                 self.stay(g, job, kind, ident, before)
         threading.Thread(target=work, daemon=True).start()
+    def web_play(self, g):
+        """A web game alone in a window that fills the screen, and All Games again when it is closed. The page itself in the web browser, where there is none that can do that."""
+        old = getattr(self, "web_game", None); old and old.stop()
+        def over(w, how):
+            if self.web_game is not w: return
+            self.web_game = None
+            if how == "no": show(w.g["page"]); self.say(f"{g['name']} opens in your web browser", 8)
+            elif self.win: self.note.hide(); self.win.present()
+        def start(page): self.web_game = WebGame(g, page, self.hand == "pad", over, old); self.web_game.thread.start(); return False
+        b = web_browser(); self.say(f"Starting {g['name']}\u2026" + (" A controller works in web games once Chrome or Chromium is installed" if b and not b[2] and self.hand == "pad" else ""), 6)
+        if re.match(r"https://[\w-]+\.itch\.io/", g["page"]): threading.Thread(target=lambda: GLib.idle_add(start, web_game_frame(g["page"]) or g["page"]), daemon=True).start()      # there the game is a page inside its page
+        else: start(g["page"])
     def vanished(self, g, how):
         """It was asked for, but it isn't installed any more: say so, and take it off the list. Favorites and play times stay for when it comes back."""
         self.starting = False; self.job = None; self.chime("cant"); name = g["name"]; kind = g["id"].split(":")[0]; close = ("OK", self.panel.close); self.note.hide() if hasattr(self.note, "hide") else None; self.settle()

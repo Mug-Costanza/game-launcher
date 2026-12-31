@@ -170,6 +170,27 @@ List shows how many you have, such as "7 of 13". Choose that, or press `A`, for 
 - **DOS**: put a game in the folder `dos`, as a `.zip` or as its folder. RetroArch plays it.
 - **Play time**: Steam's, Heroic's or Lutris's own count for their games. For the rest, the launcher counts from when it starts a game until it closes.
 
+### Web games
+
+A web game opens in a window of its own that fills the screen, without tabs or an address bar. When you close it, All Games is back. It uses Chrome, Chromium, Brave, Edge or Vivaldi, whichever is installed, but keeps its own sign-ins, apart from your usual browser. If only Firefox is there, the game fills the screen as well, but a controller doesn't work in it.
+
+**To leave**, move the mouse to the top edge and click **Close the game**, or press `Alt+F4`. With a controller, hold View (Share on PlayStation, − on Nintendo) for the menu.
+
+A controller works in three ways. All Games notices when a game reads controllers itself, and you can choose in the menu; it remembers that for each game.
+
+| Xbox controller | As a mouse | As a keyboard |
+|---|---|---|
+| Left stick | Pointer | `W` `A` `S` `D` |
+| Right stick | Scroll | Pointer, or look around |
+| Cross | Arrow keys | Arrow keys |
+| A | Click | `Space` |
+| B, X, Y | `Esc`, `Space`, keyboard on the screen | `X`, `Z`, `C` |
+| LB, RB | | `Q`, `E` |
+| RT, LT | Click, right-click | Click, right-click |
+| Menu | `Enter` | `Enter` |
+
+**Typing**: the keyboard on the screen opens when you click a text field with the controller. A types, X deletes, Y is a space, LB is for capitals and B closes it.
+
 ### Friends
 
 - **Friends button**: the two people at the top, or `P`, open your friends list in Steam. All Games has no chat of its own; it only opens Steam's. The button is there if Steam is installed, and **Steam friends button** in Settings, under **Games**, takes it away.
