@@ -52,7 +52,7 @@ No games yet? The window shows what to do. Games for old consoles are single fil
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/grid.webp" alt="Large covers of recently played and favorite games, with Steam and each console by name in a row above them">
+<img src="docs/grid.webp" alt="Large covers of recently played and favorite games, with the logos of Steam and each console in a row above them">
 <h3>All your games together</h3>
 Steam, Epic, GOG, itch.io, Game Jolt and your console games, side by side.
 </td>

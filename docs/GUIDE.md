@@ -8,22 +8,21 @@ This guide is for the Linux version. The play times, dates and achievements in t
 
 ## The simple screen
 
-All Games starts with only what is needed to play: **Search**, **Settings**, **View**, **More** and **Exit**, the consoles by name in one row, and large covers with large text.
+All Games starts with the buttons that are used most, each with its name below it, the consoles in one row, and large covers with large text.
 
 **One click on a game** opens its card, with a few words about it and a large **Play** button.
 
 <p align="center"><img src="play.webp" width="800" alt="The card of a game: its cover, a few words about it, a large Play button, and below it Add to favorites, More choices and Back"></p>
 
-- **More** has everything else, each with a word about it: pick a game for me, look for new games, show only some games, add a game, find missing covers, change the covers, the folder for console games, full screen, Steam friends and the keys.
+- **More** has the rest, each with a word about it: find missing covers, change the covers, the folder for console games, and the keys.
 - **The row of consoles** moves with the arrows at its ends, or with the mouse wheel.
 - **Search** looks through all games, whichever tab is open.
-- **Settings** first shows the size of the text and the covers, the colors, full screen and trailers. **All settings** has the rest.
 
-**To see all buttons at once**, choose **Show everything** under More, or switch off **Simple screen** in Settings. That brings back the smaller text, all buttons at the top, the consoles' logos, and one click to select and two to play. Nothing gets lost either way, and all keys work on both screens. The rest of this guide names the buttons as that screen has them, and most of its pictures show it.
+**To see all buttons at once**, choose **Show everything** under More, or switch off **Simple screen** in Settings. That brings back the smaller text, all buttons and all consoles at the top, and one click to select and two to play. Nothing gets lost either way, and all keys work on both screens. The rest of this guide names the buttons as that screen has them, and most of its pictures show it.
 
 ## Twelve views
 
-Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. On the simple screen the menu has the first four, and **All views and themes** shows the others. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
+Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` for the last three. In the menu the numbers work as well, also `10` and up. Cover Flow, Carousel, Wall, Wheel, Infinite Wall, Stadium and Spotlight go around: after the last game comes the first again.
 
 <table>
 <tr><th width="33%">1 Grid</th><th width="33%">2 Cover Flow</th><th width="33%">3 Carousel</th></tr>
@@ -66,7 +65,7 @@ Press `v` to choose one, `Ctrl+1` to `Ctrl+9`, or `g` `i`, `g` `s` and `g` `p` f
 
 Every console and store with games has a tab at the top, next to Recent, Favorites and your collections. Consoles and Steam show their logos there, and also in List and Grid. `/` searches in the open tab, or everywhere on the simple screen.
 
-- **Filters**: the funnel beside the search box (**Show only some games** under More), or `F`, leaves only one genre, one decade, or what you have or haven't played. **Clear filter** in the panel, the cross beside the funnel, or Esc takes the filter off.
+- **Filters**: the funnel beside the search box or `F`, leaves only one genre, one decade, or what you have or haven't played. **Clear filter** in the panel, the cross beside the funnel, or Esc takes the filter off.
 - **Your own collections**: `C`, or Collections in a game's own menu, puts a game in or takes it out. Each collection with games in it gets a tab; a right-click on that tab renames or deletes it.
 - **Sorting**: by name, system, last played or play time, in every view. Grid also has five cover sizes.
 
@@ -113,7 +112,7 @@ After five minutes without any input, your games drift by on black, inside the w
 
 ### Sound
 
-All Games is silent at first. The first start asks whether you want a calm hum in the background and soft menu sounds. In Settings, under **Sound**, you can turn each on or off, quiet, normal or loud, and choose another background; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
+All Games is silent at first. The first start asks whether you want a calm hum in the background, soft menu sounds and quiet trailers. In Settings, under **Sound**, you can turn each on or off, quiet, normal or loud, and choose another background; the background makes way for games, trailers and other windows. If you want to keep hearing it while you use something else, switch on **Background in other windows**. `M`, or the speaker at the top, mutes both at once, and brings them back as they were. **Kind of sound** has other sounds.
 
 For **your own sounds**, open that line and drag a sound file onto what it should play for, or press the button there to choose one. Nearly every kind of sound file works, whatever it is called. All Games makes its own copy, and the cross brings the usual sound back. You can also drop a sound anywhere on the window: then All Games asks when it should play.
 
@@ -280,12 +279,13 @@ The [front page](../README.md#install) has the downloads and the steps. The rest
 
 ## The first start
 
-After the welcome, All Games asks once what it may get from the internet. Until you answer, it asks no website for anything. Press **Show my games** to take it as it is, or switch off what you don't want:
+After the welcome, one window asks what All Games may get from the internet and whether you want sound. Until you answer, it asks no website for anything. Press **Show my games** to take it as it is, or switch off what you don't want:
 
 - **Descriptions, genres and years** (on): next to no space.
 - **Big pictures behind the games** (on): a wide picture of the chosen game fills the background.
 - **Trailers** (on): each one is fetched once and then kept on this computer, 6 GB at most. They need the descriptions.
 - **Look for updates** (on): when All Games opens, and every hour while it is open. Nothing is installed until you say so.
+- **Background sound**, **Menu sounds** and **Trailer sound** (off): you hear the first two as soon as you switch them on. Trailers are quiet; Settings has louder ones.
 
 Covers and pictures are always looked for, about 1 MB of disk space per game. All of it, covers and saving trailers included, can be changed later in Settings. If there are no games yet, it asks when the first ones appear.
 
