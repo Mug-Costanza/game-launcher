@@ -6,7 +6,7 @@
 
 **Every game on your PC, in one beautiful window.**
 
-<img src="docs/flow.webp" width="900" alt="All Games: a row of game covers with Hollow Knight in front">
+<img src="docs/browse.gif" width="900" alt="Flipping through a row of game covers in All Games">
 
 </div>
 
@@ -52,12 +52,12 @@ No games yet? The window shows what to do. Games for old consoles are single fil
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/grid.webp" alt="Large covers of recently played and favorite games, with the logos of Steam and each console in a row above them">
+<img src="docs/search.gif" alt="Typing mario in the search leaves ten Mario games from several consoles">
 <h3>All your games together</h3>
-Steam, Epic, GOG, itch.io, Game Jolt and your console games, side by side.
+Steam, Epic, GOG, itch.io, Game Jolt and your console games, side by side. One search looks through them all.
 </td>
 <td width="50%" valign="top">
-<img src="docs/tilted.webp" alt="A tilted wall of game covers that goes on past the edges">
+<img src="docs/views.gif" alt="The same games as a grid, a wheel, an endless wall, a carousel, a bookshelf, a stadium, a stack and a spotlight">
 <h3>Twelve ways to browse</h3>
 Flip through covers, spin a wheel, or fly along an endless wall.
 </td>
@@ -76,7 +76,7 @@ Can't decide? Watch the trailer without leaving the window.
 </tr>
 <tr>
 <td valign="top">
-<img src="docs/console-gamecube.webp" alt="GameCube games on an indigo background">
+<img src="docs/themes.gif" alt="The window changing from dark to light, blue, purple, green, amber, teal and pink">
 <h3>Make it yours</h3>
 Pick from 32 themes, or let each console wear its own colors.
 </td>

@@ -41,6 +41,10 @@ The first line of `bin/game-launcher` keeps the program's compiled code in `~/.c
 
 A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and what the drawn parts need. A console's colors are a few of those in `CONSOLES`; the rest follows from them. What else makes it recognizable, such as its Play button, is in `LOOKS`, and the consoles in `WORN` are themes too.
 
+## The download page
+
+`docs/index.html` is the page at https://mug-costanza.github.io/game-launcher/. It is one file without a build step: GitHub Pages shows the `docs` folder of `main` as it is (**Settings**, **Pages**, **Deploy from a branch**, `main`, `/docs`), so a push changes it. Its buttons always lead to the newest release, and only the Mac file, whose name has the version in it, is chosen on the release's own page. The `.gif` files are for the front page, the `.mp4` and `.webp` files of the same names for this one.
+
 ## Making a release
 
 All Games offers a release to everyone who has an older version.
