@@ -61,4 +61,6 @@ gh release create v1.2.0 dist/All-Games.deb dist/All-Games.deb.sha256 \
 
 It must be a normal release, not a draft or pre-release, or the download links on the front page lead nowhere. The Windows setup file, `All-Games-windows-setup.exe`, belongs in the same release, since the links always go to the newest one.
 
+The Mac file comes by itself: as soon as the release is out, one of GitHub's own Macs builds `All-Games-VERSION-macos.tar.gz` and adds it, with its `.sha256` (`.github/workflows/mac.yml`). If the release has a Mac file already, that one stays. The same build runs after every change to the program on `main`, so that a fault shows before the release; its file is under **Actions**, **Mac version**, for two weeks.
+
 Drafts, pre-releases and releases without the right file (`All-Games.deb` for the package, `AllGames-Setup` for the copy in a home folder) are passed over by the program, and of the others the highest number counts. If the tag and `VERSION` differ, the update is undone.
