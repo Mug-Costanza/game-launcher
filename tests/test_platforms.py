@@ -16,7 +16,9 @@ def steam(top, lib):
 ROMS = {"gc": "Wind Isle (USA).iso", "nes": "Block Hero (USA).nes", "n64": "Canyon (USA).z64", "xbox360": "Halls.iso", "ps2": "Night Drive (USA).iso"}
 class Platforms(unittest.TestCase):
     def load(self, platform, env=(), program="game-launcher"):
-        """The program as it would be on that system. Mac and Windows paths all have / here."""
+        """The program as it would be on that system. Mac and Windows paths all have / here; Windows takes \\ for the same, so until the next one is loaded this does too."""
+        mock.patch.stopall(); self.addCleanup(mock.patch.stopall)
+        for n in ("exists", "lexists", "getmtime", "normpath") if platform == "win32" else (): mock.patch.object(os.path, n, lambda p, f=getattr(os.path, n): f(p.replace("\\", "/") if isinstance(p, str) else p)).start()
         with mock.patch.object(sys, "platform", platform), mock.patch.dict(os.environ, {"HOME": self.home, **dict(env)}):
             l = importlib.machinery.SourceFileLoader("fake", f"{REPO}/bin/{program}"); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("fake", l)); l.exec_module(m); return m
     def setUp(self):
@@ -44,15 +46,16 @@ class Platforms(unittest.TestCase):
             for want, kind, ident in ((True, "steam", g["Star Miner"]["folder"]), (False, "steam", self.home + "/lib/steamapps/common/Star"), (True, "own", "77"), (False, "own", "78")): self.assertEqual(m.still_on(kind, ident)(), want)
     def test_windows(self):
         L = self.home + "/AppData/Local"; P = self.home + "/PF"; P86 = self.home + "/PF86"; env = {"LOCALAPPDATA": L, "ProgramFiles": P, "ProgramFiles(x86)": P86, "SystemDrive": self.home + "/C", "APPDATA": self.home + "/AppData/Roaming"}
-        steam(P86 + "/Steam", self.home + "/lib"); put(P + "/Dolphin-x64/Dolphin.exe"); put(self.home + "/C/RetroArch-Win64/retroarch.exe"); put(self.home + "/C/RetroArch-Win64/cores/mesen_libretro.dll"); put(self.home + "/Games/Emulators/xenia/xenia_canary.exe"); put(L + "/Programs/PCSX2/pcsx2-qt.exe"); put(self.home + "/Games/Emulators/PrimeHack/Dolphin.exe")
-        put(L + "/All Games/rom-folders.txt", "\ufeff# mine\n\"" + self.home + "/more\"\n"); put(self.home + "/more/snes/Star Knight (USA).sfc")
+        steam(P86 + "/Steam", self.home + "/lib"); put(P + "/Dolphin-x64/Dolphin.exe"); put(P + "/Dolphin-x64/Qt6Core.dll"); put(self.home + "/C/RetroArch-Win64/retroarch.exe"); put(self.home + "/C/RetroArch-Win64/cores/mesen_libretro.dll"); put(self.home + "/Games/Emulators/xenia/xenia_canary.exe"); put(L + "/Programs/PCSX2/pcsx2-qt.exe"); put(self.home + "/Games/Emulators/PrimeHack/Dolphin.exe")
+        put(L + "/All Games/rom-folders.txt", "\ufeff# mine\n\"" + self.home + "/more\"\n"); put(self.home + "/more/snes/Star Knight (USA).sfc"); put(self.home + "/more/n3ds/Kite Day (USA).3ds", b"x")
         with mock.patch.object(subprocess, "run"): m = self.load("win32", env)
         with mock.patch.dict(os.environ, env):
             g = self.games(m); f = self.home + "/Games/ROMs/"
             self.assertEqual(g["Star Miner"]["cmd"], [P86 + "/Steam/steam.exe", "steam://rungameid/1000"]); self.assertEqual(g["My Game"]["cmd"][1], f"steam://rungameid/{3000000000 << 32 | 0x02000000}")
             self.assertEqual(g["Wind Isle"]["cmd"], [P + "/Dolphin-x64/Dolphin.exe", "-b", "-C", "Dolphin.Display.Fullscreen=True", "-e", f + "gc/Wind Isle (USA).iso"]); self.assertEqual(g["Halls"]["cmd"], [self.home + "/Games/Emulators/xenia/xenia_canary.exe", "--fullscreen=true", f + "xbox360/Halls.iso"])
             self.assertEqual(g["Night Drive"]["cmd"], [L + "/Programs/PCSX2/pcsx2-qt.exe", "-batch", "-fullscreen", "--", f + "ps2/Night Drive (USA).iso"]); self.assertIn("Star Knight", g); self.assertTrue(m.installed(m.PRIMEHACK)); self.assertEqual(m.DATA, L + "/All Games")
-            with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("isn't installed", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))
+            with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Wind Isle"])); self.assertIn("Azahar isn't installed", m.trouble(g["Kite Day"])); self.assertIn("\"mupen64plus_next\"", m.trouble(g["Canyon"])); self.assertIsNone(m.trouble(g["Halls"]))      # without RMG, RetroArch plays the Nintendo 64
+            os.remove(P + "/Dolphin-x64/Qt6Core.dll"); self.assertEqual(self.games(m)["Wind Isle"]["cmd"], [P + "/Dolphin-x64/Dolphin.exe", "-b", "-e", f + "gc/Wind Isle (USA).iso"])      # one from before 2017 has no Qt and knows no -C
             for running, ident, want in ((1000, "1000,0", True), (0, "1000,0", False), (5, "1000,0", False), (5, f"{3000000000 << 32 | 0x02000000},3000000000", True)):
                 with mock.patch.object(m, "registry", return_value=running): self.assertEqual(m.still_on("steam", ident)(), want)
     def test_new_on_windows(self):
@@ -97,7 +100,7 @@ class Platforms(unittest.TestCase):
             r"Software\Ubisoft\Launcher\Installs": [("635", {"installdir": h + "/Ubi/Isle/"}), ("636", {"installdir": h + "/lib/steamapps/common/Star Miner/"}), ("x", {"installdir": h + "/Ubi"}), ("637", {})],
             r"Software\Microsoft\Windows\CurrentVersion\Uninstall": [("Uplay Install 635", {"displayname": "Isle Raider®"}), ("{1}", {"installlocation": h + "/Else/Tank\\"}), ("Hearthstone", {"installlocation": h + "/Bnet/Hero", "uninstallstring": '"C:\\ProgramData\\Battle.net\\Agent\\Blizzard Uninstaller.exe" --lang=enUS --uid=hs_beta --displayname="Hearthstone"'}), ("T", {"installlocation": h, "uninstallstring": "Battle.net --uid=prometheus_test "}), ("odd", {"installlocation": 5})]}
         with mock.patch.object(subprocess, "run"): m = self.load("win32", env)
-        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: keys[k]), mock.patch.object(m, "opens", return_value=True):
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k, only=(): [(n, {x: v[x] for x in only if x in v} if only else v) for n, v in keys.get(k, [])]), mock.patch.object(m, "opens", return_value=True):
             every, said = self.quiet(m); g = {n: x for n, x in every.items() if x["group"] in m.STORES.values()}
             self.assertEqual({n: x["group"] for n, x in g.items()}, {"Orbit": "Epic Games", "Moved": "Epic Games", "Solo": "Epic Games", "Quest": "GOG", "Old": "GOG", "My Game": "GOG", "Goal 26": "EA", "Tank": "EA", "Classic": "EA", "Isle Raider": "Ubisoft", "Hearthstone": "Battle.net", "StarCraft II": "Battle.net", "Farm": "Amazon Games", "Paper Boat": "itch.io"})
             self.assertEqual({n: x["cmd"] for n, x in g.items()}, {"Orbit": ["open", "com.epicgames.launcher://apps/ns%3Ait%3AOrbit?action=launch&silent=true"], "Moved": ["open", "com.epicgames.launcher://apps/Moved?action=launch&silent=true"], "Solo": ["open", "heroic://launch/legendary/Solo?gui=false"],
@@ -105,8 +108,11 @@ class Platforms(unittest.TestCase):
                 "Isle Raider": ["open", "uplay://launch/635/0"], "Hearthstone": [P86 + "/Battle.net/Battle.net.exe", "--exec=launch WTCG"], "StarCraft II": [P86 + "/Battle.net/Battle.net.exe", "--exec=launch S2"], "Farm": ["open", "amazon-games://play/amzn1.x"], "Paper Boat": ["open", h + "/itch/boat.exe", "", h + "/itch"]})
             self.assertEqual(every["Star Miner"]["group"], "Steam"); self.assertEqual(sorted(self.names).count("My Game") + sorted(self.names).count("Orbit") + sorted(self.names).count("Star Miner"), 3); self.assertIn("epic_games", said); self.assertIn("gog_games", said)
             self.assertIsNone(m.trouble(g["Quest"])); self.assertIn("isn't installed", m.trouble({**g["Quest"], "folder": h + "/nowhere"}))
-            with mock.patch.object(m, "open_programs", lambda: [(4, G + "/Quest\\bin\\quest.exe")]): self.assertTrue(m.still_on("folder", G + "/Quest")()); self.assertFalse(m.still_on("folder", G + "/Que")())
-        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: []), mock.patch.object(m, "opens", return_value=False): self.assertEqual({x["group"] for x in self.quiet(m)[0].values()} & set(m.STORES.values()), {"Battle.net", "itch.io"})      # those two don't go by addresses
+            there = [(4, G + "/Quest\\bin\\quest.exe")]; k = mock.Mock(**{"OpenProcess.return_value": 9, "WaitForSingleObject.return_value": 0x102})      # Windows' own functions: it lets us wait for the program, which is still running
+            with mock.patch.object(m, "open_programs", lambda: there), mock.patch.object(m.ctypes, "WinDLL", return_value=k, create=True):
+                on = m.still_on("folder", G + "/Quest"); self.assertTrue(on()); self.assertTrue(on()); k.OpenProcess.assert_called_once_with(0x100000, 0, 4); self.assertFalse(m.still_on("folder", G + "/Que")())
+                there.clear(); k.WaitForSingleObject.return_value = 0; self.assertFalse(on()); k.CloseHandle.assert_called_once_with(9)      # closed
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k, only=(): []), mock.patch.object(m, "opens", return_value=False): self.assertEqual({x["group"] for x in self.quiet(m)[0].values()} & set(m.STORES.values()), {"Battle.net", "itch.io"})      # those two don't go by addresses
     def test_own(self):
         """Games added by hand: what can be chosen on each system and how it starts. One entry is broken."""
         h = self.home; f = h + "/Things/"; put(f + "Rock Run/RockRun-win64.exe"); put(f + "a.lnk"); put(f + "setup.msi"); put(f + "go.sh", "#!/bin/sh\n"); put(f + "elf", b"\x7fELF"); put(f + "mach", b"\xcf\xfa\xed\xfe"); app(f + "Rock.app", "rock"); rom = h + "/Games/ROMs/nes/Block Hero (USA).nes"
@@ -136,6 +142,10 @@ class Platforms(unittest.TestCase):
                 asked = []; a = mock.Mock(group="NES"); a.group = m.SYSTEMS["nes"][0]
                 with mock.patch.object(m, "spawn", asked.append): m.Launcher.open_roms(a)
                 self.assertEqual(asked, [["open", os.path.normpath(top + "/nes")]])
+    def lacks(self, m, g):
+        """What a game lacks on a PC with an Intel or AMD processor, and on one with ARM, for which RetroArch's site has no parts."""
+        with mock.patch("platform.machine", return_value="AMD64"): a = m.lacking(g)
+        with mock.patch("platform.machine", return_value="ARM64"): return a, m.lacking(g)
     def test_first_start(self):
         """ROMs that are somewhere already, Steam, and an emulator that is missing, on Windows; and settings that only Linux has."""
         h = self.home; e = {"LOCALAPPDATA": h + "/L", "ProgramFiles": h + "/PF", "ProgramFiles(x86)": h + "/PF86", "SystemDrive": h + "/C"}
@@ -144,9 +154,10 @@ class Platforms(unittest.TestCase):
         with mock.patch.dict(os.environ, e), mock.patch.object(m, "drives", lambda: [h + "/D", h + "/E"]), mock.patch.object(m, "spawn") as s:
             self.assertEqual(m.old_roms(), [(2, h + "/E/Games/ROMs"), (1, h + "/D/ROMs")]); self.assertFalse(m.unasked()); g = self.games(m); self.assertEqual(g["Orbit"]["file"], h + "/Games/ROMs/ps1/Orbit/Orbit.cue")
             self.assertFalse(m.has_steam()); put(h + "/PF86/Steam/steam.exe"); self.assertTrue(m.has_steam()); m.open_steam(); s.assert_called_with([h + "/PF86/Steam/steam.exe"])
-            self.assertEqual(m.lacking(g["Halls"]), ("Xenia", [])); self.assertEqual(m.lacking(g["Block Hero"]), ("RetroArch", [])); put(h + "/Games/Emulators/xenia/xenia_canary.exe"); self.assertIsNone(m.lacking(g["Halls"]))      # installed meanwhile
-            put(h + "/C/RetroArch-Win64/retroarch.exe"); self.assertIsNone(m.lacking(g["Block Hero"])); self.assertIn("Online Updater", m.trouble(g["Block Hero"])); self.assertTrue(all(x[2] in m.SITES for x in m.SYSTEMS.values()))
-            m.keep_roms(h + "/D/ROMs"); self.assertEqual(m.rom_folder(), h + "/D/ROMs"); self.assertTrue(m.store("menu-x", 1)[0].startswith(m.DATA)); self.assertEqual(m.brief("D:/ROMs/nes"), "D:\\ROMs\\nes")
+            self.assertEqual(m.lacking(g["Halls"]), ("Xenia", [])); self.assertEqual(self.lacks(m, g["Block Hero"]), (("RetroArch", ["mesen", "nestopia", "fceumm"]), ("RetroArch", []))); put(h + "/Games/Emulators/xenia/xenia_canary.exe"); self.assertIsNone(m.lacking(g["Halls"]))      # installed meanwhile
+            put(h + "/C/RetroArch-Win64/retroarch.exe"); self.assertEqual(self.lacks(m, g["Block Hero"]), (("", ["mesen", "nestopia", "fceumm"]), None)); self.assertIn("Online Updater", m.trouble(g["Block Hero"])); put(h + "/C/RetroArch-Win64/cores/nestopia_libretro.dll"); self.assertEqual(self.lacks(m, g["Block Hero"]), (None, None))
+            with mock.patch.object(m, "emulator_open", return_value=False): self.assertIsNone(m.trouble(g["Block Hero"]))
+            self.assertTrue(all(x[2] in m.SITES for x in m.SYSTEMS.values())); m.keep_roms(h + "/D/ROMs"); self.assertEqual(m.rom_folder(), h + "/D/ROMs"); self.assertTrue(m.store("menu-x", 1)[0].startswith(m.DATA)); self.assertEqual(m.brief("D:/ROMs/nes"), "D:\\ROMs\\nes")
         with mock.patch.object(sys, "platform", "win32"), mock.patch.object(m.os.path, "isdir", lambda d: d in ("C:/", "D:/")): self.assertEqual(m.drives(), ["C:", "D:"])
     def test_names(self):
         """What a file's name says besides the title is left out, a game keeps the number it had, and two different translations stay apart."""
@@ -257,7 +268,7 @@ class Platforms(unittest.TestCase):
         """Uninstalled games of stores and of Steam, on Windows; and videos beside the ROMs."""
         h = self.home; env = {"LOCALAPPDATA": h + "/L", "ProgramFiles": h + "/PF", "ProgramFiles(x86)": h + "/PF86", "ProgramData": h + "/D", "APPDATA": h + "/R"}; S = h + "/PF86/Steam"; steam(S, h + "/lib"); self.item(h + "/D/Epic", "Orbit")
         with mock.patch.object(subprocess, "run"): m = self.load("win32", env)
-        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k: []), mock.patch.object(m, "opens", return_value=True):
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "registry_keys", lambda k, only=(): []), mock.patch.object(m, "opens", return_value=True):
             g = self.quiet(m)[0]; self.assertEqual(m.gone(g["Orbit"]), ""); __import__("shutil").rmtree(h + "/Epic/Orbit"); self.assertEqual(m.gone(g["Orbit"]), "gone"); f = h + "/lib/steamapps/appmanifest_1000.acf"; self.assertEqual(m.gone(g["Star Miner"]), "")
             put(f, open(f).read().replace('"StateFlags" "4"', '"StateFlags" "1026"')); self.assertEqual(m.gone(g["Star Miner"]), "busy"); os.remove(f); self.assertEqual(m.gone(g["Star Miner"]), "gone")
             r = m.rom_folder(); put(r + "/nes/videos/Block Hero (USA)-video.mp4"); put(os.path.dirname(r) + "/downloaded_media/gc/videos/Wind Isle (USA).mp4"); found = m.local_films(self.quiet(m)[0].values()); self.assertEqual(sorted(os.path.basename(x) for x in found.values()), ["Block Hero (USA)-video.mp4", "Wind Isle (USA).mp4"])
@@ -267,7 +278,7 @@ class Platforms(unittest.TestCase):
         for p, open_, start in (("linux", "xdg-open", ["steam"]), ("darwin", "open", ["open"]), ("win32", "open", [h + "/PF86/Steam/steam.exe"])):
             with mock.patch.object(subprocess, "run"): m = self.load(p, env)
             self.assertEqual(m.page_of(s), ("Steam", start + ["steam://nav/games/details/7"])); self.assertEqual(m.page_of({"id": "heroic:gog:5", "name": "A B"}), ("GOG", [open_, "https://www.gog.com/en/games?query=A%20B"])); self.assertIsNone(m.page_of({"id": "rom:nes:x", "name": "x"})); self.assertIsNone(m.page_of(None))
-            if p != "linux": self.assertEqual(m.page_of({"id": "epic:x", "name": "A B"})[0], "Epic Games"); self.assertIsNone(m.page_of({"id": "ea:1", "name": "x"}))
+            if p != "linux": self.assertEqual(m.page_of({"id": "epic:x", "name": "A B"})[0], "Epic Games"); self.assertEqual(m.page_of({"id": "ea:1", "name": "A B", "group": "EA"}), ("EA", ["open", "https://www.ea.com/search?q=A%20B"])); self.assertIsNone(m.page_of({"id": "riot:lion.live", "name": "x", "group": "Riot Games"}))
             with mock.patch.object(m, "installed_games", lambda: found.append(p) or []), mock.patch.dict(os.environ, env): self.quiet(m)
             u = "https://x.y/a/film.m3u8"; self.assertIsNone(m.saved_film(u)); put(m.saved_at(u), b"12345"); put(m.HOARD + "/half.mp4.video", b"1"); self.assertEqual(m.saved_films(), (1, 5)); self.assertTrue(m.file_of(m.saved_film(u)).startswith(m.HOARD + "/")); self.assertTrue(m.HOARD.startswith(m.CACHE))
             m.drop_oldest(0); self.assertEqual((m.saved_films(), os.listdir(m.HOARD)), ((0, 0), []))
