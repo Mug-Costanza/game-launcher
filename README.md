@@ -14,7 +14,20 @@
 
 <table>
 <tr>
-<td width="50%" valign="top">
+<td width="33%" valign="top">
+
+### [⬇ Download for Windows](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/All-Games-windows-setup.exe)
+
+Windows 10 or later, 64-bit
+
+1. Click the link above. A file called **All-Games-windows-setup** is downloaded.
+2. Open your **Downloads** folder and double-click that file.
+3. A blue window may say **Windows protected your PC**. Windows says that about programs it doesn't know yet. Click **More info**, then **Run anyway**.
+
+It installs by itself. Press **Finish**, and All Games opens. Later, double-click **All Games** on your desktop.
+
+</td>
+<td width="33%" valign="top">
 
 ### [⬇ Download for Linux](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/All-Games.deb)
 
@@ -27,17 +40,17 @@ Linux Mint, Ubuntu and Debian
 Done! Open the menu, type **all games** and press Enter.
 
 </td>
-<td width="50%" valign="top">
+<td width="33%" valign="top">
 
-### [⬇ Download for Windows](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/All-Games-windows-setup.exe)
+### [⬇ Download for Mac](https://github.com/Mug-Costanza/game-launcher/releases/latest)
 
-Windows
+macOS 11 or later, Apple or Intel
 
-1. Click the link above. A file called **All-Games-windows-setup** is downloaded.
-2. Open your **Downloads** folder and double-click that file.
-3. A blue window may say **Windows protected your PC**. Windows says that about programs it doesn't know yet. Click **More info**, then **Run anyway**.
+1. Click the link above. Under **Assets**, click the file that ends in **macos.tar.gz**.
+2. Open your **Downloads** folder and double-click that file to unpack it. Move both apps to **Applications**.
+3. Open **All Games**. The first time, the Mac blocks it: go to **System Settings**, **Privacy & Security**, and click **Open Anyway**.
 
-It installs by itself. Press **Finish**, and All Games opens. Later, double-click **All Games** on your desktop.
+This is the least tested version: starting games hasn't been tried much yet, and a controller doesn't work in it.
 
 </td>
 </tr>
