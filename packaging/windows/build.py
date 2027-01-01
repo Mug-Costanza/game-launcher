@@ -3,7 +3,7 @@
     build.py VERSION WORK OUT [3d]  WORK keeps the downloads and wine's own folder (WORK/wine); 3d: also the test build with OpenGL
 Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow; with 7z the zip gets some 3% smaller."""
 import glob, os, re, shutil, struct, subprocess, sys
-version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, input=b"", **k)      # an empty pipe to read from: without a terminal that would be /dev/null, and with that Python doesn't start in wine
+version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, input=b"", **k)      # with an empty pipe to read from, whatever the build itself was started from
 for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugin-gtk", "gst-plugins-bad", "glib-networking"))):
     if not os.path.exists(f"{work}/x/{name}/PACKAGES.txt"): run(sys.executable, here + "/fetch-msys2.py", work + "/pkgs", f"{work}/x/{name}", *packs)
 src = work + "/x/run/ucrt64"; film = work + "/x/film/ucrt64"; tools = work + "/x/tools/ucrt64"; top = work + "/package/All Games"; rt = top + "/runtime"
@@ -68,7 +68,7 @@ cache = open(work + "/loaders.txt").read().replace("\r", "")
 cache = re.sub(r'^"[^"\n]*[\\/]([^"\\/]+\.dll)"', r'"lib\\\\gdk-pixbuf-2.0\\\\2.10.0\\\\loaders\\\\\1"', "\n".join(x for x in cache.split("\n") if not x.startswith("#")), flags=re.M); assert "svg" in cache
 kinds = set(re.findall(r'^"([\w-]+)" \d+ "', cache, re.M)); cache = "\n\n".join(x for x in cache.split("\n\n") if (m := re.match(r'\s*"[^"\n]*\\([^"\\]+\.dll)"', x)) and os.path.exists(f"{loaders}/loaders/{m[1]}")) + "\n\n"; assert "svg" in cache      # an empty line ends each reader, the last one too
 open(loaders + "/loaders.cache", "w").write(cache)
-with open(work + "/kinds.txt", "w") as f: run("wine", rt + "/bin/python.exe", "-I", "-B", "-c", "import gi; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; print(*(f.get_name() for f in GdkPixbuf.Pixbuf.get_formats()))", env=env, stdout=f)
+run("wine", rt + "/bin/python.exe", "-I", "-B", "-c", "import gi; gi.require_version('GdkPixbuf', '2.0'); from gi.repository import GdkPixbuf; open('kinds.txt', 'w').write(' '.join(f.get_name() for f in GdkPixbuf.Pixbuf.get_formats()))", env=env, cwd=work)      # it writes the file itself: in Ubuntu's wine, Python doesn't start with a file as its output
 if kinds - set(open(work + "/kinds.txt").read().split()): sys.exit(f"No reader left for {kinds - set(open(work + '/kinds.txt').read().split())}: gdk-pixbuf no longer has them built in")
 
 # --- the programs
