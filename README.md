@@ -6,6 +6,8 @@
 
 **Every game on your PC, in one beautiful window.**
 
+[Website and downloads](https://mug-costanza.github.io/game-launcher/)
+
 <img src="docs/browse.gif" width="900" alt="Flipping through a row of game covers in All Games">
 
 </div>
@@ -15,6 +17,8 @@
 <table>
 <tr>
 <td width="33%" valign="top">
+
+<img src="docs/windows.svg" width="40" height="40" alt="">
 
 ### [⬇ Download for Windows](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/All-Games-windows-setup.exe)
 
@@ -29,6 +33,23 @@ It installs by itself. Press **Finish**, and All Games opens. Later, double-clic
 </td>
 <td width="33%" valign="top">
 
+<img src="docs/macos.svg" width="40" height="40" alt="">
+
+### [⬇ Download for macOS](https://github.com/Mug-Costanza/game-launcher/releases/latest)
+
+macOS 11 or later, Apple or Intel
+
+1. Click the link above. Under **Assets**, click the file that ends in **macos.tar.gz**.
+2. Open your **Downloads** folder and double-click that file to unpack it. Move both apps to **Applications**.
+3. Open **All Games**. The first time, the Mac blocks it: go to **System Settings**, **Privacy & Security**, and click **Open Anyway**.
+
+This is the least tested version: starting games hasn't been tried much yet, and a controller doesn't work in it.
+
+</td>
+<td width="33%" valign="top">
+
+<img src="docs/linux.svg" width="40" height="40" alt="">
+
 ### [⬇ Download for Linux](https://github.com/Mug-Costanza/game-launcher/releases/latest/download/All-Games.deb)
 
 Linux Mint, Ubuntu and Debian
@@ -38,19 +59,6 @@ Linux Mint, Ubuntu and Debian
 3. Press **Install** and type the password you use for this computer.
 
 Done! Open the menu, type **all games** and press Enter.
-
-</td>
-<td width="33%" valign="top">
-
-### [⬇ Download for Mac](https://github.com/Mug-Costanza/game-launcher/releases/latest)
-
-macOS 11 or later, Apple or Intel
-
-1. Click the link above. Under **Assets**, click the file that ends in **macos.tar.gz**.
-2. Open your **Downloads** folder and double-click that file to unpack it. Move both apps to **Applications**.
-3. Open **All Games**. The first time, the Mac blocks it: go to **System Settings**, **Privacy & Security**, and click **Open Anyway**.
-
-This is the least tested version: starting games hasn't been tried much yet, and a controller doesn't work in it.
 
 </td>
 </tr>

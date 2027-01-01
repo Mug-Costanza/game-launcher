@@ -43,7 +43,7 @@ A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and
 
 ## The download page
 
-`docs/index.html` is the page at https://mug-costanza.github.io/game-launcher/. It is one file without a build step: GitHub Pages shows the `docs` folder of `main` as it is (**Settings**, **Pages**, **Deploy from a branch**, `main`, `/docs`), so a push changes it. Its buttons always lead to the newest release, and only the Mac file, whose name has the version in it, is chosen on the release's own page. The `.gif` files are for the front page, the `.mp4` and `.webp` files of the same names for this one.
+`index.html` is the page at https://mug-costanza.github.io/game-launcher/. It is one file without a build step: GitHub Pages shows `main` as it is (**Settings**, **Pages**, **Deploy from a branch**, `main`, `/ (root)`; `.nojekyll` keeps it from being built), so a push changes it. Its pictures are in `docs`. Its buttons always lead to the newest release, and only the macOS file, whose name has the version in it, is chosen on the release's own page. The `.gif` files are for the front page, the `.mp4` and `.webp` files of the same names for this one.
 
 ## Making a release
 
