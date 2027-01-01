@@ -1,0 +1,56 @@
+# Builds the Mac download on one of GitHub's own Macs, so nobody's Mac is needed. It isn't signed with a developer's certificate (see packaging/macos/build.py).
+# A change to the program on main: the file is kept with the run for two weeks, to try it. A new release: the file is added to that release.
+name: Mac version
+on:
+  push:
+    branches: [main]
+    paths: ["bin/**", "icons/**", "logos/**", "packaging/macos/**", "packaging/icons.py", ".github/workflows/mac.yml"]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: What the build itself needs
+        run: brew install --quiet pygobject3 librsvg pillow
+      - name: Build, and try it for both kinds of processor
+        env:
+          LOGNAME: all-games-mac-builder   # build.py looks for the builder's name in the files, and "runner" is a word in Python's own
+        run: |
+          version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' bin/game-launcher)
+          if [ "$GITHUB_EVENT_NAME" = release ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::The release is $GITHUB_REF_NAME, but the program says $version"; exit 1; fi
+          "$(brew --prefix)/bin/python3" packaging/macos/build.py "$version" "$RUNNER_TEMP/work" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: All-Games-macos
+          path: dist/*
+          retention-days: 14
+          if-no-files-found: error
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Add it to the release, unless a Mac file is there already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -q 'macos\.tar\.gz$'; then echo "It has one already"; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" -n All-Games-macos -D dist
+          (cd dist && sha256sum -c ./*.sha256)
+          gh release upload "$TAG" dist/All-Games-*-macos.tar.gz dist/All-Games-*-macos.tar.gz.sha256
