@@ -49,18 +49,14 @@ A theme is one line in `THEMES` in `bin/game-launcher`: a name, nine colors, and
 
 All Games offers a release to everyone who has an older version.
 
-1. Raise `VERSION` near the top of `bin/game-launcher`, for example to `1.2.0`, and commit that. It is the only place with the number.
-2. Run `./make-setup.sh`. It makes `All-Games.deb`, `AllGames-Setup` and a `.sha256` file for each in `dist/`.
-3. Make a release with the tag `v` and that number, with the files under exactly those names. The first lines of the notes show in the program:
+1. Raise `VERSION` near the top of `bin/game-launcher`, for example to `1.2.0`. It is the only place with the number.
+2. Write what is new in `.github/release-notes.md`, with the version in its first line (`<!-- 1.2.0 -->`). The first lines below that show in the program. Commit both to `main`.
+3. On GitHub, open **Actions**, **Release**, and press **Run workflow**. From a terminal: `gh workflow run release.yml`.
 
-```sh
-gh release create v1.2.0 dist/All-Games.deb dist/All-Games.deb.sha256 \
-  dist/AllGames-Setup dist/AllGames-Setup.sha256 \
-  --title "All Games 1.2.0" --notes "What is new"
-```
+GitHub then builds the downloads for Windows, macOS and Linux, installs and starts each on the system it is for, and publishes the release with all of them at once. If one doesn't work, nothing is published. It takes about a quarter of an hour. Nothing is signed.
 
-It must be a normal release, not a draft or pre-release, or the download links on the front page lead nowhere. The Windows setup file, `All-Games-windows-setup.exe`, belongs in the same release, since the links always go to the newest one.
+The same builds run after every change to the program on `main` (`.github/workflows/builds.yml`), so that a fault shows before the release. Their files are under **Actions**, **Builds**, for two weeks.
 
-The Mac file comes by itself: as soon as the release is out, one of GitHub's own Macs builds `All-Games-VERSION-macos.tar.gz` and adds it, with its `.sha256` (`.github/workflows/mac.yml`). If the release has a Mac file already, that one stays. The same build runs after every change to the program on `main`, so that a fault shows before the release; its file is under **Actions**, **Mac version**, for two weeks.
+A release made by hand works too: the files that are missing in it are added. Until then its download links lead nowhere, since they always go to the newest release. On your own computer, `./make-setup.sh` makes the Linux files in `dist/`, and `packaging/windows/build.py` and `packaging/macos/build.py` the others.
 
 Drafts, pre-releases and releases without the right file (`All-Games.deb` for the package, `AllGames-Setup` for the copy in a home folder) are passed over by the program, and of the others the highest number counts. If the tag and `VERSION` differ, the update is undone.

@@ -1,0 +1,69 @@
+# Makes a release. Actions > Release > Run workflow: builds all three, tries them, and only then publishes the version that bin/game-launcher names, with everything in it at once.
+# Its text is .github/release-notes.md. For a release made by hand, it adds the files that are missing.
+name: Release
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  check:
+    name: Is everything ready?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Look at the version, the text and the releases
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' bin/game-launcher); [ -n "$version" ] || stop "No VERSION in bin/game-launcher"
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            [ "$GITHUB_REF_NAME" = "v$version" ] || stop "The release is $GITHUB_REF_NAME, but the program in it says $version"
+          else
+            [ "$GITHUB_REF" = refs/heads/main ] || stop "Releases are made from main"
+            if gh release view "v$version" >/dev/null 2>&1; then stop "Version $version is out already. Raise VERSION in bin/game-launcher first"; fi
+            [ "$(head -1 .github/release-notes.md)" = "<!-- $version -->" ] || stop "The first line of .github/release-notes.md has to be <!-- $version -->, with what is new in it below"
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/builds.yml
+  publish:
+    name: Publish
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {path: files, merge-multiple: true}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          cd files; v=${TAG#v}
+          all=(All-Games-windows-setup.exe "All-Games-$v-windows.zip" "All-Games-$v-macos.tar.gz" All-Games.deb AllGames-Setup)
+          for f in "${all[@]}"; do sha256sum -c "$f.sha256"; done
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            there=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            for f in "${all[@]}"; do if grep -qxF "$f" <<< "$there"; then echo "$f is there already"; else gh release upload "$TAG" "$f" "$f.sha256"; fi; done
+          else
+            tail -n +2 ../.github/release-notes.md > ../notes.md
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "All Games $v" --notes-file ../notes.md "${all[@]}" "${all[@]/%/.sha256}"
+          fi
