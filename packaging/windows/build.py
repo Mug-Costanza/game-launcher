@@ -4,7 +4,7 @@
 Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow; with 7z the zip gets some 3% smaller."""
 import glob, os, re, shutil, struct, subprocess, sys
 version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, **k)
-for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugins-bad", "glib-networking"))):
+for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugin-gtk", "gst-plugins-bad", "glib-networking"))):
     if not os.path.exists(f"{work}/x/{name}/PACKAGES.txt"): run(sys.executable, here + "/fetch-msys2.py", work + "/pkgs", f"{work}/x/{name}", *packs)
 src = work + "/x/run/ucrt64"; film = work + "/x/film/ucrt64"; tools = work + "/x/tools/ucrt64"; top = work + "/package/All Games"; rt = top + "/runtime"
 env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"WINEPREFIX": work + "/wine", "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mscoree=d;mshtml=d;winemenubuilder.exe=d"}      # no display: nothing can open a window
@@ -26,6 +26,7 @@ for d in ("lib/gdk-pixbuf-2.0", "etc/gtk-3.0", "etc/fonts", "share/glib-2.0/sche
 os.makedirs(rt + "/share/icons/hicolor"); open(rt + "/share/icons/hicolor/index.theme", "w").write("[Icon Theme]\nName=Hicolor\nComment=Fallback icon theme\nHidden=true\nDirectories=\n")      # GTK opens every folder of this theme at each start: 705 of them, with nothing in them that is used, took half a second
 # --- GStreamer, for trailers and sounds: only the plugins that an HLS film with H.264 and AAC needs (isomp4 also saves it as one file), the menu sounds, and videos and sound files of one's own, out of some 240
 PLUGINS = "coreelements playback typefindfunctions audioconvert audioresample volume videoconvertscale directsound wasapi2 gtk d3d11 d3d gdkpixbuf soup hls mpegtsdemux isomp4 matroska avi vpx aiff id3demux videoparsersbad audioparsers openh264 faad app audiomixer autodetect wavparse ogg vorbis opus opusparse flac mpg123"
+if gone := [p for p in PLUGINS.split() if not os.path.exists(f"{film}/lib/gstreamer-1.0/libgst{p}.dll")]: sys.exit(f"Not in the packages that were downloaded: {' '.join(gone)}. MSYS2 sometimes moves a plugin to a package of its own")
 for d, l in (("lib/gstreamer-1.0", [f"libgst{p}.dll" for p in PLUGINS.split()]), ("lib/gio/modules", ["libgioopenssl.dll"])):
     os.makedirs(f"{rt}/{d}", exist_ok=True); [shutil.copy(f"{film}/{d}/{n}", f"{rt}/{d}") for n in l]
 # --- the descriptions of libraries for Python (typelibs): what the programs name, what PyGObject loads by itself on Windows, and what those ask for in turn, out of some 40
