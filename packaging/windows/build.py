@@ -3,7 +3,7 @@
     build.py VERSION WORK OUT [3d]  WORK keeps the downloads and wine's own folder (WORK/wine); 3d: also the test build with OpenGL
 Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow; with 7z the zip gets some 3% smaller."""
 import glob, os, re, shutil, struct, subprocess, sys
-version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, **k)
+version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, input=b"", **k)      # an empty pipe to read from: without a terminal that would be /dev/null, and with that Python doesn't start in wine
 for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugin-gtk", "gst-plugins-bad", "glib-networking"))):
     if not os.path.exists(f"{work}/x/{name}/PACKAGES.txt"): run(sys.executable, here + "/fetch-msys2.py", work + "/pkgs", f"{work}/x/{name}", *packs)
 src = work + "/x/run/ucrt64"; film = work + "/x/film/ucrt64"; tools = work + "/x/tools/ucrt64"; top = work + "/package/All Games"; rt = top + "/runtime"
