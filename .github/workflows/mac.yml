@@ -24,8 +24,6 @@ jobs:
       - name: What the build itself needs
         run: brew install --quiet pygobject3 librsvg pillow
       - name: Build, and try it for both kinds of processor
-        env:
-          LOGNAME: all-games-mac-builder   # build.py looks for the builder's name in the files, and "runner" is a word in Python's own
         run: |
           version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' bin/game-launcher)
           if [ "$GITHUB_EVENT_NAME" = release ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::The release is $GITHUB_REF_NAME, but the program says $version"; exit 1; fi

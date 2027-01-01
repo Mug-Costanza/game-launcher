@@ -104,7 +104,8 @@ for a in ARCHS.values():
     got = [l for l in text("arch", "-" + a, me, "-I", "-X", "utf8", "-c", check, repo + "/icons/game-launcher.svg").split("\n") if l]; bad = [l for l in got if not os.path.realpath(l).startswith((os.path.realpath(app), "/usr/lib/", "/System/"))]
     if bad: sys.exit(f"{a} uses files from outside: {bad}")
     print(f"{a}: works, {sum(app in l for l in got)} libraries, all from inside")
-names = [x.encode() for x in (getpass.getuser(), os.path.expanduser("~"), work, repo) if len(x) > 3]
+mine = () if os.environ.get("GITHUB_ACTIONS") else (getpass.getuser(), os.path.expanduser("~"))      # GitHub's Macs are nobody's, and conda-forge makes its packages on the same kind, with the same user and folder
+names = [x.encode() for x in (*mine, work, repo) if len(x) > 3]
 if told := [x for x in glob.glob(top + "/**/*", recursive=True, include_hidden=True) if os.path.isfile(x) and any(n.lower() in read(x).lower() for n in names)]: sys.exit(f"The builder's name or folders are in {told[:5]}")
 def plain(t): t.uid = t.gid = 0; t.uname = t.gname = ""; t.mtime = int(t.mtime); return t      # nobody's name in the archive
 os.makedirs(out, exist_ok=True); name = f"All-Games-{version}-macos.tar.gz"
