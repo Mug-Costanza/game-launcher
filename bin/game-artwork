@@ -74,7 +74,7 @@ def entries():
     for g in L.scan():
         if g["group"] == "Emulators" and g["cover"]: continue               # those have Steam's picture, where Steam has one
         if g["id"].startswith("offer:"): continue                            # free games and demos that aren't the user's yet: their covers come with the list
-        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), on_steam=g.get("on_steam") if g["id"].startswith("pc:") else None, grid=None, missing=set() if g["cover"] else {"p"})
+        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), on_steam=g.get("on_steam") if g["id"].startswith("pc:") else None, maker=L.made_by(g), short=g.get("short"), grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
     for i, name, d in shortcuts():
@@ -143,6 +143,7 @@ def steam_store(e):
     hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) in keys(e)][:2]
     if e.get("page") and "by" in e and not e.get("on_steam"):                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
         hits = [x for x in hits if same_makers(e, int(x["id"]))]; itch_note(e["page"], steam=int(hits[0]["id"]) if hits else 0)
+    elif e.get("maker") and not e.get("on_steam"): hits = [x for x in hits if not L.stranger(e["maker"], store_item(int(x["id"])))]      # by others, and hardly known: it only has the same name
     out = []
     if hits:                                                                  # a newer game's pictures are at an address only Steam's shop service knows: the plain one answers "not there" (skate.)
         steam_assets([int(x["id"]) for x in hits]); got = ASSETS
@@ -232,6 +233,29 @@ def itch_noted(page, title, steam):
     except (OSError, ValueError): names = {}
     names = names if isinstance(names, dict) else {}; was = names.get(page); was = [was, 0] if isinstance(was, str) else was if isinstance(was, list) and len(was) == 2 else ["", 0]; now = [title or was[0], was[1] if steam is None else steam]
     if now != names.get(page): names[page] = now; os.makedirs(L.DATA, exist_ok=True); write(L.ITCH_NAMES, json.dumps(names).encode())
+def store_item(i):
+    """What Steam's store says about a game's makers, and how many people reviewed it. Asked for once."""
+    if i not in store_item.had: store_item.had[i] = next((x for x in json.loads(fetch("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?" + urllib.parse.urlencode({"input_json": json.dumps({"ids": [{"appid": i}], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_reviews": True}})})) or "{}").get("response", {}).get("store_items") or [] if isinstance(x, dict)), {})
+    return store_item.had[i]
+store_item.had = {}
+def mistaken(e):
+    """Which of a game's pictures are those of a game on Steam that only shares its name: an earlier version went by the name alone. Only the very same pictures, so one that was chosen stays."""
+    there = [f for f in (L.own_file(e["id"]), L.wide_file(e["id"])) if os.path.exists(f)]; by = [x for x in (e.get("maker"), (re.match(r"https://([\w-]+)\.itch\.io/", e.get("page") or "") or [0, ""])[1]) if x]
+    if not there or not by: return []
+    names = {n for n in (e.get("short"), e["name"]) if n}; hits = {int(x["id"]): x["name"] for n in names for x in json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": n, "l": "english", "cc": "US"})) or "{}").get("items", []) if x.get("type") == "app" and key(x["name"]) in {key(n) for n in names}}
+    others = [(i, n) for i, n in hits.items() if i != e.get("on_steam") and all(L.stranger(b, store_item(i)) for b in by)][:3]; pics = [m for i, n in others for m in steam_store({"id": f"pc:{i}", "name": n, "on_steam": i, "system": None})]
+    def alike(f, k):
+        with open(f, "rb") as o: mine = picture(o.read())
+        for m in pics:
+            d = m.get(k) and get_picture(m[k]); p = d and picture(d)
+            if mine and p and abs(p.get_width() / p.get_height() - mine.get_width() / mine.get_height()) < .02 and differ(mine, p) < 8: return True
+        return False
+    return [f for f in there if alike(f, "p" if f == L.own_file(e["id"]) else "_hero")]
+def differ(a, b):
+    """How far two pictures of the same shape are apart, from 0 to 255: each made small first, as one may have been stored at another size."""
+    def small(p):
+        q = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 48, 48); q.fill(0xff); p = p.scale_simple(48, 48, GdkPixbuf.InterpType.BILINEAR); p.composite(q, 0, 0, 48, 48, 0, 0, 1, 1, GdkPixbuf.InterpType.NEAREST, 255); d, r = q.get_pixels(), q.get_rowstride(); return b"".join(d[y * r:y * r + 144] for y in range(48))
+    return sum(abs(x - y) for x, y in zip(small(a), small(b))) / (48 * 144)
 def same_makers(e, app):
     """Whether Steam's game of this number is by the people who made the game on itch.io."""
     d = (json.loads(fetch(f"https://store.steampowered.com/api/appdetails?appids={app}&filters=basic,developers,publishers") or "{}").get(str(app)) or {}).get("data") or {}; theirs = {key(str(x)) for k in ("developers", "publishers") for x in d.get(k) or []} - {""}; mine = {key(x) for x in e.get("by") or []} - {""}
@@ -241,6 +265,7 @@ def itch_site(e):
     Many small games there share a name. One of itch.io's app is taken by its name; any other PC game only if exactly one game there is called so."""
     if e["system"] or e.get("page") or re.match(r"(steam|gog|epic|ea|ubisoft|battlenet|amazon|heroic|lutris):", e["id"]): return []
     hits = [x for x in json.loads(fetch("https://itch.io/autocomplete?" + urllib.parse.urlencode({"query": e["name"]}), 1 << 20) or "{}").get("games") or [] if isinstance(x, dict) and key(str(x.get("name") or "")) == key(e["name"]) and re.fullmatch(r"https://[\w-]+\.itch\.io/[\w-]+", str(x.get("url") or ""))]
+    hits = e.get("maker") and [x for x in hits if L.akin(e["maker"], x["url"].split("//")[1].split(".")[0])][:1] or hits      # or the one by whoever the game itself names as its maker
     if not hits or len(hits) > 1 and e["group"] != "itch.io": return []
     u = hits[0]["url"].lower(); out = itch_page({**e, "page": u, "name": hits[0]["name"]}); out and e["id"].startswith("pc:") and L.keep_page(e["id"], u); return out
 def ms_store(e):
@@ -441,7 +466,16 @@ def auto(say=lambda text: None, force=False, wait=False, far=lambda done, of: No
     def step():
         with turn: at[0] += 1; at[1] = max(at); far(*at)
     place = {i: n for n, i in enumerate(first)}; soonest = lambda l: sorted(l, key=lambda e: place.get(e["id"], len(place)))
-    all_ = soonest(entries()); ahead(sum(1 for e in all_ if e["missing"] and not lately(e)), sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
+    all_ = soonest(entries()); known = state.setdefault("checked", {}); mark = lambda e: f"{e['name']} | {e.get('page') or ''} | {e.get('maker') or ''}"
+    def check(e):
+        """A cover from a time when less was known about the game: gone if it is another game's, so that its own is looked for now."""
+        if not go(): return
+        try: wrong = mistaken(e)
+        except (OSError, GLib.Error, ValueError, KeyError, TypeError, Offline) as x: return print(e["name"], repr(x), file=sys.stderr)      # asked again the next time
+        for f in wrong: keep_old(f); os.remove(f); tried.pop(e["id"], None); state.setdefault("wide", {}).pop(e["id"], None); f == L.own_file(e["id"]) and e.update(cover=None, missing=e["missing"] | {"p"})
+        known[e["id"]] = mark(e)
+    crew(check, [e for e in all_ if e["id"].startswith(("pc:", "own:")) and (e.get("page") or e.get("maker")) and known.get(e["id"]) != mark(e)])
+    ahead(sum(1 for e in all_ if e["missing"] and not lately(e)), sum(map(blurry, all_)), sum(lacks_wide(e, force, state, key_time)[0] for e in all_))
     left += [e["name"] for e in all_ if e["missing"] and lately(e)]; todo = [e for e in all_ if e["missing"] and not lately(e)]
     def cover(e):
         if not go() or row[0] > 2 * HANDS: left.append(e["name"]); return row[0] > 2 * HANDS and lost(e)      # there is no internet

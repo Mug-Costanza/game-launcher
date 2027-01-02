@@ -191,6 +191,17 @@ class Platforms(unittest.TestCase):
             "Super Long Cave Run": ("pc:slcr", "Game Jolt", None), "Celeste": ("pc:celeste", "itch.io", "https://eve.itch.io/celeste"), "Night of the Owl: Dusk": ("pc:nightoftheowl", "itch.io", "https://ann.itch.io/owl")})
         self.assertEqual(g["Spooky's House of Jump Scares"]["on_steam"], 356670); self.assertEqual(m.page_of(g["Friday Night Funkin'"]), ("itch.io", ["xdg-open", "https://ninja-muffin24.itch.io/funkin"])); self.assertEqual([m.long_for(*x) for x in (("SSF2", "Super Smash Flash 2"), ("Ark", "Dark Souls"), ("Spooky", "Spooky's House"), ("SSF2", "Super Smash Flash"))], [True, False, True, False])
         self.assertEqual([m.true_title(*x)[0] for x in (("Ham", "/a/Hamlet stuff/Ham.exe", "/a/Hamlet stuff/Ham.exe"), ("Funkin", "/a/funkin-windows-64bit.zip", ""), ("Owl", "/a/Owl Race/win64/Owl.exe", "/a/Owl Race/win64/"), ("SSF2", "/a/ssf/SSF2.exe", "/a/ssf/"))], ["Ham", "Friday Night Funkin'", "Owl Race", "Super Smash Flash 2"])
+    def test_same_name(self):
+        """A game in a folder that shares its name with somebody else's on Steam: it isn't given that one's cover and trailer, and loses them if it has them. A cover that was chosen stays."""
+        D = self.home + "/Games/"; put(D + "Rerun/Rerun.exe"); put(D + "Rerun/Rerun_Data/app.info", b"Dani\nRERUN\n"); put(D + "Other/Rerun.exe"); put(D + "Other/Rerun_Data/app.info", b"Ann\nRerun\n"); a = self.load("linux", program="game-artwork"); L = a.L; by = lambda n, *who: {"basic_info": {"developers": [{"name": w} for w in who]}, "reviews": {"summary_filtered": {"review_count": n}}}
+        self.assertEqual([L.true_title("Rerun", D + d + "/Rerun.exe", D + d + "/") for d in ("Rerun", "Other")], [("RE:RUN", "https://danidev.itch.io/rerun", 0), ("Rerun", "", 0)])
+        self.assertEqual([L.stranger(*x) for x in (("Dani", by(7, "pinnyo")), ("DefaultCompany", by(7, "pinnyo")), ("", by(7, "pinnyo")), ("Dani", by(9, "Dani Dev")), ("DefaultCompany", by(90000, "Maddy Makes Games")), ("Ann", {}))], [True, True, False, False, False, True])
+        from gi.repository import GdkPixbuf
+        def drawn(color, w=600, h=900): p = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, w, h); p.fill(color); return bytes(p.save_to_bufferv("png", [], [])[1])
+        pics = {"theirs": drawn(0x2040c0ff), "mine": drawn(0xc02020ff)}; steam = lambda e: [{"p": "theirs", "_hero": None}]; shop = lambda u, *_: json.dumps({"items": [{"type": "app", "id": 5, "name": "Rerun"}]}).encode(); e = {"id": "pc:rerun", "name": "RE:RUN", "short": "Rerun", "page": "https://danidev.itch.io/rerun", "maker": "Dani"}; f = L.own_file("pc:rerun")
+        with mock.patch.multiple(a, steam_store=steam, fetch=shop, get_picture=pics.get, store_item=lambda i: by(7, "pinnyo")):
+            self.assertEqual(a.mistaken(e), []); put(f, drawn(0x2040c0ff, 300, 450)); self.assertEqual(a.mistaken(e), [f]); self.assertEqual(a.mistaken({**e, "maker": "", "page": None}), []); put(f, pics["mine"]); self.assertEqual(a.mistaken(e), [])
+        with mock.patch.object(a, "store_item", lambda i: by(7, "Dani")), mock.patch.multiple(a, steam_store=steam, fetch=shop, get_picture=pics.get): put(f, pics["theirs"]); self.assertEqual(a.mistaken(e), [])
     def test_steam_answers(self):
         """Steam's questions on Linux: seen in a picture of its window, answered with the drive that was chosen, and left to the user where they can't be."""
         m = self.load("linux")

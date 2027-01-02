@@ -2289,9 +2289,20 @@ def guess(f):
 # --- what a game that only lies in a folder is called. Its program often is short for it: Funkin.exe, SPOOKY.exe, SSF2.exe
 WELL_KNOWN = (("Friday Night Funkin'", "https://ninja-muffin24.itch.io/funkin", 0, "funkin fnf fridaynightfunkin"), ("Spooky's House of Jump Scares", "https://gamejolt.com/games/spooky-s-jump-scare-mansion/36962", 356670, "spooky spookys spookyshouse spookyshouseofjumpscares spookyshouseofjumpscare"), ("Spooky's Jump Scare Mansion", "https://gamejolt.com/games/spooky-s-jump-scare-mansion/36962", 356670, "spookysjumpscaremansion sjsm"),
     ("Super Smash Flash 2", "", 0, "ssf2 supersmashflash2"), ("Super Smash Flash", "", 0, "ssf supersmashflash"), ("Super Smash Bros. Crusade", "", 0, "ssbc supersmashbroscrusade"), ("Super Mario Bros. X", "", 0, "smbx smbx2"), ("Sonic Robo Blast 2", "", 0, "srb2 srb2win"), ("Sonic Robo Blast 2 Kart", "", 0, "srb2kart"), ("Dr. Robotnik's Ring Racers", "", 0, "ringracers"),
-    ("AM2R: Another Metroid 2 Remake", "", 0, "am2r"), ("SCP: Containment Breach", "", 0, "scpcb scpcontainmentbreach"), ("Doki Doki Literature Club!", "", 698780, "ddlc dokidokiliteratureclub"), ("Friday Night Funkin': Psych Engine", "", 0, "psychengine"), ("I Wanna Be the Guy", "", 0, "iwbtg"), ("Cave Story", "", 0, "doukutsu"))      # title, its own page, its number on Steam, and what its program or folder is called
+    ("AM2R: Another Metroid 2 Remake", "", 0, "am2r"), ("SCP: Containment Breach", "", 0, "scpcb scpcontainmentbreach"), ("Doki Doki Literature Club!", "", 698780, "ddlc dokidokiliteratureclub"), ("Friday Night Funkin': Psych Engine", "", 0, "psychengine"), ("I Wanna Be the Guy", "", 0, "iwbtg"), ("Cave Story", "", 0, "doukutsu"), ("RE:RUN", "https://danidev.itch.io/rerun", 0, "rerun"))      # title, its own page, its number on Steam, and what its program or folder is called
 KNOWN_ART = {"Super Smash Flash 2": "https://upload.wikimedia.org/wikipedia/commons/8/8b/Super_Smash_Flash_2_logo.png"}      # a picture for one that no store has
 KNOWN_AS = {k: x[:3] for x in WELL_KNOWN for k in x[3].split()}
+SHARED = {"rerun": "dani"}                                                    # names that other games have too, and who made the one above: not taken for it if the game names somebody else
+def maker_of(f):
+    """Who made a game that was built with Unity: the name that it keeps beside its program. "DefaultCompany" is what Unity writes if nobody filled it in. "" where nothing says so."""
+    return next(filter(None, (read(x, 500).split("\n")[0].strip()[:120] for x in (os.path.splitext(f)[0] + "_Data/app.info", f + "/Contents/Resources/Data/app.info"))), "")
+def made_by(g): return maker_of(g["file"]) if g["id"].startswith(("pc:", "own:")) and g.get("file") and not g.get("system") else ""
+def akin(a, b):
+    """Whether two names are the same people's: Dani and danidev, StudioMDHR and Studio MDHR Entertainment Inc."""
+    a, b = squash(a), squash(b); return bool(a and b) and (a == b or len(a) > 3 and len(b) > 3 and (a in b or b in a))
+def stranger(maker, x):
+    """Whether Steam's game of some name, x as its store has it, is another one than the game of that name with this maker: by other people, and hardly known. Without a maker nothing is known against it, and a game that many know is taken by its name, as its maker may be written another way."""
+    b = x.get("basic_info") or {}; n = ((x.get("reviews") or {}).get("summary_filtered") or {}).get("review_count"); return bool(maker) and not (isinstance(n, int) and n >= 500) and not any(akin(maker, str(m.get("name") or "")) for k in ("developers", "publishers") for m in b.get(k) or [] if isinstance(m, dict))
 def long_for(short, title):
     """Is this title the long form of a short name? One of its words begins with the name, or the name is made of their first letters: SSF2 and Super Smash Flash 2."""
     s = squash(short); words = re.findall(r"[a-z]+|\d+", title.casefold().replace("'", "").replace("\u2019", "")); return 1 < len(s) < len(squash(title)) and (s == "".join(w if w.isdigit() else w[0] for w in words) or len(s) > 2 and any("".join(words[i:]).startswith(s) for i in range(len(words))))
@@ -2333,12 +2344,13 @@ def true_title(short, f, place):
         if n and not re.fullmatch(r"(?i)(bin|win(dows)?|linux|x|pc)?[\s-]*(32|64|86)?[\s-]*(bit)?|release|export|build|binaries|dist|game|data|app|new folder.*|untitled.*", n): break      # one more up, where the folder only says what is in it
         top = os.path.dirname(top)
     folder = folders[-1]
+    maker = maker_of(f); known = lambda n: squash(n) in KNOWN_AS and (maker in ("", "DefaultCompany") or akin(maker, SHARED.get(squash(n), maker)))
     for n in (*names, folder):
-        if squash(n) in KNOWN_AS: return KNOWN_AS[squash(n)]
-    try: says = own_title(f, os.stat(f).st_mtime_ns) if f.lower().endswith(".exe") else ""
+        if known(n): return KNOWN_AS[squash(n)]
+    try: says = own_title(f, os.stat(f).st_mtime_ns) if f.lower().endswith((".exe", ".x86_64", ".x86")) else ""
     except OSError: says = ""
     for n in (says, folder):
-        if squash(n) in KNOWN_AS: return KNOWN_AS[squash(n)]
+        if known(n): return KNOWN_AS[squash(n)]
         if long_for(short, n) and len(n.split()) < 12: return n, "", 0
     return short, "", 0
 # --- and where it was downloaded from
@@ -7731,7 +7743,7 @@ def articles(titles):
     for n in range(0, len(titles), 20):
         for p in (ask("wiki", prop="extracts", exintro=1, explaintext=1, exlimit=20, titles="|".join(titles[n:n + 20])).get("query") or {}).get("pages") or []: out[p.get("title")] = words(p.get("extract"), 700)
     return out
-def ask_store(n): return ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True, "include_release": True}}))
+def ask_store(n): return ask("steam", input_json=json.dumps({"ids": [{"appid": i} for i in n], "context": {"language": "english", "country_code": "US"}, "data_request": {"include_basic_info": True, "include_trailers": True, "include_release": True, "include_reviews": True}}))
 def store_film(x):
     """Where the first trailer of something in Steam's store is, below TRAILERS."""
     for v in (x.get("trailers") or {}).get("highlights") or []:
@@ -7914,7 +7926,9 @@ def quick_films(games, tell):
     def theirs(g):
         i = in_shop(g)
         if not i: return
-        x = shop_pages([i]).get(i) or {}; f = store_film(x); t = words((x.get("basic_info") or {}).get("short_description"), 700); (f or t) and tell({g["id"]: {**({"trailer": f} if f else {}), **({"text": t, "source": "Steam"} if t else {})}})
+        x = shop_pages([i]).get(i) or {}
+        if stranger(made_by(g), x): return
+        f = store_film(x); t = words((x.get("basic_info") or {}).get("short_description"), 700); (f or t) and tell({g["id"]: {**({"trailer": f} if f else {}), **({"text": t, "source": "Steam"} if t else {})}})
     def filmed(l):
         """Console games: what the archive has under exactly this title that names this console. Nothing more is known yet, so everything else that a title says has to fit as it is."""
         docs = film_docs([q for _, q in l])
@@ -7954,6 +7968,7 @@ def look_films(games, web, tell=lambda some: None):
         if i in theirs and not any(a == c or len(a) > 3 and len(c) > 3 and (a in c or c in a) for a in made for c in theirs[i]):
             g = next(g for g in games if g["id"] == i); when = (x.get("release") or {}).get("steam_release_date"); y = web.get(i, {}).get("year")      # other names for its makers, as when a studio's name came later: a name of three words or more that came out within a year of Steam's is the same game
             if not (len(searched(g).split()) >= 3 and isinstance(when, int) and when > 0 and y and abs(time.gmtime(when).tm_year - y) <= 1): continue
+        elif i not in theirs and i.startswith(("pc:", "own:")) and any(g["id"] == i and not g.get("on_steam") and stranger(made_by(g), x) for g in games): continue
         t = store_film(x); t and out[i].update(trailer=t); t = words(b.get("short_description"), 700); t and not web.get(i, {}).get("text") and out[i].update(text=t, source="Steam")
     rest = []
     def store(g):
@@ -8969,8 +8984,8 @@ class Details:
         def work():
             try:
                 came = {g["id"]: web["get" + g["id"]] for g in games if g["id"] not in web and "get" + g["id"] in web}; came and put(came)      # known since it was being installed
-                now = {g["id"]: g["name"] for g in games if g.get("short")}; was = read_json(DATA + "/renamed.json"); anew = [i for i, n in now.items() if was.get(i) != n]
-                if anew: put({i: {} for i in anew if i in web}, lambda old: {}); os.makedirs(DATA, exist_ok=True); json.dump({**was, **now}, open(DATA + "/renamed.json", "w"))      # it has its whole title only now: what was asked under the short one says nothing
+                now = {g["id"]: " | ".join(x) for g in games if g["id"].startswith(("pc:", "own:")) for x in [[g["name"], g.get("page") or "", made_by(g)]] if g.get("short") or any(x[1:])} if here() else {}; was = read_json(DATA + "/renamed.json"); anew = [i for i, n in now.items() if was.get(i) != n]
+                if anew: put({i: {} for i in anew if i in web}, lambda old: {}); os.makedirs(DATA, exist_ok=True); json.dump({**was, **now}, open(DATA + "/renamed.json", "w"))      # its whole title, its page or its maker is known only now: what was asked before may be about another game
                 wrong = [g["id"] for g in games if g["id"].startswith("itch:") and g.get("page") and not g.get("on_steam") and web.get(g["id"], {}).get("source") == "Steam" and web[g["id"]].get("trailer") and not web[g["id"]].get("paged")]      # an earlier version gave a game from itch.io's website the text and trailer of a Steam game that only has the same name
                 if wrong: put({i: {} for i in wrong}, lambda old: {k: v for k, v in old.items() if k not in ("trailer", "text", "source")})
                 reel(); ours = {g["id"] for g in games}; films = local_films(games); local = lambda d: {**{i: {k: v for k, v in f.items() if k != "film"} for i, f in d.items()}, **{i: {**d.get(i, {}), "film": f} for i, f in films.items()}}
