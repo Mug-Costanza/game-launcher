@@ -374,6 +374,8 @@ Some games share their name with a different one on Steam, such as Dani's RE:RUN
 
 On Windows and Linux, All Games asks for itself: which drive to install on, or whether you really want to remove the game. Then it presses the button in Steam's window for you, so a controller is enough. If Steam wants something only you can answer, such as agreeing to a license or making room on a drive, its window comes to the front: on Linux the left stick then moves the pointer, A clicks and B closes the window. On a Linux desktop that uses Wayland, programs can't press each other's buttons, so there you answer in Steam's window. Linux Mint doesn't use Wayland unless you choose it when you sign in.
 
+If Steam's window comes to the front although it only asks the usual question, All Games notes why in `steam-window.txt` and keeps a picture of the window in `steam-window.png`, both in `~/.local/share/game-launcher`. They stay on your computer. Adding them to a bug report helps to find the cause.
+
 Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If one is missing, the launcher offers to install it when you start a game, with `flatpak install --user`. A missing RetroArch core comes from [RetroArch's own site](https://buildbot.libretro.com), as with its Core Downloader. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 
 ## Where the details come from

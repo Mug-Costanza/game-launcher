@@ -432,10 +432,19 @@ def steam_places():
     for d in steam_folders():
         try: free = shutil.disk_usage(d).free
         except OSError: continue
+        if d != STEAM and not os.path.isdir(d + "/steamapps"): continue       # the empty folder that a drive leaves when it isn't connected: Steam doesn't offer that one
         top = os.path.realpath(d)
         while not os.path.ismount(top): top = os.path.dirname(top)
         l.append(("This PC" if top in ("/", "/home", "/var", "/var/home") or HOME.startswith(top + "/") else os.path.basename(top), free, d))
     names = [n for n, _, _ in l]; return [(f"{n}, {os.path.basename(os.path.dirname(d)) if os.path.basename(d).casefold() in ('steam', 'steamlibrary') else os.path.basename(d)}" if names.count(n) > 1 and os.path.realpath(d) != os.path.realpath(STEAM) else n, free, d) for n, free, d in l]
+def steam_counts(plan):
+    """{how many drives Steam may show: which of them was chosen}: as they are counted here, and as Steam would if it still counts one that is gone, or goes by its other list."""
+    d = plan.get("place"); out = {}
+    if d:
+        both = [re.findall(r'"path"\s+"(.*?)"', read(STEAM + f)) for f in ("/steamapps/libraryfolders.vdf", "/config/libraryfolders.vdf")]
+        for l in (x for b in both for x in ([y for y in b if os.path.isdir(y)], b, [y for y in b if os.path.isdir(y + "/steamapps")])):
+            if d in l: out[len(l)] = l.index(d)
+    return out | {plan["of"]: plan["drive"]}
 def steam_games():
     seen = set()
     for lib in steam_folders():
@@ -6247,16 +6256,16 @@ class Updates:
         return False
     def steam_asked(self, name):
         """What the thread that answers Steam calls about a question that it can't answer: with its window, and with None once that is over."""
-        return lambda w: GLib.idle_add(self.steam_turn, w, name)
-    def steam_turn(self, w, name):
+        pad = self.hand == "pad"; return lambda w: GLib.idle_add(self.steam_turn, w, name, pad)
+    def steam_turn(self, w, name, pad=False):
         """Steam asks something that only its own window can answer, such as a license, a full drive or a game that it says doesn't run on Linux: its window comes to the front, and the controller is the mouse there until it is gone."""
         old, self.stick = self.stick, None; old and old.end()
         if not self.win: return False
         if not w: self.front_again(); return False
-        pad = self.hand == "pad"; a, b = {"playstation": ("\u2715", "\u25cb"), "nintendo": ("B", "A")}.get(self.kind, ("A", "B"))
+        pad = pad or self.hand == "pad"; a, b = {"playstation": ("\u2715", "\u25cb"), "nintendo": ("B", "A")}.get(self.kind, ("A", "B"))
         try: self.stick = Stick(w, self.win.is_active)
         except OSError as e: print("Steam's window:", e, file=sys.stderr); pad = False
-        self.say(f"Steam has a question about {name}. " + (f"The left stick moves the pointer, {a} clicks and {b} closes it" if pad else "Answer it in its window"), 300); return False
+        self.say(f"Steam has a question about {name}. " + (f"The left stick moves the pointer, {a} clicks and {b} closes it" if pad else "Answer it in its window"), 300); return False      # pad: what was in the hand when it was asked. Since then All Games has moved the pointer itself
     def install_ask(self, g):
         """What Steam would ask before it installs: which drive, and the shortcuts. Asked here, in All Games' own window, and remembered for the next game."""
         f = DATA + "/install.json"; kept = read_json(f); disks = []
@@ -6282,8 +6291,8 @@ class Updates:
         self.panel.open(f"Install {g['name']}", rows, "Steam installs it. What is lit is chosen.", wide=520, first=yes)
     def install_where(self, g, f, kept):
         """The same on Linux, where the drives have names. The shortcuts stay as Steam has them."""
-        places = steam_places(); n = next((i for i, x in enumerate(places) if x[2] == kept.get("place")), 0); plan = {"drive": n, "of": len(places)}; line = []
-        def choose(i): plan.update(drive=i); [(lambda c: c.add_class("on") if k == i else c.remove_class("on"))(b.get_style_context()) for k, b in enumerate(line)]
+        places = steam_places(); n = next((i for i, x in enumerate(places) if x[2] == kept.get("place")), 0); plan = {"drive": n, "of": len(places), "place": places[n][2] if places else ""}; line = []
+        def choose(i): plan.update(drive=i, place=places[i][2]); [(lambda c: c.add_class("on") if k == i else c.remove_class("on"))(b.get_style_context()) for k, b in enumerate(line)]
         def go():
             try: os.makedirs(DATA, exist_ok=True); json.dump(kept | ({"place": places[plan["drive"]][2]} if places else {}), open(f, "w"))
             except OSError: pass
@@ -11992,14 +12001,18 @@ class Hands:
             who = {ctypes.string_at(p).lower() for p in h if p}; [self.X.XFree(p) for p in h if p]
             if who & {b"steam", b"steamwebhelper"} and self.X.XGetGeometry(self.d, w, *map(ctypes.byref, g)): out[w] = (g[3].value, g[4].value, self.told(w, b"_NET_WM_NAME") or "")
         return out
-    def look(self, w):
+    def look(self, w, from_screen=None):
         """What a window shows: (width, height, its pixels as blue, green, red and one more, bytes in a line), or None if it isn't on the screen."""
         g = [ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()]
         if not self.X.XGetGeometry(self.d, w, *map(ctypes.byref, g)): return None
-        p = self.X.XGetImage(self.d, w, 0, 0, g[3], g[4], ctypes.c_ulong(-1), 2)
+        x, y, wide, high = from_screen or (0, 0, g[3].value, g[4].value)
+        if x < 0 or y < 0 or x + wide > g[3].value or y + high > g[4].value: return None
+        p = self.X.XGetImage(self.d, w, x, y, wide, high, ctypes.c_ulong(-1), 2)
         if not p: return None
-        try: s = p.contents; return (s.wide, s.high, ctypes.string_at(s.data, s.line * s.high), s.line) if s.each == 32 and s.order == 0 else None
+        try: s = p.contents; out = (s.wide, s.high, ctypes.string_at(s.data, s.line * s.high), s.line) if s.each == 32 and s.order == 0 else None
         finally: self.X.XDestroyImage(p)
+        if out and from_screen is None and len({out[2][i:i + 3] for i in range(0, len(out[2]) - 3, 4 * 97)}) < 3 and (q := self.at(w, 0, 0)): return self.look(self.root, (*q[:2], *out[:2])) or out      # some graphics cards keep a window's picture to themselves: then as it is on the screen
+        return out
     def at(self, w, x, y, to=None):
         """A place in a window, as a place on the screen, or in another window; and which window inside that is there."""
         a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong(); ok = self.X.XTranslateCoordinates(self.d, w, to or self.root, x, y, *map(ctypes.byref, (a, b, c))); return (a.value, b.value, c.value) if ok else None
@@ -12029,8 +12042,11 @@ def steam_asks(pic, install):
     """Steam's question in a picture of its window: {"yes": where the button that says so is, "drives": where each drive is, "on": which of them is chosen, "rest": a place without a button}, or None if it isn't there. "yes" is None if that button can't be pressed or is further down."""
     if not pic: return None
     W, H, b, line = pic; at = lambda x, y: (b[y * line + x * 4 + 2], b[y * line + x * 4 + 1], b[y * line + x * 4]) if 0 <= x < W and 0 <= y < H else (0, 0, 0)
-    chosen = lambda p: max(abs(m - n) for m, n in zip(p, (26, 159, 255))) < 3; blue = lambda p: p[2] > 175 and p[2] - p[0] > 90; gray = lambda p: p[0] > 45 and p[2] < 130 and -5 < p[2] - p[0] < 45
-    def strip(y): return max(((m.start() // 4, m.end() // 4) for m in re.finditer(rb"(?:[\xfd-\xff][\x9d-\xa1][\x18-\x1c].){100,}", b[y * line:y * line + W * 4], re.S) if m.start() % 4 == 0), key=lambda s: s[1] - s[0], default=None)
+    lit = [None]; apart = lambda p, q: max(abs(m - n) for m, n in zip(p, q)); chosen = lambda p: bool(lit[0]) and apart(p, lit[0]) < 3      # the color of the chosen drive is (26, 159, 255), or near it: a screen with its own color profile shifts it
+    blue = lambda p: p[2] > 175 and p[2] - p[0] > 90; gray = lambda p: p[0] > 45 and p[2] < 130 and -5 < p[2] - p[0] < 45
+    def strip(y):
+        """The longest piece of a line in one bright blue. The button that says yes goes from one blue to another, so it isn't one."""
+        row = b[y * line:y * line + W * 4]; s = max(((m.start() // 4, m.end() // 4) for m in re.finditer(rb"([\xd2-\xff][\x82-\xc0][\x00-\x78]).(?:\1.){99,}", row, re.S) if m.start() % 4 == 0), key=lambda s: s[1] - s[0], default=None); lit[0] = at(s[0] + 9, y) if s else lit[0]; return s
     def span(x, y, ok):
         top = low = y
         while top and ok(at(x, top - 1)): top -= 1
@@ -12045,7 +12061,7 @@ def steam_asks(pic, install):
                 y = low
             y += 4
         return None
-    if not install: y = yes(round(W * .06), round(H * .4), round(W * .037), round(W * .963), 0); return {"yes": y, "drives": [], "on": 0} if y and not any(strip(y) for y in range(0, H, 6)) else None
+    if not install: y = yes(round(W * .06), round(H * .4), round(W * .037), round(W * .963), 0); return {"yes": y, "drives": [], "on": 0} if y and not any(s and s[1] - s[0] > W * .6 for s in map(strip, range(0, H, 6))) else None      # nothing as wide as a drive
     if install is not True: left, right, u = install; y = yes(left + round(6 * u), 0, left, right, u); return {"yes": y} if y else None      # scrolled down, where the drives may be out of sight
     for y in range(0, H, 6):
         s = strip(y)
@@ -12058,8 +12074,8 @@ def steam_asks(pic, install):
         for way in (-1, 1):                                                   # the other drives, above and below: 46 high, and 4 between them
             n = way
             while True:
-                mid = round((top + low) / 2 + n * 50 * u); x = left + round(4 * u); p = [at(x, round(mid + k * u)) for k in (-19, 0, 19)]; gap = at(x, round(mid + way * 25 * u))
-                if not (all(max(abs(m - n) for m, n in zip(q, (35, 38, 46))) < 2 for q in p) or p[0] == p[1] == p[2] and 90 < p[0][0] < 190) or gap == p[1] or not 0 < mid < (y[1] if y else H): break
+                mid = round((top + low) / 2 + n * 50 * u); x = left + round(4 * u); p = [at(x, round(mid + k * u)) for k in (-19, 0, 19)]; around = at(x, round(mid - 25 * u)), at(x, round(mid + 25 * u)), at(left - round(3 * u), mid), at(right + round(3 * u), mid)
+                if not p[0] == p[1] == p[2] or p[1][0] > 190 or blue(p[1]) or any(q == p[1] for q in around) or not 0 < mid < (y[1] if y else H): break      # one color from top to bottom, and another all around it
                 drives.append(mid); n += way
         drives.sort(); mid = left + round((right - left) * .5); return {"yes": y, "drives": [(mid, m) for m in drives], "on": drives.index((top + low) // 2), "rest": (mid, max(2, round(drives[0] - 40 * u))), "box": (left, right, u)}
     return None
@@ -12068,6 +12084,12 @@ def answers_steam():
     if SYS != "linux" or os.environ.get("WAYLAND_DISPLAY"): return SYS == "win"
     try: Hands().close(); return True
     except (OSError, AttributeError) as e: print("Steam's windows:", e, file=sys.stderr); return False
+def steam_note(pic, text):
+    """What Steam's window showed when it had to be left to the user, and why, in a picture and a text beside the other data: for finding out what went wrong. Only the last one, and only on this computer."""
+    try:
+        os.makedirs(DATA, exist_ok=True); open(DATA + "/steam-window.txt", "w").write(f"All Games {VERSION}, {time.strftime('%F %T')}\n{text}\n"); W, H, b, line = pic; b = b"".join(b[y * line:y * line + W * 4] for y in range(H)); c = bytearray(W * H * 3); c[0::3], c[1::3], c[2::3] = b[2::4], b[1::4], b[0::4]
+        GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(bytes(c)), GdkPixbuf.Colorspace.RGB, False, 8, W, H, W * 3).savev(DATA + "/steam-window.png", "png", [], [])
+    except Exception as e: print("noting Steam's window:", repr(e), file=sys.stderr)
 def steam_titles():
     """What Steam calls its windows, in every language, from its own files: {"install": {titles}, "remove": ..., "terms": ...}."""
     out = {"install": ("GameAction_Install", set()), "remove": ("UninstallDialog_Title", set()), "terms": ("EulaDialog_Header", set())}
@@ -12080,7 +12102,11 @@ def steam_titles():
     return {n: l for n, (_, l) in out.items()}
 def steam_answer(before, plan, begun, left, wait=110):
     """Wait for Steam's question about a game and answer it. before: Steam's windows from before. plan: None to remove it, else {"drive": which of Steam's drives, "of": how many there are}. begun(): has Steam started on it. left(window): a question that the user has to answer; left(None): that one is over. Returns whether Steam has its answer."""
-    h = Hands(); names = steam_titles(); mine = names["remove" if plan is None else "install"]; end = time.monotonic() + wait; seen = {}; tried = {}; told = None; done = 0.
+    h = Hands(); names = steam_titles(); mine = names["remove" if plan is None else "install"]; end = time.monotonic() + wait; seen = {}; tried = {}; told = None; done = 0.; ways = steam_counts(plan) if plan else {}; why = []
+    def target(q):
+        """Which of the drives in sight was chosen, or None if they can't be told apart. Without the button, drives may be out of sight below it as well."""
+        n = len(q["drives"]); fits = {m: i for m, i in ways.items() if i < n and (m == n or m > n and not q["yes"])}
+        return q["on"] if plan["of"] < 2 and n not in fits else fits[plan["of"]] if plan["of"] in fits else next(iter(fits.values())) if len(set(fits.values())) == 1 else None
     def until(ok, install, w, times=9):
         for _ in range(times):
             time.sleep(.15); q = steam_asks(h.look(w), install)
@@ -12088,21 +12114,22 @@ def steam_answer(before, plan, begun, left, wait=110):
         return None
     def rest(w, q): p = h.at(w, *q["rest"]); p and h.move(*p[:2]); time.sleep(.25)      # the drive below the pointer looks different
     def press(w, q):
-        if not h.front(w): return False
+        if not h.front(w): why.append("its window didn't come to the front"); return False
         was = h.mouse()
         try:
             if plan is None: return h.click(w, *q["yes"])
-            want = plan["drive"]; rest(w, q); q = until(lambda q: len(q["drives"]) == plan["of"] or not q["yes"] and want < len(q["drives"]) < plan["of"], True, w)      # without the button, drives may be out of sight below it as well
-            if not q: return False
+            rest(w, q); was_q = q; q = until(lambda q: target(q) is not None, True, w)
+            if not q: why.append(f"{len(was_q['drives'])} drives in sight, expected {ways}"); return False
+            want = target(q)
             if q["on"] != want:
-                if not h.click(w, *q["drives"][want]): return False
+                if not h.click(w, *q["drives"][want]): why.append("something lies over the drive"); return False
                 rest(w, q); q = until(lambda q: q["on"] == want, True, w)
-                if not q: return False
+                if not q: why.append("the drive wasn't taken"); return False
             if not q["yes"]:                                                  # several drives in a small window: the button is further down
                 for _ in range(15): h.button(5, True); h.button(5, False); time.sleep(.02)
                 time.sleep(.3); q = until(lambda q: q["yes"], q["box"], w)
-                if not q: return False
-            return h.click(w, *q["yes"])
+                if not q: why.append("its button can't be pressed, or isn't there"); return False
+            return h.click(w, *q["yes"]) or why.append("something lies over the button") or False
         finally: h.move(*was)
     try:
         while time.monotonic() < end:
@@ -12123,7 +12150,7 @@ def steam_answer(before, plan, begun, left, wait=110):
                     time.sleep(.6); break
                 if now - since > (3 if own or terms else 1) and not (done and now - done < 1.5): stay = w
             else:
-                if stay != told and (stay or told): told = stay; left(stay); end = max(end, now + 300)      # the user's turn; no hurry
+                if stay != told and (stay or told): told = stay; stay and steam_note(h.look(stay), f"{tops[stay]}\nseen: {steam_asks(h.look(stay), plan is not None)}\nplan: {plan and {k: v for k, v in plan.items() if k != 'place'}}, {ways}\n" + "\n".join(why or ["not known"])); left(stay); end = max(end, now + 300)      # the user's turn; no hurry
                 if done and now - done > 12 and not stay: return True
             time.sleep(.3)
         told and left(None); return bool(done)

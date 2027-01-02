@@ -207,11 +207,12 @@ class Platforms(unittest.TestCase):
         m = self.load("linux")
         class Question:
             """A window of Steam's, drawn as it draws them. low: how far it is scrolled, and how far it can be."""
-            def __init__(self, wide, high, drives=0, on=0, blue=True, room=0, top=245): self.__dict__.update(wide=wide, high=high, drives=drives, on=on, blue=blue, room=room, low=0, top=top, told=[])
+            def __init__(self, wide, high, drives=0, on=0, blue=True, room=0, top=245, tint=lambda c: c): self.__dict__.update(tint=tint, wide=wide, high=high, drives=drives, on=on, blue=blue, room=room, low=0, top=top, told=[])
             def parts(self): y = self.high - 58 + self.room - self.low; return [(24, self.top + 50 * i - self.low, 516, 46, (26, 159, 255) if i == self.on else (35, 38, 46)) for i in range(self.drives)] + [(24, y, 256, 32, (57, 153, 236) if self.blue else (47, 51, 59)), (284, y, 516, 32, (61, 68, 80))]
             def picture(self):
                 rows = [bytearray(bytes((53, 46, 43, 255)) * self.wide) for _ in range(self.high)]
-                for a, y, b, h, (R, G, B) in self.parts():
+                for a, y, b, h, c in self.parts():
+                    R, G, B = self.tint(c)
                     for r in rows[max(0, y):max(0, min(self.high - 24 * bool(self.room), y + h))]: r[a * 4:b * 4] = bytes((B, G, R, 255)) * (b - a)
                 return self.wide, self.high, b"".join(rows), self.wide * 4
             def click(self, x, y):
@@ -229,6 +230,11 @@ class Platforms(unittest.TestCase):
         self.assertEqual(answer(Question(540, 224), None, "Deinstallieren"), (["yes"], [])); self.assertEqual(answer(Question(540, 480, 1), {"drive": 0, "of": 1}, "Installieren"), (["yes"], []))
         self.assertEqual(answer(Question(540, 480, 2), {"drive": 1, "of": 2}, "Installieren"), ([1, "yes"], [])); self.assertEqual(answer(Question(540, 480, 4, room=150), {"drive": 2, "of": 4}, "Installieren"), ([2, "yes"], []))      # the button is further down
         self.assertEqual(answer(Question(540, 480, 2, blue=False), {"drive": 0, "of": 2}, "Installieren"), ([], [7, None])); self.assertEqual(answer(Question(540, 480, 2), {"drive": 0, "of": 3}, "Installieren"), ([], [7, None]))      # no room there; or other drives than All Games knows of
+        self.assertIn("2 drives in sight", open(m.DATA + "/steam-window.txt").read()); self.assertEqual(struct.unpack(">II", open(m.DATA + "/steam-window.png", "rb").read()[16:24]), (540, 480))      # why, for whoever wants to know
+        self.assertEqual(answer(Question(540, 480, 3, tint=lambda c: (round(.75 * c[0] + .25 * c[1]), round(.03 * c[0] + .97 * c[1]), round(.02 * c[0] + .06 * c[1] + .92 * c[2]))), {"drive": 2, "of": 3}, "Installieren"), ([2, "yes"], []))      # a screen with a color profile of its own
+        self.assertEqual(answer(Question(540, 480, 3), {"drive": 0, "of": 1}, "Installieren"), (["yes"], [])); a, b, gone = (self.home + "/" + x for x in ("one", "two", "gone")); [os.makedirs(x + "/steamapps") for x in (a, b)]; os.makedirs(gone); put(m.STEAM + "/steamapps/libraryfolders.vdf", "".join(f'"path"\t\t"{x}"\n' for x in (a, gone, b)).encode())      # only one drive is known here, so nobody chose another than Steam did
+        self.assertEqual([x[2] for x in m.steam_places()], [a, b]); self.assertEqual(m.steam_counts({"drive": 1, "of": 2, "place": b}), {2: 1, 3: 2})
+        for n in (2, 3): self.assertEqual(answer(Question(540, 480, n), {"drive": 1, "of": 2, "place": b}, "Installieren"), ([n - 1, "yes"], []))      # the last one, whether or not Steam still shows the one that is gone
         self.assertEqual(answer(Question(540, 480), {"drive": 0, "of": 1}, "EULA"), ([], [7, None])); self.assertEqual(answer(Question(540, 224), None, "Something else"), ([], []))      # its terms are the user's to read; and a window that isn't that question isn't touched
         with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0"}): self.assertFalse(m.answers_steam())
         self.assertEqual(self.load("win32").answers_steam(), True); self.assertEqual(self.load("darwin").answers_steam(), False)
