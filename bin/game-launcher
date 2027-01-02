@@ -328,7 +328,7 @@ if SYS == "win": PF, PF86 = (os.environ.get(k, d).replace("\\", "/") for k, d in
 def stamp(form, *when):
     """strftime; Windows writes "no leading zero" in another way."""
     return time.strftime(form.replace("%-", "%#") if SYS == "win" else form, *when)
-def steam_link(url): quiet = ["-silent"] if url.startswith("steam://install/") else []; return {"linux": ["steam", *quiet, url], "mac": ["open", url], "win": [STEAM + "/steam.exe", *quiet, url]}[SYS]      # -silent: if Steam isn't open yet it starts in the corner of the screen, and only its question about where to install comes up, not all of Steam
+def steam_link(url): quiet = ["-silent"] if url.startswith(("steam://install/", "steam://uninstall/")[:1 + (SYS == "linux")]) else []; return {"linux": ["steam", *quiet, url], "mac": ["open", url], "win": [STEAM + "/steam.exe", *quiet, url]}[SYS]      # -silent: if Steam isn't open yet it starts in the corner of the screen, and only its question about where to install comes up, not all of Steam
 W, H = 140, 210
 VERSION = "1.1.9"                                                           # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|blender$|wallpaper engine)", re.I)
@@ -426,6 +426,16 @@ def game(id, name, group, cmd, cover=None, icon=None, played=0, **more):
 def steam_folders():
     """Steam's folders with games. Windows paths have doubled backslashes there."""
     return [x.replace("\\\\", "/") if SYS == "win" else x for x in re.findall(r'"path"\s+"(.*?)"', read(STEAM + "/steamapps/libraryfolders.vdf"))]
+def steam_places():
+    """Steam's folders with games whose drive is there, in Steam's own order: [(its name for people, bytes free, folder)]."""
+    l = []
+    for d in steam_folders():
+        try: free = shutil.disk_usage(d).free
+        except OSError: continue
+        top = os.path.realpath(d)
+        while not os.path.ismount(top): top = os.path.dirname(top)
+        l.append(("This PC" if top in ("/", "/home", "/var", "/var/home") or HOME.startswith(top + "/") else os.path.basename(top), free, d))
+    names = [n for n, _, _ in l]; return [(f"{n}, {os.path.basename(os.path.dirname(d)) if os.path.basename(d).casefold() in ('steam', 'steamlibrary') else os.path.basename(d)}" if names.count(n) > 1 and os.path.realpath(d) != os.path.realpath(STEAM) else n, free, d) for n, free, d in l]
 def steam_games():
     seen = set()
     for lib in steam_folders():
@@ -726,7 +736,7 @@ def page_of(g):
     kind, _, n = g["id"].partition(":") if g else ("", "", ""); ask = urllib.parse.quote(g["name"]) if g else ""; r = n.partition(":")[0]
     if kind == "steam" and n.isdigit(): return "Steam", steam_link(f"steam://nav/games/details/{n}")
     if kind == "offer" and str(g.get("page") or "").startswith("https://"): return g.get("source") or "Store", ["open", g["page"]]
-    if kind in ("itch", "microsoft", "epic", "gamejolt") and str(g.get("page") or "").startswith("https://"): return g["group"], ["open", g["page"]]      # the store said itself which page is the game's
+    if kind in ("itch", "microsoft", "epic", "gamejolt", "pc") and str(g.get("page") or "").startswith("https://"): return g["group"], ["xdg-open" if SYS == "linux" else "open", g["page"]]      # the store said itself which page is the game's
     if kind in SEARCH and SYS != "linux": return g["group"], ["open", SEARCH[kind] + ask]
     url = g.get("page") or {"legendary": f"https://store.epicgames.com/en-US/browse?q={ask}", "gog": f"https://www.gog.com/en/games?query={ask}"}.get({"epic": "legendary"}.get(kind, kind) if SYS != "linux" and kind in ("epic", "gog") else r if kind == "heroic" else "") if kind in ("heroic", "lutris", "app", "epic", "gog") else None
     return ({"lutris": "Lutris", "app": "Flathub"}.get(kind) or STORES.get(r if kind == "heroic" else {"epic": "egs"}.get(kind, kind), "Store"), ["xdg-open" if SYS == "linux" else "open", url]) if url else None
@@ -2276,6 +2286,94 @@ def guess(f):
     if re.fullmatch(r"(game|launch(er)?|start|play|run|main|app|client|setup|install(er)?|autorun|nw)([ _-]?\w{0,6})?", n, re.I): n = os.path.basename(os.path.dirname(f)) or n
     n = re.sub(r"([ _.-]*(win(dows)?|linux|x)?[ _-]?(32|64|x86_64|x86|amd64|shipping)(bit)?)+$", "", re.sub(r"^setup[ _-]+", "", nice(n + ".xyz"), flags=re.I), flags=re.I)
     n = re.sub(r"[_.]+", " ", re.sub(r"[ _-]v?\d+(\.\d+)+.*$", "", n)); return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n).strip() if " " not in n.strip() else n.strip()
+# --- what a game that only lies in a folder is called. Its program often is short for it: Funkin.exe, SPOOKY.exe, SSF2.exe
+WELL_KNOWN = (("Friday Night Funkin'", "https://ninja-muffin24.itch.io/funkin", 0, "funkin fnf fridaynightfunkin"), ("Spooky's House of Jump Scares", "https://gamejolt.com/games/spooky-s-jump-scare-mansion/36962", 356670, "spooky spookys spookyshouse spookyshouseofjumpscares spookyshouseofjumpscare"), ("Spooky's Jump Scare Mansion", "https://gamejolt.com/games/spooky-s-jump-scare-mansion/36962", 356670, "spookysjumpscaremansion sjsm"),
+    ("Super Smash Flash 2", "", 0, "ssf2 supersmashflash2"), ("Super Smash Flash", "", 0, "ssf supersmashflash"), ("Super Smash Bros. Crusade", "", 0, "ssbc supersmashbroscrusade"), ("Super Mario Bros. X", "", 0, "smbx smbx2"), ("Sonic Robo Blast 2", "", 0, "srb2 srb2win"), ("Sonic Robo Blast 2 Kart", "", 0, "srb2kart"), ("Dr. Robotnik's Ring Racers", "", 0, "ringracers"),
+    ("AM2R: Another Metroid 2 Remake", "", 0, "am2r"), ("SCP: Containment Breach", "", 0, "scpcb scpcontainmentbreach"), ("Doki Doki Literature Club!", "", 698780, "ddlc dokidokiliteratureclub"), ("Friday Night Funkin': Psych Engine", "", 0, "psychengine"), ("I Wanna Be the Guy", "", 0, "iwbtg"), ("Cave Story", "", 0, "doukutsu"))      # title, its own page, its number on Steam, and what its program or folder is called
+KNOWN_ART = {"Super Smash Flash 2": "https://upload.wikimedia.org/wikipedia/commons/8/8b/Super_Smash_Flash_2_logo.png"}      # a picture for one that no store has
+KNOWN_AS = {k: x[:3] for x in WELL_KNOWN for k in x[3].split()}
+def long_for(short, title):
+    """Is this title the long form of a short name? One of its words begins with the name, or the name is made of their first letters: SSF2 and Super Smash Flash 2."""
+    s = squash(short); words = re.findall(r"[a-z]+|\d+", title.casefold().replace("'", "").replace("\u2019", "")); return 1 < len(s) < len(squash(title)) and (s == "".join(w if w.isdigit() else w[0] for w in words) or len(s) > 2 and any("".join(words[i:]).startswith(s) for i in range(len(words))))
+def folder_title(d):
+    """A title from a folder's name: without the version, the system it is for, and what somebody noted behind it."""
+    n = re.sub(r"[ _.-]+v?\d+([._]\d+)+.*$", "", nice(os.path.basename(d.rstrip("/")) + ".xyz")); n = re.sub(r"[_.]+", " ", n); n = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n.replace("-", " ")) if " " not in n.strip() else n
+    n = re.sub(r"(?i)(?<=\w)[\s:-]+(copy|backup|modded|mods?|saves?|tools?|files|patch(ed)?|crack(ed)?|repack|fitgirl|dodi|portable|installer|setup|download(ed)?)\b.*$", "", n); was = None
+    while was != n: was = n; n = re.sub(r"(?i)(?<=\w)[\s-]+((win(dows)?|linux|mac|pc|x)[\s-]*(32|64|86)?[\s-]*(bit)?|(32|64)[\s-]*bit|build|release|final|beta|alpha|demo|latest|master|main)$", "", n)
+    n = n.strip(" -"); return " ".join(w if i and w in ("of", "the", "a", "an", "and", "in", "to", "for", "on", "at") else w[:1].upper() + w[1:] for i, w in enumerate(n.split())) if n == n.lower() else n
+@functools.lru_cache(1024)
+def own_title(f, _when):
+    """What a program for Windows says it is called: the name of the product in its own notes, or what Unity or Adobe AIR keep beside it. "" where it says nothing."""
+    top, stem = os.path.dirname(f), os.path.splitext(os.path.basename(f))[0]
+    if x := read(f"{top}/{stem}_Data/app.info", 500).splitlines()[1:2]: return x[0].strip()[:120]
+    if m := re.search(r"<name>\s*(?:<text[^>]*>)?\s*([^<]{2,120}?)\s*<", read(f"{top}/META-INF/AIR/application.xml", 20000)): return m[1]
+    try:
+        with open(f, "rb") as o:
+            h = o.read(4096); num = lambda b, i, n: int.from_bytes(b[i:i + n], "little"); at = num(h, 60, 4)
+            if h[:2] != b"MZ" or h[at:at + 4] != b"PE\0\0": return ""
+            opt = at + 24; wide = num(h, opt, 2) == 0x20b; res = num(h, opt + (112 if wide else 96) + 16, 4); parts = [(num(h, i + 12, 4), num(h, i + 16, 4), num(h, i + 20, 4)) for i in range(opt + num(h, at + 20, 2), opt + num(h, at + 20, 2) + 40 * min(num(h, at + 6, 2), 40), 40)]
+            def get(rva, n): a, _, raw = next(p for p in parts if p[0] <= rva < p[0] + p[1]); o.seek(raw + rva - a); return o.read(n)
+            if not res: return ""
+            def down(d, want=None):
+                """Into a folder of the program's resources: the one of this number, or the first."""
+                b = get(res + d, 16); l = num(b, 12, 2) + num(b, 14, 2); b = get(res + d + 16, 8 * min(l, 500)); return next((num(b, i + 4, 4) for i in range(0, len(b) - 7, 8) if want is None or num(b, i, 4) == want), None)
+            d = down(0, 16)
+            for _ in range(2): d = down(d & 0x7fffffff) if d is not None and d >> 31 else d
+            if d is None or d >> 31: return ""
+            b = get(res + d, 8); note = get(num(b, 0, 4), min(num(b, 4, 4), 1 << 16)).decode("utf-16-le", "replace")
+            for k in ("ProductName", "FileDescription"):
+                if m := re.search(k + r"\0+([^\0]{2,120})\0", note): return " ".join(m[1].split())
+    except (OSError, StopIteration, IndexError, ValueError): pass
+    return ""
+def true_title(short, f, place):
+    """(the whole title, its page, its number on Steam) of a game that was found in a folder and would be called after its program. short: that name."""
+    top = place.rstrip("/"); names = [short, os.path.splitext(os.path.basename(f))[0]]; folders = [folder_title(names[1])]      # a loose program, or a packed game: the folder it lies in says nothing about it
+    for _ in range(3) if place.endswith("/") else ():
+        n = folder_title(top); folders.append(n)
+        if n and not re.fullmatch(r"(?i)(bin|win(dows)?|linux|x|pc)?[\s-]*(32|64|86)?[\s-]*(bit)?|release|export|build|binaries|dist|game|data|app|new folder.*|untitled.*", n): break      # one more up, where the folder only says what is in it
+        top = os.path.dirname(top)
+    folder = folders[-1]
+    for n in (*names, folder):
+        if squash(n) in KNOWN_AS: return KNOWN_AS[squash(n)]
+    try: says = own_title(f, os.stat(f).st_mtime_ns) if f.lower().endswith(".exe") else ""
+    except OSError: says = ""
+    for n in (says, folder):
+        if squash(n) in KNOWN_AS: return KNOWN_AS[squash(n)]
+        if long_for(short, n) and len(n.split()) < 12: return n, "", 0
+    return short, "", 0
+# --- and where it was downloaded from
+def noted(f):
+    """What is noted on a file about where it was downloaded from: by Windows, also on a drive of Windows that Linux has open, if its driver tells it; or on Linux by the browser. As Windows writes it: lines with ReferrerUrl= and HostUrl=."""
+    if SYS == "win":
+        try: return open(f + ":Zone.Identifier", encoding="utf-8", errors="replace").read(4000)
+        except OSError: return ""
+    if SYS != "linux": return ""
+    out = []
+    for k, line in (("user.Zone.Identifier", ""), ("user.xdg.referrer.url", "ReferrerUrl="), ("user.xdg.origin.url", "HostUrl=")):
+        try: out.append(line + os.getxattr(f, k).decode("utf-8", "replace").strip("\0")[:4000])
+        except OSError: pass
+    return "\n".join(out)
+def came_from(f, place):
+    """(the store's name, its page there or "") of a game that was downloaded from itch.io or Game Jolt, from the note on its program or on the archive it was in, which lies beside its folder or where downloads go. ("", "") where nothing says so."""
+    top = place.rstrip("/") if place.endswith("/") else os.path.dirname(f); marks = [f]; user = re.match(r"(.*/(?:home|Users|users)/[^/]+)/", f)
+    for d in [top, os.path.dirname(top)]:
+        if d.count("/") < 2: continue
+        for home in dict.fromkeys((os.path.dirname(d), *((u + x for u in (user[1] if user else HOME, HOME) for x in ("/Downloads", "/Desktop"))))): marks += [f"{home}/{os.path.basename(d)}{e}" for e in (".zip", ".rar", ".7z")]
+    for x in dict.fromkeys(marks):
+        note = noted(x) if os.path.isfile(x) else ""
+        if not note: continue
+        if m := re.search(r"^ReferrerUrl=(https://[a-z0-9-]{1,60}\.itch\.io/[a-z0-9_-]{1,80})", note, re.M | re.I): return "itch.io", m[1].lower()
+        if m := re.search(r"https://gamejolt\.com/games/([\w-]{1,80})/(\d{1,12})", note, re.I) or re.search(r"^HostUrl=https://[\w.-]*gamejolt\.net/\S*?/data/games/\d+/\d+/(x?)(\d{1,12})/files/", note, re.M | re.I): return "Game Jolt", f"https://gamejolt.com/games/{m[1].lower() or 'x'}/{m[2]}"
+        if m := re.search(r"^(?:ReferrerUrl|HostUrl)=https://(?:[\w-]+\.)*(itch\.io|itch\.zone|gamejolt\.com|gamejolt\.net|gjcdn\.net)/", note, re.M | re.I): return "itch.io" if "itch" in m[1].lower() else "Game Jolt", ""
+    return "", ""
+PAGES = DATA + "/pages.json"                                                   # {a found game's number: its page on itch.io or Game Jolt}, which the artwork program writes where exactly one game there has its name
+def keep_page(id, page):
+    """Note which page is this game's."""
+    with keep_page.turn:
+        d = read_json(PAGES)
+        if d.get(id) != page: d[id] = page; os.makedirs(DATA, exist_ok=True); json.dump(d, open(PAGES + ".new", "w")); swap_in(PAGES + ".new", PAGES)
+keep_page.turn = threading.Lock()
+def store_of(page): return "itch.io" if re.match(r"https://[\w-]+\.itch\.io/", page) else "Game Jolt" if page.startswith("https://gamejolt.com/games/") else ""
 def programs_here():
     """Mac and Windows: the installed programs that can be chosen, by name: the apps, or what is in the Start menu."""
     if SYS == "mac": f = [a for top in ("/Applications", HOME + "/Applications") for deep in ("", "/*") for a in glob.glob(f"{glob.escape(top)}{deep}/*.app")]
@@ -2737,15 +2835,19 @@ def pc_folder():
 pc_folder.at = -99.; pc_folder.last = []; pc_folder.strays = set()
 def pc_folder_games():
     """Those, without the ones that were also added by hand. A DOS game in there is one of DOS."""
-    same = lambda f: f if SYS == "linux" else f.replace("\\", "/").casefold(); mine = tuple(same(str(o.get("file") or "")) for o in own_list().values()); had = set()
+    same = lambda f: f if SYS == "linux" else f.replace("\\", "/").casefold(); mine = tuple(same(str(o.get("file") or "")) for o in own_list().values()); had = set(); pages = read_json(PAGES); titles = read_json(ITCH_NAMES)
     for name, f, kind, place in pc_folder():
         k = squash(name) or hashlib.sha1(name.encode()).hexdigest()[:10]
         if kind == "dos" or k in had or any(x.startswith(same(place)) for x in mine): continue      # another program of it was chosen with Add game
-        had.add(k)
-        if kind == "zip": yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f)], file=f, stray=True, zipped=place); continue      # still packed: unpacked when it is played
+        short = name; name, home, steam = true_title(name, f, "" if kind == "zip" else place); shop, page = came_from(f, "" if kind == "zip" else place)      # k stays what it was made of before: favorites and play time go by it
+        if not page: page = home if home and shop in ("", store_of(home)) else pages.get("pc:" + k) if isinstance(pages.get("pc:" + k), str) else ""
+        if page and name == short and isinstance(titles.get(page), list) and titles[page] and isinstance(titles[page][0], str) and titles[page][0]: name = titles[page][0]
+        if squash(name) in had: continue                                       # the same game twice, once under its short name
+        had |= {k, squash(name)}; group = shop or store_of(page) or "PC"; more = {**({"page": page} if page else {}), **({"on_steam": steam} if steam else {}), **({"art": KNOWN_ART[name]} if name in KNOWN_ART else {}), **({"short": short} if short != name else {})}
+        if kind == "zip": yield game("pc:" + k, name, group, ["open", os.path.normpath(f)], file=f, stray=True, zipped=place, **more); continue      # still packed: unpacked when it is played
         if SYS != "linux":                                                     # as with a double-click. A game in a folder of its own is open as long as anything in there is
-            yield game("pc:" + k, name, "PC", ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))] if SYS == "win" else ["open", f], file=f, **({"stray": True} if f in pc_folder.strays else {}), **({"folder": place.rstrip("/"), "alone": True} if place.endswith("/") and not f.endswith(".lnk") or SYS == "mac" else {})); continue
-        yield game("pc:" + k, name, "PC", windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f), **({"stray": True} if f in pc_folder.strays else {}))
+            yield game("pc:" + k, name, group, ["open", os.path.normpath(f), "", os.path.normpath(os.path.dirname(f))] if SYS == "win" else ["open", f], file=f, **({"stray": True} if f in pc_folder.strays else {}), **({"folder": place.rstrip("/"), "alone": True} if place.endswith("/") and not f.endswith(".lnk") or SYS == "mac" else {}), **more); continue
+        yield game("pc:" + k, name, group, windows_command("pc-" + k, [f]) if kind == "windows" else [f], file=f, at=os.path.dirname(f), **({"stray": True} if f in pc_folder.strays else {}), **more)
 APP_PLACES = ["/usr/share/applications", "/usr/local/share/applications", "/usr/share/games/applications", "/var/lib/flatpak/exports/share/applications", HOME + "/.local/share/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"]
 NO_GAMES = {"Emulator", "PackageManager", "Network", "RemoteAccess", "FileTransfer", "Utility", "Settings", "System", "Development", "Graphics", "AudioVideo", "Education", "Office"}
 def installed_games():
@@ -5872,14 +5974,14 @@ class Updates:
             for x in files[:2000]: n += size(d + "/" + x)
             if n > 4e11: break
         no = self.update_choice("Keep it", self.panel.close); rows = [[self.update_choice("Remove", lambda: (self.panel.close(), self.uninstall(g, True))), no]]
-        self.panel.open(f"Remove {g['name']}?", rows, (f"That frees {room(n)}. " if n else "") + "It stays in your Steam library and can be installed again. Saves that Steam keeps online stay too.", wide=520, first=no)
+        self.panel.open(f"Remove {g['name']}?", rows, (f"That frees {room(n).replace('Less', 'less')}. " if n else "") + "It stays in your Steam library and can be installed again. Saves that Steam keeps online stay too.", wide=520, first=no)
     def uninstall(self, g, sure=False):
         """A Steam game is removed: Steam asks if that is meant and does it. How far it is shows in the bar over the games, from how much of the game's folder is left, and at the end a line says that it is gone."""
-        if SYS == "win" and not sure: self.uninstall_ask(g); return
+        if not sure and answers_steam(): self.uninstall_ask(g); return
         a = g["id"][6:]; folder = folder_of(g); note = f"{g.get('lib')}/steamapps/appmanifest_{a}.acf"; name = g["name"]; before = steam_tops() if sure else {}
         try: spawn(steam_link("steam://uninstall/" + a))
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
-        asks = f"Steam asks if you are sure about {name}"; self.say(f"Removing {name}\u2026" if sure else asks, 7); sure and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, name) else GLib.idle_add(self.say, asks, 7), daemon=True).start(); me = self.removing = object(); began = time.monotonic(); st = {"all": 0, "left": None, "same": 0, "seen": False}
+        asks = f"Steam asks if you are sure about {name}"; self.say(f"Removing {name}\u2026" if sure else asks, 7); sure and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, name, begun=lambda: not os.path.isfile(note), left=self.steam_asked(name)) else GLib.idle_add(self.say, asks, 7), daemon=True).start(); me = self.removing = object(); began = time.monotonic(); st = {"all": 0, "left": None, "same": 0, "seen": False}
         def weigh():
             """The folder's bytes, again and again, beside the window: a big game has a hundred thousand files."""
             while self.removing is me and self.win:
@@ -5935,7 +6037,7 @@ class Updates:
             if why: self.say(why + ".", 8); return
             g.pop("zipped"); g.pop("stray", None); g.update(file=exe, cmd=["open", os.path.normpath(exe), "", os.path.normpath(os.path.dirname(exe))], folder=os.path.dirname(exe), alone=True); pc_folder.at = -99.; unpacked.at = -999.; self.start(g); self.say(f"{g['name']} was unzipped into {to}. Starting it\u2026", 8)
         def work():
-            try: exe = unpack_game(g["file"], g["zipped"], g["name"], tell); GLib.idle_add(ready, exe, "")
+            try: exe = unpack_game(g["file"], g["zipped"], g.get("short") or g["name"], tell); GLib.idle_add(ready, exe, "")
             except OSError as e: GLib.idle_add(ready, None, e.strerror or f"{g['name']} couldn't be unpacked")
         threading.Thread(target=work, daemon=True).start()
     def watch_drives(self):
@@ -6006,7 +6108,7 @@ class Updates:
                 while self.removing is me and self.win: GLib.idle_add(tell, True, weigh()); time.sleep(1)
             threading.Thread(target=work, daemon=True).start()
         n = weigh(); no = self.update_choice("Keep it", self.panel.close); rows = [[self.update_choice("Remove", go), no]]
-        self.panel.open(f"Remove {name}?", rows, (f"That frees {room(n)}. " if n else "") + "It stays in your Epic Games library and can be installed again.", wide=520, first=no)
+        self.panel.open(f"Remove {name}?", rows, (f"That frees {room(n).replace('Less', 'less')}. " if n else "") + "It stays in your Epic Games library and can be installed again.", wide=520, first=no)
     def loading(self):
         """The games that are being installed right now, for the tab Downloads: Steam's that are on their way, and the one the Epic Games Launcher works on."""
         return {g["id"] for g in self.games if g.get("get") and g["get"] in self.coming} | ({self.epic_at} if getattr(self, "epic_me", None) else set())
@@ -6128,12 +6230,25 @@ class Updates:
         threading.Thread(target=look, daemon=True).start()
     def front_again(self):
         """Steam's window had its answer: All Games is in front again, in a window as in full screen."""
-        try: self.win and (self.win.present(), SYS == "win" and to_front(window_id(self.win.get_window())))
+        try: self.win and (self.win.present(), SYS != "mac" and to_front(window_id(self.win.get_window())))
         except Exception: pass
         return False
+    def steam_asked(self, name):
+        """What the thread that answers Steam calls about a question that it can't answer: with its window, and with None once that is over."""
+        return lambda w: GLib.idle_add(self.steam_turn, w, name)
+    def steam_turn(self, w, name):
+        """Steam asks something that only its own window can answer, such as a license, a full drive or a game that it says doesn't run on Linux: its window comes to the front, and the controller is the mouse there until it is gone."""
+        old, self.stick = self.stick, None; old and old.end()
+        if not self.win: return False
+        if not w: self.front_again(); return False
+        pad = self.hand == "pad"; a, b = {"playstation": ("\u2715", "\u25cb"), "nintendo": ("B", "A")}.get(self.kind, ("A", "B"))
+        try: self.stick = Stick(w, self.win.is_active)
+        except OSError as e: print("Steam's window:", e, file=sys.stderr); pad = False
+        self.say(f"Steam has a question about {name}. " + (f"The left stick moves the pointer, {a} clicks and {b} closes it" if pad else "Answer it in its window"), 300); return False
     def install_ask(self, g):
         """What Steam would ask before it installs: which drive, and the shortcuts. Asked here, in All Games' own window, and remembered for the next game."""
         f = DATA + "/install.json"; kept = read_json(f); disks = []
+        if SYS == "linux": self.install_where(g, f, kept); return
         for l in libraries():
             try: d = os.path.splitdrive(l)[0].upper(); u = shutil.disk_usage(l)
             except OSError: continue
@@ -6153,6 +6268,19 @@ class Updates:
             b = Gtk.Button(label=text); b.get_style_context().add_class("do"); lit(b, plan[k]); b.connect("clicked", lambda b, k=k: (plan.update({k: not plan[k]}), lit(b, plan[k]))); short.append(b)
         short[0].head = "Shortcuts"; rows.append(short); yes = self.update_choice("Install", go); rows.append([yes, self.update_choice("Cancel", self.panel.close)]); [b.set_margin_top(12) for b in rows[-1]]
         self.panel.open(f"Install {g['name']}", rows, "Steam installs it. What is lit is chosen.", wide=520, first=yes)
+    def install_where(self, g, f, kept):
+        """The same on Linux, where the drives have names. The shortcuts stay as Steam has them."""
+        places = steam_places(); n = next((i for i, x in enumerate(places) if x[2] == kept.get("place")), 0); plan = {"drive": n, "of": len(places)}; line = []
+        def choose(i): plan.update(drive=i); [(lambda c: c.add_class("on") if k == i else c.remove_class("on"))(b.get_style_context()) for k, b in enumerate(line)]
+        def go():
+            try: os.makedirs(DATA, exist_ok=True); json.dump(kept | ({"place": places[plan["drive"]][2]} if places else {}), open(f, "w"))
+            except OSError: pass
+            self.panel.close(); self.install(g, dict(plan))
+        for i, (name, free, _) in enumerate(places): b = Gtk.Button(label=f"{name}   {room(free)} free"); b.get_style_context().add_class("do"); b.connect("clicked", lambda _b, i=i: (choose(i), self.panel.aim(yes))); line.append(b)      # on to Install: that is what comes next
+        rows = [line[i:i + 3] for i in range(0, len(line), 3)] if len(line) > 1 else []
+        if rows: rows[0][0].head = "Put it on"; choose(n)
+        yes = self.update_choice("Install", go); rows.append([yes, self.update_choice("Cancel", self.panel.close)]); [b.set_margin_top(12) for b in rows[-1]]
+        self.panel.open(f"Install {g['name']}?", rows, "Steam installs it. What is lit is chosen." if len(line) > 1 else f"Steam installs it. {room(places[0][1])} are free." if places else "Steam installs it.", wide=520, first=yes)
     def install(self, g, plan=None):
         """A game of the section Not installed: Steam is asked to install it, and asks once itself where to. How far it is then shows in the line at the bottom, until the game is whole and moves to Steam's section."""
         a = g["get"]
@@ -6160,16 +6288,15 @@ class Updates:
             try: spawn(steam_link("steam://open/downloads")); self.say("Steam's Downloads page opens. The pause button is there", 6)
             except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5)
             return
-        if SYS == "win" and plan is None and str(g.get("cmd", [""])[-1]).startswith("steam://install/"): self.install_ask(g); return
-        before = steam_tops() if plan else {}
+        if plan is None and answers_steam() and str(g.get("cmd", [""])[-1]).startswith("steam://install/"): self.install_ask(g); return
+        before = steam_tops() if plan else {}; notes = lambda: [read(f"{l}/steamapps/appmanifest_{a}.acf") for l in steam_folders()]; had = notes()
         try: spawn(g["cmd"])
         except OSError as e: self.say(f"Steam couldn't open: {e.strerror}.", 5); return
         asks = f"Steam asks where to put {g['name']}. How far it is shows down here"; self.say(f"Getting {g['name']} ready\u2026" if plan else asks, 8); me = self.fetching = object(); began = time.monotonic()
-        plan and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, g["name"], plan) else GLib.idle_add(self.say, asks, 8), daemon=True).start()      # Steam's window with the same questions: answered as chosen here. If it looks different from what is known, it stays for the user
+        plan and threading.Thread(target=lambda: GLib.idle_add(self.front_again) if steam_reply(before, g["name"], plan, begun=lambda: notes() != had, left=self.steam_asked(g["name"])) else GLib.idle_add(self.say, asks, 8), daemon=True).start()      # Steam's window with the same questions: answered as chosen here. If it looks different from what is known, it stays for the user
         def back():
             if self.win and not self.win.is_active():
-                try: self.win.present(); SYS == "win" and to_front(window_id(self.win.get_window()))
-                except Exception: pass
+                self.front_again()
         self.back_here = lambda who: who is me and not getattr(me_done, "x", False) and (setattr(me_done, "x", True), back())      # once Steam has its answer and begins, this window is in front again: nobody has to come back by hand
         me_done = type("", (), {})()
         def gauge(x):
@@ -6331,6 +6458,32 @@ class XPad(Pad):
             x = 32767 * (bool(keys & 8) - bool(keys & 4)) or x; y = 32767 * (bool(keys & 1) - bool(keys & 2)) or y; far = 11000 if self.held else 18000
             if max(abs(x), abs(y)) >= far: ways.append(("right" if x > 0 else "left") if abs(x) >= abs(y) else "up" if y > 0 else "down")
         self.hold(ways[0] if ways else None); return True
+class Stick(Pad):
+    """Linux: the controller as a mouse in a window that isn't ours. Left stick or cross: the pointer. The button for Play clicks, the one for Back is Esc, the right stick scrolls. quiet(): All Games itself is in front, so it is silent."""
+    def __init__(self, w, quiet):
+        super().__init__(self.do); self.w = w; self.quiet = quiet; self.h = Hands(); self.lean = {}; self.part = [0., 0., 0.]; self.down = False; self.esc = 0.; self.last = time.monotonic(); self.h.front(w); g = self.h.tops().get(w); p = g and self.h.at(w, g[0] // 2, g[1] // 2); p and self.h.move(*p[:2]); self.on(True); self.clock = GLib.timeout_add(16, self.tick)
+    def end(self): self.press(False); self.on(False); GLib.source_remove(self.clock); self.h.close()
+    def press(self, on):
+        if on != self.down: self.down = on; self.h.button(1, on)
+    def do(self, what):
+        """From a Steam Deck, which tells only that a button went down."""
+        if self.quiet(): return
+        if what == "play": self.press(True); self.press(False)
+        elif what == "back" and time.monotonic() - self.esc > .2: self.esc = time.monotonic(); self.h.key(0xff1b)      # Steam shows a controller twice: one press is one Esc
+    def event(self, st, kind, n, v):
+        buttons, axes = st["maps"]; on = bool(v) and not kind & 0x80
+        if kind & 0x7f == 1 and n < len(buttons):
+            if buttons[n] == 0x130: self.press(on and not self.quiet())
+            elif buttons[n] == 0x131 and on: self.do("back")
+        elif kind & 0x7f == 2 and n < len(axes): self.lean["scroll" if axes[n] == (5 if 9 in axes and 10 in axes else 4) else axes[n]] = v / 32767
+    def tick(self):
+        now = time.monotonic(); dt = min(.05, now - self.last); self.last = now
+        if self.quiet(): return True
+        bent = lambda v: 0. if abs(v) < .16 else ((abs(v) - .16) / .84) ** 2 * (1 if v > 0 else -1)
+        for i, (stick, cross) in enumerate(((0, 16), (1, 17))): self.part[i] += (bent(self.lean.get(stick, 0)) * 1100 or self.lean.get(cross, 0) * 330) * dt
+        x, y = (int(v) for v in self.part[:2]); self.part[0] -= x; self.part[1] -= y; (x or y) and self.h.shift(x, y); self.part[2] += bent(self.lean.get("scroll", 0)) * 22 * dt
+        while abs(self.part[2]) >= 1: k = 5 if self.part[2] > 0 else 4; self.h.button(k, True); self.h.button(k, False); self.part[2] += 1 if k == 4 else -1
+        return True
 class NoPad(Pad):
     """Mac: no controller, as there is no simple way to read one."""
     def on(self, front): pass
@@ -7780,12 +7933,13 @@ def look_films(games, web, tell=lambda some: None):
     named = {}; theirs = {}                                                   # a PC game from another store, itch.io or a folder, which Wikipedia doesn't know or doesn't tie to Steam: the game of exactly that name in Steam's store
     def name(g):
         if g.get("system") or any(films.get(s) for s in mine.get(g["id"], {}).get("steam", ())) or len(same(searched(g))) < 3: return
-        if g["id"].startswith(("itch:", "gamejolt:")) and g.get("page"):                  # from itch.io's website: many small games there share a name with one on Steam. Only the number that the artwork program found to be by the same people
+        if g["id"].startswith("pc:") and g.get("on_steam"): named[g["id"]] = g["on_steam"]; return
+        if g["id"].startswith(("itch:", "gamejolt:", "pc:")) and g.get("page"):                  # from itch.io's website: many small games there share a name with one on Steam. Only the number that the artwork program found to be by the same people
             if g.get("on_steam"): named[g["id"]] = g["on_steam"]; return
             by = {same(x) for x in (re.sub(r"^https://(?:([\w-]+)\.itch\.io/.*|.*)$", r"\1", g["page"]), web.get(g["id"], {}).get("made") or "")} - {""}      # or, where that program never looked (it only does for a game without a cover): Steam's game of that name, if its makers are the page's
             if not by: return
         hit = in_shop(g)
-        if hit: named[g["id"]] = hit; g.get("page") and g["id"].startswith(("itch:", "gamejolt:")) and theirs.update({g["id"]: by})
+        if hit: named[g["id"]] = hit; g.get("page") and g["id"].startswith(("itch:", "gamejolt:", "pc:")) and theirs.update({g["id"]: by})
     lost = set()
     def careful(work):
         """One that can't be asked about now is left for later, and the others go on."""
@@ -8815,6 +8969,8 @@ class Details:
         def work():
             try:
                 came = {g["id"]: web["get" + g["id"]] for g in games if g["id"] not in web and "get" + g["id"] in web}; came and put(came)      # known since it was being installed
+                now = {g["id"]: g["name"] for g in games if g.get("short")}; was = read_json(DATA + "/renamed.json"); anew = [i for i, n in now.items() if was.get(i) != n]
+                if anew: put({i: {} for i in anew if i in web}, lambda old: {}); os.makedirs(DATA, exist_ok=True); json.dump({**was, **now}, open(DATA + "/renamed.json", "w"))      # it has its whole title only now: what was asked under the short one says nothing
                 wrong = [g["id"] for g in games if g["id"].startswith("itch:") and g.get("page") and not g.get("on_steam") and web.get(g["id"], {}).get("source") == "Steam" and web[g["id"]].get("trailer") and not web[g["id"]].get("paged")]      # an earlier version gave a game from itch.io's website the text and trailer of a Steam game that only has the same name
                 if wrong: put({i: {} for i in wrong}, lambda old: {k: v for k, v in old.items() if k not in ("trailer", "text", "source")})
                 reel(); ours = {g["id"] for g in games}; films = local_films(games); local = lambda d: {**{i: {k: v for k, v in f.items() if k != "film"} for i, f in d.items()}, **{i: {**d.get(i, {}), "film": f} for i, f in films.items()}}
@@ -8873,7 +9029,7 @@ class Details:
                 """A game from itch.io's or Game Jolt's website: its own page knows it best, and nobody else knows it at all."""
                 for g in games:
                     i = g["id"]; p = str(g.get("page") or "")
-                    if not i.startswith(("itch:", "gamejolt:")) or not p or web.get(i, {}).get("paged") == p + " 2": continue      # " 2": read once more, for its video
+                    if not i.startswith(("itch:", "gamejolt:", "pc:")) or not p or web.get(i, {}).get("paged") == p + " 2": continue      # " 2": read once more, for its video
                     if not here(): return
                     try: f = page_facts(p)
                     except (OSError, ValueError) as e:
@@ -10567,7 +10723,7 @@ class Simple:
 
 class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achievements, Gear, Saving, Updates, Extras, Keys):
     def __init__(self, **k):
-        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.fetching = None; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); every_drive.mine = True; every_drive.told = lambda: self.soon(self.drives_told); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.scanned = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
+        super().__init__(application_id="io.github.mug_costanza.GameLauncher" + re.sub(r"\W", "", COPY), **k); self.sync = Saves(); self.coming = {}; self.fetching = self.stick = None; self.minutes = {}; self.more = False; self.after_scan = None; self.calm = 0.; self.time_in = {}; self.counted = ""; self.arting = False; self.last_top = None; self.adding = self.fresh = None; self.win = None; self.games = []; self.group = "All"; self.starting = False; self.busy = self.arted = False; self.view = "grid"; self.sort = "name"; self.count = 0; self.g = False; self.down = set(); self.groups = ["All"]; self.shown = ""; self.mark = None; self.cur = None; self.boxes = []; self.hits = []; self.picked = collections.deque(maxlen=5); self.hop = 0; self.pad = PADS_HERE[SYS](self.press); every_drive.mine = True; every_drive.told = lambda: self.soon(self.drives_told); UNPACKED_NEWS.append(lambda: GLib.idle_add(self.unpacked_news)); self.rush = 0.; self.fresh_until = 0.; self.pad.most = self.most; self.pad.steady = lambda: bool(self.bar or self.panel.get_visible() or self.menu.get_visible()); self.bar = None; self.scanned = False; self.unsure = False; self.wanted = None; self.parts = {}; self.lines = {}; self.tabbed = None; self.job = None; self.ahead = []; self.early = threading.Thread(target=self.look_ahead, daemon=True); self.early.start()
         try: s = json.load(open(STATE)); self.fav, self.played = set(s.get("favorites", s.get("favourites", []))), dict(s["played"]); self.view = s.get("view") if s.get("view") in dict(VIEWS) else "grid"
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.fav, self.played = set(), {}
         self.mine = {}
@@ -10657,7 +10813,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             if k <= .5 or wide <= W_ - 16 and card.get_preferred_height_for_width(wide)[1] <= top - 16: return False
             k -= .05
     def say(self, text, seconds=0):
-        self.note.set_text(text); self.note.show(); self.said = text
+        self.note.set_text(text); self.note.set_visible(bool(text)); self.said = text
         if seconds: GLib.timeout_add(int(seconds * 1000), lambda: self.said == text and self.note.hide() and False)
     def look_ahead(self):
         """Looking for the games begins before the window is built, so that its first picture can have them."""
@@ -11515,6 +11671,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         again = {"steam": ("Install it again", "Steam", lambda: steam_link("steam://install/" + g["id"][6:])), "heroic": ("Open Heroic", "Heroic", lambda: starter("heroic", "com.heroicgameslauncher.hgl")), "lutris": ("Open Lutris", "Lutris", lambda: starter("lutris", "net.lutris.Lutris"))}.get(kind if SYS == "linux" or kind == "steam" else None)
         def reopen():
             self.panel.close(); cmd = again[2]()
+            if kind == "steam" and answers_steam() and g["id"][6:].isdigit(): self.install({**g, "get": int(g["id"][6:]), "cmd": cmd}); return
             try: spawn(cmd) if cmd else self.say(f"{again[1]} isn't installed.", 5)
             except OSError as e: self.say(f"{again[1]} couldn't open: {e.strerror}.", 5)
         if kind == "rom" or g.get("file"): self.big_sheet(f"{name} isn't there any more", "Its file was moved or deleted, so All Games took the game off the list. It comes back by itself when the file is back.", "", close)
@@ -11581,6 +11738,11 @@ def com_self(): v = Variant(); v.vt = 3; v.v = 0; return v
 import ctypes.wintypes
 def steam_tops():
     """Steam's windows on the screen now: {window: (width, height)}."""
+    if SYS == "linux":
+        try: h = Hands()
+        except OSError as e: print("Steam's windows:", e, file=sys.stderr); return {}
+        try: return {w: x[:2] for w, x in h.tops().items()}
+        finally: h.close()
     u = ctypes.windll.user32; k = ctypes.windll.kernel32; out = {}; W = ctypes.wintypes
     def each(h, _):
         if not u.IsWindowVisible(h): return True
@@ -11759,9 +11921,12 @@ def epic_answer(plan):
         if not q: return True
         page_free(q["held"])
     return False
-def steam_reply(before, name, plan=None, wait=30):
+def steam_reply(before, name, plan=None, wait=30, begun=None, left=None):
     """Wait for the question Steam asks about this game in a new window, and answer it. plan: for installing, {"drive": "D:" or "", "desk": a shortcut on the desktop, "menu": one in the Start menu}; None: removing. True once the answer was pressed.
     Only a small new window that names the game and is built as that question is (installing: two boxes, the drives, then the two buttons; removing: just the two buttons) is touched: anything else is left for the user."""
+    if SYS == "linux":
+        try: return steam_answer(before, plan, begun, left)
+        except Exception as e: print("answering Steam:", repr(e), file=sys.stderr); left(None); return False
     if SYS != "win": return False
     end = time.monotonic() + wait; ctypes.windll.ole32.CoInitialize(None); press = lambda p: com_call(p, 25, ctypes.c_long, Variant)(p, com_self()) == 0
     def read(h):
@@ -11785,6 +11950,169 @@ def steam_reply(before, name, plan=None, wait=30):
     except Exception as e: print("answering Steam:", repr(e), file=sys.stderr)
     finally: ctypes.windll.ole32.CoUninitialize()
     return False
+# --- and on Linux. There Steam's windows can only be read if Steam was started for that, so All Games looks at what they show. The button that says yes and the drives have colors of their own; nothing is pressed that wasn't seen.
+class Shot(ctypes.Structure): _fields_ = [("wide", ctypes.c_int), ("high", ctypes.c_int), ("off", ctypes.c_int), ("format", ctypes.c_int), ("data", ctypes.c_void_p), ("order", ctypes.c_int), ("unit", ctypes.c_int), ("bits", ctypes.c_int), ("pad", ctypes.c_int), ("depth", ctypes.c_int), ("line", ctypes.c_int), ("each", ctypes.c_int)]
+class Hands:
+    """Eyes and hands for Steam's windows, over a line to the screen of its own, so that a thread can use it."""
+    def __init__(self):
+        X = self.X = ctypes.CDLL("libX11.so.6"); T = self.T = ctypes.CDLL("libXtst.so.6"); P, U, L, I, N = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long, ctypes.c_int, ctypes.c_uint      # an OSError where one of them is missing
+        for lib, name, res, *args in ((X, "XOpenDisplay", P, ctypes.c_char_p), (X, "XCloseDisplay", I, P), (X, "XDefaultRootWindow", U, P), (X, "XInternAtom", U, P, ctypes.c_char_p, I), (X, "XGetWindowProperty", I, P, U, U, L, L, I, U, P, P, P, P, P), (X, "XFree", I, P), (X, "XGetClassHint", I, P, U, P), (X, "XGetGeometry", I, P, U, P, P, P, P, P, P, P), (X, "XTranslateCoordinates", I, P, U, U, I, I, P, P, P),
+            (X, "XGetImage", ctypes.POINTER(Shot), P, U, I, I, N, N, U, I), (X, "XDestroyImage", I, ctypes.POINTER(Shot)), (X, "XSync", I, P, I), (X, "XQueryPointer", I, P, U, P, P, P, P, P, P, P), (X, "XKeysymToKeycode", ctypes.c_ubyte, P, U), (T, "XTestFakeMotionEvent", I, P, I, I, I, U), (T, "XTestFakeRelativeMotionEvent", I, P, I, I, U), (T, "XTestFakeButtonEvent", I, P, N, I, U), (T, "XTestFakeKeyEvent", I, P, N, I, U)): f = getattr(lib, name); f.restype = res; f.argtypes = args
+        self.d = X.XOpenDisplay(None)
+        if not self.d: raise OSError("no X11 screen")
+        self.root = X.XDefaultRootWindow(self.d)
+    def close(self): d, self.d = self.d, None; d and self.X.XCloseDisplay(d)
+    def told(self, w, name):
+        """One of a window's properties: a list of numbers, or its text."""
+        kind, bits, n, rest, data = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p(); r = ctypes.byref
+        if self.X.XGetWindowProperty(self.d, w, self.X.XInternAtom(self.d, name, 0), 0, 4096, 0, 0, r(kind), r(bits), r(n), r(rest), r(data)) or not data.value: return []
+        try: return list((ctypes.c_ulong * n.value).from_address(data.value)) if bits.value == 32 else ctypes.string_at(data.value, n.value).decode("utf-8", "replace")
+        finally: self.X.XFree(data)
+    def tops(self):
+        """Steam's own windows: {window: (width, height, title)}. Its games have another class."""
+        out = {}
+        for w in self.told(self.root, b"_NET_CLIENT_LIST") or []:
+            h = (ctypes.c_void_p * 2)(); g = [ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()]
+            if not self.X.XGetClassHint(self.d, w, h): continue
+            who = {ctypes.string_at(p).lower() for p in h if p}; [self.X.XFree(p) for p in h if p]
+            if who & {b"steam", b"steamwebhelper"} and self.X.XGetGeometry(self.d, w, *map(ctypes.byref, g)): out[w] = (g[3].value, g[4].value, self.told(w, b"_NET_WM_NAME") or "")
+        return out
+    def look(self, w):
+        """What a window shows: (width, height, its pixels as blue, green, red and one more, bytes in a line), or None if it isn't on the screen."""
+        g = [ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()]
+        if not self.X.XGetGeometry(self.d, w, *map(ctypes.byref, g)): return None
+        p = self.X.XGetImage(self.d, w, 0, 0, g[3], g[4], ctypes.c_ulong(-1), 2)
+        if not p: return None
+        try: s = p.contents; return (s.wide, s.high, ctypes.string_at(s.data, s.line * s.high), s.line) if s.each == 32 and s.order == 0 else None
+        finally: self.X.XDestroyImage(p)
+    def at(self, w, x, y, to=None):
+        """A place in a window, as a place on the screen, or in another window; and which window inside that is there."""
+        a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong(); ok = self.X.XTranslateCoordinates(self.d, w, to or self.root, x, y, *map(ctypes.byref, (a, b, c))); return (a.value, b.value, c.value) if ok else None
+    def front(self, w):
+        """Bring a window to the front. True once it is there."""
+        for n in range(20):
+            if self.told(self.root, b"_NET_ACTIVE_WINDOW")[:1] == [w]: return True
+            n % 8 or to_front(w); time.sleep(.1)
+        return False
+    def mouse(self):
+        v = [ctypes.c_ulong(), ctypes.c_ulong(), *(ctypes.c_int() for _ in range(4)), ctypes.c_uint()]; self.X.XQueryPointer(self.d, self.root, *map(ctypes.byref, v)); return v[2].value, v[3].value
+    def move(self, x, y): self.T.XTestFakeMotionEvent(self.d, -1, x, y, 0); self.X.XSync(self.d, 0)
+    def shift(self, x, y): self.T.XTestFakeRelativeMotionEvent(self.d, x, y, 0); self.X.XSync(self.d, 0)
+    def button(self, n, down): self.T.XTestFakeButtonEvent(self.d, n, int(down), 0); self.X.XSync(self.d, 0)
+    def key(self, sym): k = self.X.XKeysymToKeycode(self.d, sym); [self.T.XTestFakeKeyEvent(self.d, k, n, 0) for n in (1, 0) if k]; self.X.XSync(self.d, 0)
+    def click(self, w, x, y):
+        """Click on a place in a window, if nothing else lies over it there."""
+        p = self.at(w, x, y)
+        if not p: return False
+        on = self.root
+        while on != w:
+            q = self.at(self.root, *p[:2], on)
+            if not q or not q[2]: return False
+            on = q[2]
+        self.move(*p[:2]); time.sleep(.12); self.button(1, True); time.sleep(.07); self.button(1, False); time.sleep(.05); return True
+def steam_asks(pic, install):
+    """Steam's question in a picture of its window: {"yes": where the button that says so is, "drives": where each drive is, "on": which of them is chosen, "rest": a place without a button}, or None if it isn't there. "yes" is None if that button can't be pressed or is further down."""
+    if not pic: return None
+    W, H, b, line = pic; at = lambda x, y: (b[y * line + x * 4 + 2], b[y * line + x * 4 + 1], b[y * line + x * 4]) if 0 <= x < W and 0 <= y < H else (0, 0, 0)
+    chosen = lambda p: max(abs(m - n) for m, n in zip(p, (26, 159, 255))) < 3; blue = lambda p: p[2] > 175 and p[2] - p[0] > 90; gray = lambda p: p[0] > 45 and p[2] < 130 and -5 < p[2] - p[0] < 45
+    def strip(y): return max(((m.start() // 4, m.end() // 4) for m in re.finditer(rb"(?:[\xfd-\xff][\x9d-\xa1][\x18-\x1c].){100,}", b[y * line:y * line + W * 4], re.S) if m.start() % 4 == 0), key=lambda s: s[1] - s[0], default=None)
+    def span(x, y, ok):
+        top = low = y
+        while top and ok(at(x, top - 1)): top -= 1
+        while low < H - 1 and ok(at(x, low + 1)): low += 1
+        return top, low + 1
+    def yes(x, y, left, right, s):
+        """The button that says yes, somewhere below, and beside it the one that says no."""
+        while y < H:
+            if blue(at(x, y)) and not chosen(at(x, y)):
+                top, low = span(x, y, blue); mid = (top + low) // 2
+                if (26 * s <= low - top <= 40 * s if s else 24 <= low - top <= 110) and gray(at(right - round((low - top) / 4), mid)): return left + round((right - left) * .24), mid
+                y = low
+            y += 4
+        return None
+    if not install: y = yes(round(W * .06), round(H * .4), round(W * .037), round(W * .963), 0); return {"yes": y, "drives": [], "on": 0} if y and not any(strip(y) for y in range(0, H, 6)) else None
+    if install is not True: left, right, u = install; y = yes(left + round(6 * u), 0, left, right, u); return {"yes": y} if y else None      # scrolled down, where the drives may be out of sight
+    for y in range(0, H, 6):
+        s = strip(y)
+        if not s: continue
+        top, _ = span((s[0] + s[1]) // 2, y, chosen); s = strip(top + 4) if top + 4 < H else None
+        if not s: continue
+        left, right = s; top, low = span(left + 3, top + 4, chosen); high = low - top; u = high / 46
+        if not (28 <= high <= 190 and 6 < (right - left) / high < 18): continue
+        y = yes(left + round(6 * u), low + 1, left, right, u); drives = [(top + low) // 2]
+        for way in (-1, 1):                                                   # the other drives, above and below: 46 high, and 4 between them
+            n = way
+            while True:
+                mid = round((top + low) / 2 + n * 50 * u); x = left + round(4 * u); p = [at(x, round(mid + k * u)) for k in (-19, 0, 19)]; gap = at(x, round(mid + way * 25 * u))
+                if not (all(max(abs(m - n) for m, n in zip(q, (35, 38, 46))) < 2 for q in p) or p[0] == p[1] == p[2] and 90 < p[0][0] < 190) or gap == p[1] or not 0 < mid < (y[1] if y else H): break
+                drives.append(mid); n += way
+        drives.sort(); mid = left + round((right - left) * .5); return {"yes": y, "drives": [(mid, m) for m in drives], "on": drives.index((top + low) // 2), "rest": (mid, max(2, round(drives[0] - 40 * u))), "box": (left, right, u)}
+    return None
+def answers_steam():
+    """Whether Steam's question can be answered from here, so that All Games asks itself. On Wayland no program can press another one's buttons: there Steam's own window has to do."""
+    if SYS != "linux" or os.environ.get("WAYLAND_DISPLAY"): return SYS == "win"
+    try: Hands().close(); return True
+    except (OSError, AttributeError) as e: print("Steam's windows:", e, file=sys.stderr); return False
+def steam_titles():
+    """What Steam calls its windows, in every language, from its own files: {"install": {titles}, "remove": ..., "terms": ...}."""
+    out = {"install": ("GameAction_Install", set()), "remove": ("UninstallDialog_Title", set()), "terms": ("EulaDialog_Header", set())}
+    for f in glob.glob(glob.escape(STEAM) + "/steamui/localization/steamui_*-json.js"):
+        t = read(f)
+        for k, l in out.values():
+            if m := re.search(rf'"{k}":"((?:[^"\\]|\\.)*)"', t):
+                try: l.add(json.loads('"' + re.sub(r"\\x(..)", r"\\u00\1", m[1]).replace("\\'", "'") + '"'))
+                except ValueError: pass
+    return {n: l for n, (_, l) in out.items()}
+def steam_answer(before, plan, begun, left, wait=110):
+    """Wait for Steam's question about a game and answer it. before: Steam's windows from before. plan: None to remove it, else {"drive": which of Steam's drives, "of": how many there are}. begun(): has Steam started on it. left(window): a question that the user has to answer; left(None): that one is over. Returns whether Steam has its answer."""
+    h = Hands(); names = steam_titles(); mine = names["remove" if plan is None else "install"]; end = time.monotonic() + wait; seen = {}; tried = {}; told = None; done = 0.
+    def until(ok, install, w, times=9):
+        for _ in range(times):
+            time.sleep(.15); q = steam_asks(h.look(w), install)
+            if q and ok(q): return q
+        return None
+    def rest(w, q): p = h.at(w, *q["rest"]); p and h.move(*p[:2]); time.sleep(.25)      # the drive below the pointer looks different
+    def press(w, q):
+        if not h.front(w): return False
+        was = h.mouse()
+        try:
+            if plan is None: return h.click(w, *q["yes"])
+            want = plan["drive"]; rest(w, q); q = until(lambda q: len(q["drives"]) == plan["of"] or not q["yes"] and want < len(q["drives"]) < plan["of"], True, w)      # without the button, drives may be out of sight below it as well
+            if not q: return False
+            if q["on"] != want:
+                if not h.click(w, *q["drives"][want]): return False
+                rest(w, q); q = until(lambda q: q["on"] == want, True, w)
+                if not q: return False
+            if not q["yes"]:                                                  # several drives in a small window: the button is further down
+                for _ in range(15): h.button(5, True); h.button(5, False); time.sleep(.02)
+                time.sleep(.3); q = until(lambda q: q["yes"], q["box"], w)
+                if not q: return False
+            return h.click(w, *q["yes"])
+        finally: h.move(*was)
+    try:
+        while time.monotonic() < end:
+            if begun(): told and left(None); return True
+            tops = h.tops(); now = time.monotonic(); stay = None; seen = {w: t for w, t in seen.items() if (w[1] if isinstance(w, tuple) else w) in tops}
+            for w, (wide, high, name) in tops.items():
+                own = w not in before and name in mine; terms = plan is not None and w not in before and name in names["terms"]
+                if not own and not terms and (plan is None or wide < 700 or high < 450): continue      # a removal is asked in a window of its own; an installation also inside Steam's large one
+                q = None if terms else steam_asks(h.look(w), plan is not None)
+                if not q and not own and not terms:                           # nothing that is known. Where Steam's window is up for long and the game doesn't come, it asks something else in there
+                    seen.pop(w, None)
+                    if not done and h.look(w) and now - seen.setdefault((0, w), now) > 8: stay = stay or w
+                    continue
+                since = seen.setdefault(w, now)
+                if q and (q["yes"] or own or len(q["drives"]) == plan["of"] > 1) and now - since > .5 and tried.get(w, 0) < 2:            # it has settled
+                    tried[w] = tried.get(w, 0) + 1
+                    if press(w, q): done = time.monotonic(); end = max(end, done + 20)
+                    time.sleep(.6); break
+                if now - since > (3 if own or terms else 1) and not (done and now - done < 1.5): stay = w
+            else:
+                if stay != told and (stay or told): told = stay; left(stay); end = max(end, now + 300)      # the user's turn; no hurry
+                if done and now - done > 12 and not stay: return True
+            time.sleep(.3)
+        told and left(None); return bool(done)
+    finally: h.close()
 def to_front(x): ctypes.windll.user32.SetForegroundWindow(ctypes.c_void_p(x)) if SYS == "win" else run_quiet("wmctrl", "-ia", hex(x))
 def in_front():
     """The id of the window that is used now, or 0."""

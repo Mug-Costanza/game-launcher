@@ -67,14 +67,14 @@ def shortcuts():
         try: b = open(f, "rb").read()
         except OSError: continue
         for m in re.finditer(rb"\x02appid\0(.{4}).*?\x01appname\0(.*?)\0", b, re.S | re.I): yield struct.unpack("<I", m[1])[0], re.sub(r"\.exe$", "", m[2].decode("utf-8", "replace"), flags=re.I), os.path.dirname(f) + "/grid"
-SOURCES = 6                                                                  # one more whenever a place to look is added
+SOURCES = 7                                                                  # one more whenever a place to look is added
 def entries():
     """Every game once: {id, name, system, cover, grid (folder and number in Steam) and missing (parts)}."""
     out = {}
     for g in L.scan():
         if g["group"] == "Emulators" and g["cover"]: continue               # those have Steam's picture, where Steam has one
         if g["id"].startswith("offer:"): continue                            # free games and demos that aren't the user's yet: their covers come with the list
-        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), grid=None, missing=set() if g["cover"] else {"p"})
+        e = out[g["id"]] = dict(id=g["id"], name=g["name"], group=g["group"], system=g.get("system"), file=g.get("rom"), cover=g["cover"], art=g.get("art"), page=g.get("page"), msid=g.get("msid"), on_steam=g.get("on_steam") if g["id"].startswith("pc:") else None, grid=None, missing=set() if g["cover"] else {"p"})
         if g["group"] == "Steam" and grid_dir(): e["grid"] = (grid_dir() + "/grid", int(g["id"][6:]))
     byart = {n: k for k, n in {"minecraft:latest": 4108121115, "sober": 3429901096, "project06": 3035858650, "slippi": 4191185671}.items()}
     for i, name, d in shortcuts():
@@ -138,9 +138,10 @@ def steam_store(e):
         c = x.get("library_capsule_2x") or x.get("library_capsule"); at = x.get("asset_url_format", "")
         if c and "${FILENAME}" in at: out.insert(0, {"source": "Steam", "title": e["name"], "p": "https://shared.akamai.steamstatic.com/store_item_assets/" + at.replace("${FILENAME}", c)})
         return out
-    r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": title(e), "l": "english", "cc": "US"})) or "{}")
+    if e.get("on_steam"): r = {"items": [{"type": "app", "name": e["name"], "id": e["on_steam"]}]}      # known already, perhaps by another name: Spooky's Jump Scare Mansion
+    else: r = json.loads(fetch("https://store.steampowered.com/api/storesearch/?" + urllib.parse.urlencode({"term": title(e), "l": "english", "cc": "US"})) or "{}")
     hits = [x for x in r.get("items", []) if x.get("type") == "app" and key(x["name"]) in keys(e)][:2]
-    if e.get("page") and "by" in e:                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
+    if e.get("page") and "by" in e and not e.get("on_steam"):                                          # a game from itch.io's website: Steam's game of that name only if the same people made it
         hits = [x for x in hits if same_makers(e, int(x["id"]))]; itch_note(e["page"], steam=int(hits[0]["id"]) if hits else 0)
     out = []
     if hits:                                                                  # a newer game's pictures are at an address only Steam's shop service knows: the plain one answers "not there" (skate.)
@@ -161,7 +162,7 @@ def steamgriddb(e):
     return [{"source": "SteamGridDB", "title": hit["name"], "p": x["url"], **rest} for x in ask(f"grids/game/{i}?dimensions=600x900")[:8]]
 def microsoft_store(e):
     """Microsoft's store also lists many PC games that came from another store, each with a wide picture: the game of exactly this name. Nothing for a game from itch.io's website, where small games share names with large ones."""
-    if e["system"] or e["id"].startswith(("itch:", "gamejolt:", "offer:")) and not e.get("on_steam"): return []
+    if e["system"] or (e["id"].startswith(("itch:", "gamejolt:", "offer:")) or e["id"].startswith("pc:") and e.get("page")) and not e.get("on_steam"): return []
     bare = lambda t: re.sub(r"[\W_]+", "", re.sub(r"\(Game Preview\)|\s-\sXbox$|[\u2122\u00ae\ufffd]", "", str(t)).casefold()); name = bare(e["name"])
     if len(name) < 3: return []
     d = json.loads(fetch("https://displaycatalog.mp.microsoft.com/v7.0/productFamilies/autosuggest?" + urllib.parse.urlencode({"market": "US", "languages": "en-US", "query": e["name"], "productFamilyNames": "games"})) or "{}")
@@ -241,7 +242,7 @@ def itch_site(e):
     if e["system"] or e.get("page") or re.match(r"(steam|gog|epic|ea|ubisoft|battlenet|amazon|heroic|lutris):", e["id"]): return []
     hits = [x for x in json.loads(fetch("https://itch.io/autocomplete?" + urllib.parse.urlencode({"query": e["name"]}), 1 << 20) or "{}").get("games") or [] if isinstance(x, dict) and key(str(x.get("name") or "")) == key(e["name"]) and re.fullmatch(r"https://[\w-]+\.itch\.io/[\w-]+", str(x.get("url") or ""))]
     if not hits or len(hits) > 1 and e["group"] != "itch.io": return []
-    return itch_page({**e, "page": hits[0]["url"].lower(), "name": hits[0]["name"]})
+    u = hits[0]["url"].lower(); out = itch_page({**e, "page": u, "name": hits[0]["name"]}); out and e["id"].startswith("pc:") and L.keep_page(e["id"], u); return out
 def ms_store(e):
     """Microsoft's store: the poster of a game from there, by its number in the store. Any other PC game is looked for there by its name: Roblox and Minecraft are in none of the other lists."""
     if e["system"] and e["system"] not in ("xbox", "xbox360"): return []      # the list of Xbox 360 boxes has twelve games; Microsoft still sells most of them and shows their boxes
@@ -261,7 +262,7 @@ def gamejolt_site(e):
     d = (json.loads(fetch("https://gamejolt.com/site-api/web/search?" + urllib.parse.urlencode({"q": e["name"]}), 2 << 20) or "{}").get("payload") or {}).get("games") or []
     hits = sorted((x for x in d if isinstance(x, dict) and key(str(x.get("title") or "")) == key(e["name"]) and isinstance(x.get("id"), int) and re.fullmatch(r"[\w-]+", str(x.get("slug") or ""))), key=lambda x: -(x.get("follower_count") or 0))
     if not hits or (hits[0].get("follower_count") or 0) < 500 or len(hits) > 1 and (hits[0].get("follower_count") or 0) < 20 * (hits[1].get("follower_count") or 0): return []
-    return gamejolt_page({**e, "page": f"https://gamejolt.com/games/{hits[0]['slug']}/{hits[0]['id']}"})
+    u = f"https://gamejolt.com/games/{hits[0]['slug']}/{hits[0]['id']}"; out = gamejolt_page({**e, "page": u}); out and e["id"].startswith("pc:") and L.keep_page(e["id"], u); return out
 def wikipedia(e):
     """Last of all for a PC game that no store shows (Battle.net's, for one): the picture of Wikipedia's article about it, where an article of exactly its name is about a game."""
     if e["system"] or e.get("page"): return []
@@ -297,7 +298,7 @@ def find(e, quick=False):
         try: out += [] if quick and source is ms_store and any(m.get("p") for m in out) else source(e)
         except Offline as x: broken = x
         except (ValueError, KeyError, TypeError) as x: print(source.__name__, repr(x), file=sys.stderr)
-    out = own + out                                                          # the store or site that the game came from first: its own picture, before another store's of the same name
+    out = out + own if e.get("on_steam") else own + out                                                          # the store or site that the game came from first: its own picture, before another store's of the same name
     if not out and not e["system"]:                                          # nothing anywhere else: perhaps it is from itch.io's website
         for last in (wikipedia, itch_site, gamejolt_site):
             try: out += [] if out else last(e)

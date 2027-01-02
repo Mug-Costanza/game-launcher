@@ -366,6 +366,12 @@ It also looks through every drive of this computer: the one Windows is on, other
 
 What a file's name has besides the title is left out: `Mother 3 (English translation).gba` is listed as Mother 3, and its cover, trailer and description are looked up under that name. If there are two translations of a game, the second one keeps its brackets, so that you can tell them apart.
 
+A PC game's program is often called something short, such as `Funkin.exe` or `SSF2.exe`. Its title is then taken from what the program says about itself, from its folder, or from a short list of well-known free games: Friday Night Funkin', Super Smash Flash 2. If it was downloaded from itch.io or Game Jolt, it is listed under that store, with its page, cover and trailer. All Games knows this from the note that Windows or your browser leaves on the download, or because exactly one game there has that name. If the download is gone and the name isn't there, the game stays under PC.
+
+### Installing and removing Steam games
+
+On Windows and Linux, All Games asks for itself: which drive to install on, or whether you really want to remove the game. Then it presses the button in Steam's window for you, so a controller is enough. If Steam wants something only you can answer, such as agreeing to a license or making room on a drive, its window comes to the front: on Linux the left stick then moves the pointer, A clicks and B closes the window. On a Linux desktop that uses Wayland, programs can't press each other's buttons, so there you answer in Steam's window. Linux Mint doesn't use Wayland unless you choose it when you sign in.
+
 Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If one is missing, the launcher offers to install it when you start a game, with `flatpak install --user`. A missing RetroArch core comes from [RetroArch's own site](https://buildbot.libretro.com), as with its Core Downloader. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 
 ## Where the details come from

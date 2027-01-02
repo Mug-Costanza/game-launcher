@@ -179,6 +179,48 @@ class Platforms(unittest.TestCase):
         a = self.load("linux", program="game-artwork"); there = ["Pokemon - Crystal Version (USA, Europe)", "Pokemon - FireRed Version (USA, Europe)", "Mother 3 (Japan)", "Mega Man 2 (USA)", "Mega Man (USA)"]
         with mock.patch.object(a, "boxes", lambda s, more=False: [(n, n.casefold()) for n in there]):
             for n, want in (("Pokemon Crystal (USA).gba", there[0]), ("Pokemon Fire Red.gba", there[1]), ("Mother 3 (English translation).gba", there[2]), ("Megaman 2.gba", there[3]), ("Mega Man 3.gba", None), ("Crystal.gba", None)): self.assertEqual([x["title"] for x in a.libretro({"system": "gba", "name": a.L.nice(n), "file": n})], [want] if want else [], n)
+    def test_whole_titles(self):
+        """A game that only lies in a folder has its whole title, not the short one of its program, and the store it was downloaded from; favorites and play time stay with it."""
+        pe = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + bytes(200); D = self.home + "/Win/Users/Me/Downloads"
+        put(D + "/Funkin/Funkin.exe", pe); put(D + "/Funkin/assets/a.png"); put(D + "/Funkin/lime.ndll"); put(D + "/stuff/SPOOKY/SPOOKY.exe", pe); put(D + "/stuff/SPOOKY/data.win"); put(D + "/SSF2BetaWindows/SSF2.exe", pe); put(D + "/SSF2BetaWindows/SSF2.swf"); put(D + "/SSF2BetaWindows/Adobe AIR/x")
+        put(D + "/Super Long Cave Run v1.2.0/SLCR.exe", pe); put(D + "/Super Long Cave Run v1.2.0/data.win"); put(D + "/Celeste modded/Celeste.exe", pe); put(D + "/Celeste modded/data.win"); put(D + "/night-of-the-owl-windows/NightOfTheOwl.exe", pe); put(D + "/night-of-the-owl-windows/NightOfTheOwl_Data/app.info", b"Ann\nNight of the Owl: Dusk\n"); put(D + "/night-of-the-owl-windows.zip", b"PK")
+        m = self.load("linux"); notes = {D + "/night-of-the-owl-windows.zip": "[ZoneTransfer]\nZoneId=3\nReferrerUrl=https://ann.itch.io/owl\nHostUrl=https://x.example/y", D + "/Super Long Cave Run v1.2.0/SLCR.exe": "ReferrerUrl=https://gamejolt.com/"}
+        with mock.patch.object(m, "searched_places", lambda: [self.home + "/Win"]), mock.patch.object(m, "USUAL_ROMS", [self.home + "/Games/ROMs"]), mock.patch.object(m, "noted", lambda f: notes.get(f, "")):
+            m.every_drive.mine = True; m.every_drive.busy = True; b = m.comb(self.home + "/Win", lambda both: None); m.every_drive.found = {self.home + "/Win": {"games": b[0], "pcs": b[1], "free": [], "at": 1}}; m.keep_page("pc:celeste", "https://eve.itch.io/celeste"); g = {x["name"]: x for x in m.pc_folder_games()}
+        self.assertEqual({n: (x["id"], x["group"], x.get("page")) for n, x in g.items()}, {"Friday Night Funkin'": ("pc:funkin", "itch.io", "https://ninja-muffin24.itch.io/funkin"), "Spooky's House of Jump Scares": ("pc:spooky", "Game Jolt", "https://gamejolt.com/games/spooky-s-jump-scare-mansion/36962"), "Super Smash Flash 2": ("pc:ssf2", "PC", None),
+            "Super Long Cave Run": ("pc:slcr", "Game Jolt", None), "Celeste": ("pc:celeste", "itch.io", "https://eve.itch.io/celeste"), "Night of the Owl: Dusk": ("pc:nightoftheowl", "itch.io", "https://ann.itch.io/owl")})
+        self.assertEqual(g["Spooky's House of Jump Scares"]["on_steam"], 356670); self.assertEqual(m.page_of(g["Friday Night Funkin'"]), ("itch.io", ["xdg-open", "https://ninja-muffin24.itch.io/funkin"])); self.assertEqual([m.long_for(*x) for x in (("SSF2", "Super Smash Flash 2"), ("Ark", "Dark Souls"), ("Spooky", "Spooky's House"), ("SSF2", "Super Smash Flash"))], [True, False, True, False])
+        self.assertEqual([m.true_title(*x)[0] for x in (("Ham", "/a/Hamlet stuff/Ham.exe", "/a/Hamlet stuff/Ham.exe"), ("Funkin", "/a/funkin-windows-64bit.zip", ""), ("Owl", "/a/Owl Race/win64/Owl.exe", "/a/Owl Race/win64/"), ("SSF2", "/a/ssf/SSF2.exe", "/a/ssf/"))], ["Ham", "Friday Night Funkin'", "Owl Race", "Super Smash Flash 2"])
+    def test_steam_answers(self):
+        """Steam's questions on Linux: seen in a picture of its window, answered with the drive that was chosen, and left to the user where they can't be."""
+        m = self.load("linux")
+        class Question:
+            """A window of Steam's, drawn as it draws them. low: how far it is scrolled, and how far it can be."""
+            def __init__(self, wide, high, drives=0, on=0, blue=True, room=0, top=245): self.__dict__.update(wide=wide, high=high, drives=drives, on=on, blue=blue, room=room, low=0, top=top, told=[])
+            def parts(self): y = self.high - 58 + self.room - self.low; return [(24, self.top + 50 * i - self.low, 516, 46, (26, 159, 255) if i == self.on else (35, 38, 46)) for i in range(self.drives)] + [(24, y, 256, 32, (57, 153, 236) if self.blue else (47, 51, 59)), (284, y, 516, 32, (61, 68, 80))]
+            def picture(self):
+                rows = [bytearray(bytes((53, 46, 43, 255)) * self.wide) for _ in range(self.high)]
+                for a, y, b, h, (R, G, B) in self.parts():
+                    for r in rows[max(0, y):max(0, min(self.high - 24 * bool(self.room), y + h))]: r[a * 4:b * 4] = bytes((B, G, R, 255)) * (b - a)
+                return self.wide, self.high, b"".join(rows), self.wide * 4
+            def click(self, x, y):
+                n = next((i for i, (a, t, b, h, _) in enumerate(self.parts()) if a <= x < b and t <= y < t + h), None)
+                if n is not None and n < self.drives: self.on = n; self.told.append(n)
+                elif n == self.drives and self.blue: self.told.append("yes")
+        def answer(q, plan, title, seconds=12.):
+            clock = [0.]; asked = []; windows = {}
+            class Hands:
+                close = lambda s: None; front = lambda s, w: True; mouse = lambda s: (0, 0); move = lambda s, *a: None; at = lambda s, w, x, y, to=None: (x, y, 0); look = lambda s, w: q.picture(); tops = lambda s: {} if "yes" in q.told else {7: (q.wide, q.high, title)}
+                def click(s, w, x, y): q.click(x, y); return True
+                def button(s, n, down): q.low = min(q.room, q.low + 40) if n == 5 and down else q.low
+            with mock.patch.object(m, "Hands", Hands), mock.patch.object(m, "steam_titles", lambda: {"install": {"Installieren"}, "remove": {"Deinstallieren"}, "terms": {"EULA"}}), mock.patch.object(m.time, "monotonic", lambda: clock[0]), mock.patch.object(m.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s)):
+                done = m.steam_answer({}, plan, lambda: "yes" in q.told or clock[0] > seconds, asked.append); return q.told, asked
+        self.assertEqual(answer(Question(540, 224), None, "Deinstallieren"), (["yes"], [])); self.assertEqual(answer(Question(540, 480, 1), {"drive": 0, "of": 1}, "Installieren"), (["yes"], []))
+        self.assertEqual(answer(Question(540, 480, 2), {"drive": 1, "of": 2}, "Installieren"), ([1, "yes"], [])); self.assertEqual(answer(Question(540, 480, 4, room=150), {"drive": 2, "of": 4}, "Installieren"), ([2, "yes"], []))      # the button is further down
+        self.assertEqual(answer(Question(540, 480, 2, blue=False), {"drive": 0, "of": 2}, "Installieren"), ([], [7, None])); self.assertEqual(answer(Question(540, 480, 2), {"drive": 0, "of": 3}, "Installieren"), ([], [7, None]))      # no room there; or other drives than All Games knows of
+        self.assertEqual(answer(Question(540, 480), {"drive": 0, "of": 1}, "EULA"), ([], [7, None])); self.assertEqual(answer(Question(540, 224), None, "Something else"), ([], []))      # its terms are the user's to read; and a window that isn't that question isn't touched
+        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0"}): self.assertFalse(m.answers_steam())
+        self.assertEqual(self.load("win32").answers_steam(), True); self.assertEqual(self.load("darwin").answers_steam(), False)
     def test_every_drive(self):
         """Games anywhere on a Windows drive, a stick and a memory card: found by what is in the files, and nothing else is taken for one. Away with the drive, away with its games."""
         T = self.home + "/drives"; gba = bytes(0xb2) + b"\x96" + bytes(0x400); pe = b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + bytes(200); W = T + "/Windows"; nes = b"NES\x1a" + bytes(0x6000)

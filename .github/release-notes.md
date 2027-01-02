@@ -6,11 +6,13 @@ New
 - Web games open full screen in a window of their own instead of your web browser. With Chrome, Chromium, Edge, Brave or Vivaldi, a controller works in them too, with a keyboard on the screen for typing.
 - The first start finds covers and trailers in seconds, and shows each one as soon as it is there.
 - Games are found on every drive: a second disk, external drives, USB sticks and memory cards, also when you plug one in later.
+- On Linux, Steam games are installed and removed with the controller alone, as on Windows: All Games asks which drive, and answers Steam's window for you.
 - Setting up takes two windows, and everything can be changed later in Settings.
 - It looks for updates when it opens and every hour.
 
 Better
 - Names leave out what isn't the title, such as "(English translation)", and more covers are found because of it.
+- PC games found in a folder have their whole title, such as Friday Night Funkin' instead of Funkin, and say whether they are from itch.io or Game Jolt.
 - The View menu and Settings open whole, without anything to unfold.
 - Trailers that you let play with sound start out quiet.
 - On a Mac everything is inside the app, for Apple and Intel processors. Nothing else has to be installed.
