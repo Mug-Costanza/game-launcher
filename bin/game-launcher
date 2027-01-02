@@ -1607,8 +1607,8 @@ ZIPS = {}; ZIPS_USED = set(); ZIPS_FILE = CACHE + ("/zips-drives.json" if sys.ar
 def zip_end(f, changed, size):
     """The ending of the one game packed in a .zip, or ""."""
     return "" if size > 300 << 20 else zip_known(f, f"{f}|{changed}|{size}", zip_look)
-def zip_known(f, k, look):
-    """What look(f) says, a text: remembered under k for as long as the file stays as it is."""
+def zip_known(f, k, look, later=False):
+    """What look(f) says, a text: remembered under k for as long as the file stays as it is. later: what isn't known yet is looked up beside this, and "" until then."""
     if None not in ZIPS:
         ZIPS[None] = False
         try:
@@ -1616,8 +1616,28 @@ def zip_known(f, k, look):
             ZIPS.update({k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {})
         except (OSError, ValueError): pass
     ZIPS_USED.add(k)
-    if k not in ZIPS: ZIPS[k] = look(f); ZIPS[None] = True
+    if k not in ZIPS:
+        if later: look_later(f, k, look); return ""
+        ZIPS[k] = look(f); ZIPS[None] = True
     return ZIPS[k]
+def look_later(f, k, look):
+    """Look into that file in a thread of its own, one after the other, and tell UNPACKED_NEWS if there was a game in any: a large file on a slow drive must never hold up the list of games."""
+    with look_later.lock:
+        if k in look_later.todo: return
+        look_later.todo[k] = f, look
+        if len(look_later.todo) > 1: return                                   # it is at it already
+    def work():
+        found = False
+        while True:
+            with look_later.lock: k, (f, look) = next(iter(look_later.todo.items()))
+            try: ZIPS[k] = look(f); ZIPS[None] = True; found = found or bool(ZIPS[k])
+            except Exception as e: ZIPS[k] = ""; print("packed:", repr(e), file=sys.stderr)
+            with look_later.lock:
+                del look_later.todo[k]
+                if not look_later.todo: break
+        if found: [tell() for tell in list(UNPACKED_NEWS)]
+    threading.Thread(target=work, daemon=True).start()
+look_later.lock = threading.Lock(); look_later.todo = {}
 def zips_keep():
     """Write down what zip_end found, if there is anything new. What wasn't asked for this time (a file that is gone, or changed) is left out."""
     try:
@@ -1685,32 +1705,67 @@ def in_pack(f):
             if n and A.archive_entry_filetype(e) & 0o170000 == 0o100000: yield n.replace("\\", "/"), A.archive_entry_size(e), take
     finally: A.archive_read_free(a)
 def astray(n): return n.startswith(("/", "__MACOSX")) or ".." in n.split("/") or ":" in n      # a path that leads out of the folder it is unpacked to, or what a Mac adds
+def rar_list(f):
+    """[(path, size)] in a .rar of version 5, from its own headers, or None for an older one. The library unpacks a whole "solid" one only to say what is in it."""
+    bad = OSError(0, f"{os.path.basename(f)} can't be read"); parts = OSError(0, f"{os.path.basename(f)} is one of several parts"); out = []
+    with open(f, "rb") as o:
+        h = o.read(13)
+        if h[:7] == b"Rar!\x1a\x07\0":
+            if len(h) > 11 and h[10] & 1: raise parts
+            return None
+        if h[:8] != b"Rar!\x1a\x07\1\0": raise bad
+        o.seek(8); end = os.path.getsize(f)
+        while o.tell() < end and len(out) <= 400:
+            b = o.read(16); at = [4]
+            def num():                                                        # seven bits in each byte, the lowest first
+                n = shift = 0
+                while True:
+                    if at[0] >= len(b) or shift > 63: raise bad
+                    c = b[at[0]]; at[0] += 1; n |= (c & 127) << shift; shift += 7
+                    if c < 128: return n
+            size = num(); start = o.tell() - len(b) + at[0]
+            if size > 2 << 20: raise bad
+            o.seek(start); b = o.read(size); at[0] = 0; kind, flags = num(), num(); flags & 1 and num(); data = num() if flags & 2 else 0
+            if kind == 1 and num() & 1: raise parts
+            if kind == 4: raise OSError(0, f"{os.path.basename(f)} has a password")
+            if kind == 5: break
+            if kind == 2:
+                what, n = num(), num(); num(); at[0] += 4 * bool(what & 2) + 4 * bool(what & 4); num(); num(); k = num(); name = b[at[0]:at[0] + k].decode("utf-8", "replace")
+                if not what & 1: out.append((name, n))
+            o.seek(start + size + data)
+    return out
 def pack_look(f):
-    """The console game in a packed file, as a text: [its console or "", how much it is unpacked, the folder that all of it is in or "", its file in there]. "" where there is none. Without a console the game doesn't say what it is for, and its folder has to."""
-    l, heads, before = [], {}, 0
+    """The console game in a packed file, as a text: [its console or "", how much it is unpacked, the folder that all of it is in or "", its file in there]. "" where there is none. Without a console the game doesn't say what it is for, and its folder has to.
+    First only the list of what is in it. Then, where the ending doesn't say the console, the start of the game's first file and nothing after that: to get past a file, all of it would be unpacked, which takes minutes for a disc."""
+    l = []
     try:
-        for n, size, take in in_pack(f):
-            if astray(n): continue
-            l.append((n, size)); h = b""
+        for n, size in (rar_list(f) if f.lower().endswith(".rar") else None) or (x[:2] for x in in_pack(f)):
+            if not astray(n): l.append((n, size))
             if len(l) > 400: return ""                                        # a PC game, or somebody's backup
-            if n.lower().endswith((".iso", ".rvz", ".wia", ".bin", ".img")) and size > 1 << 20 and before < 64 << 20 and len(heads) < 3:      # what comes after much else would take long to get to
-                while len(h) < 0x10020 and (b := take(0x10020 - len(h))): h += b
-                heads[n] = h
+        end = lambda n: os.path.splitext(n.lower())[1]; ends = {e for s in SYSTEMS for e in SYSTEMS[s][3]} - {*PACKS, ".md"}; able = [x for x in l if end(x[0]) in ends]; lists = [x for x in able if end(x[0]) in PACK_LISTS]; whole = sum(s for _, s in l)
+        if not able or sum(s for _, s in able) * 2 < whole: return ""         # mostly something else
+        big = max(able, key=lambda x: x[1]); same = [x[0] for x in able if end(x[0]) == end(big[0]) and bare_title(os.path.basename(x[0])) == bare_title(os.path.basename(big[0]))]; n = min(lists)[0] if lists else min(same)      # the first of several discs
+        e = end(n); kind = LOOSE.get(e) if e not in VAGUE else None; before = 0; first = None
+        for x, size in l if not kind and (lists or e in (".iso", ".rvz", ".wia")) else ():
+            if size > 1 << 20 and (end(x) in (".bin", ".img", ".iso") if lists else x in same): first = x; break
             before += size
+            if before > 64 << 20: break                                       # what comes after much else would take long to get to
+        if first:
+            h = b""
+            for x, size, take in in_pack(f):
+                if x != first: continue
+                while len(h) < 0x10020 and (b := take(0x10020 - len(h))): h += b
+                break
+            kind = cd_says(h) if lists else disc_says(lambda p, k: h[p:p + k], lambda: size)
     except OSError as e: print("packed:", e.strerror, file=sys.stderr); return ""
-    end = lambda n: os.path.splitext(n.lower())[1]; ends = {e for s in SYSTEMS for e in SYSTEMS[s][3]} - {*PACKS, ".md"}; able = [x for x in l if end(x[0]) in ends]; lists = [x for x in able if end(x[0]) in PACK_LISTS]; whole = sum(s for _, s in l)
-    if not able: return ""
-    big = max(able, key=lambda x: x[1]); n = min(lists)[0] if lists else min(x[0] for x in able if end(x[0]) == end(big[0]) and bare_title(os.path.basename(x[0])) == bare_title(os.path.basename(big[0])))      # the first of several discs
-    if sum(s for _, s in able) * 2 < whole: return ""                         # mostly something else
-    h = heads.get(n, b""); e = end(n); kind = LOOSE.get(e) if e not in VAGUE else None
-    if not kind: kind = disc_says(lambda p, k: h[p:p + k], lambda: dict(l)[n]) if h and e in (".iso", ".rvz", ".wia") else next(filter(None, map(cd_says, heads.values())), None) if e in PACK_LISTS else None
     top = n.split("/")[0] + "/" if "/" in n else ""; return json.dumps([kind or "", whole, top if top and all(x.startswith(top) for x, _ in l) else "", n])
-def pack_in(f, s=None):
-    """(console, bytes, folder, file) of the console game in a packed file, or None. s: the console whose folder it lies in, for a game that doesn't say."""
+def pack_in(f, s=None, now=False):
+    """(console, bytes, folder, file) of the console game in a packed file, or None. s: the console whose folder it lies in, for a game that doesn't say. now: wait for it, which the list of games in the window never does."""
     if not f or not f.lower().endswith(PACKS): return None
-    try: st = os.stat(f); d = "" if only_online(f) else zip_known(f, f"{f}|{st.st_mtime_ns}|{st.st_size}|in", pack_look)
+    try: st = os.stat(f); d = "" if only_online(f) else zip_known(f, f"{f}|{st.st_mtime_ns}|{st.st_size}|in", pack_look, pack_in.later and not now)
     except OSError: return None
     d = json.loads(d) if d else None; return (d[0] or s, *d[1:]) if d and (d[0] or s and os.path.splitext(d[3].lower())[1] in SYSTEMS[s][3]) else None
+pack_in.later = False                                                         # True in the window
 def still_packed(s, f): return bool(f) and f.lower().endswith(PACKS) and not f.lower().endswith(SYSTEMS[s][3])      # its emulator can't open it as it is
 def pack_homes(s, f):
     """Where a packed game may be unpacked to: beside it, if that is its console's folder, or in that console's folder in the ROMs folder."""
@@ -1729,7 +1784,7 @@ def unpack_rest():
         except OSError: pass
 def unpack_rom(s, n, f, tell=lambda done: None):
     """Unpack a console game into a folder of its name and return its file there. The packed one stays. An OSError with words for the user. tell(bytes so far)."""
-    had = unpacked_at(s, n, f); p = pack_in(f, s); name = pack_names(n)[0]; unpack_rest()
+    p = pack_in(f, s, True); had = unpacked_at(s, n, f); name = pack_names(n)[0]; unpack_rest()
     if had: return had[0]
     if not p: raise OSError(0, f"{os.path.basename(f)} can't be read")
     home = None
@@ -6203,7 +6258,7 @@ class Updates:
             else: self.start(g)
         def work():
             try:
-                whole = sum((pack_in(f, s) or (0, 0))[1] for _, f in packs if still_packed(s, f)) or 1; out, had = [], 0
+                whole = sum((pack_in(f, s, True) or (0, 0))[1] for _, f in packs if still_packed(s, f)) or 1; out, had = [], 0
                 def tell(done):
                     if time.monotonic() - last[0] > .25: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Unpacking {g['name']} \u00b7 {min(99, int((had + done) / whole * 100))}% of {room(whole)}. Then it starts by itself", 30)
                 for n, f in packs: out.append(unpack_rom(s, n, f, tell) if still_packed(s, f) else f); had += (pack_in(f, s) or (0, 0))[1]
@@ -12445,5 +12500,5 @@ if __name__ == "__main__":
         if PACKAGE and not SYSTEM and Updates.ours() and (number(read(PACKAGE + MARK).strip()) or ()) >= number(VERSION):      # the package is there and isn't older: it goes on from here
             try: os.execv(NEXT, [NEXT])
             except OSError as e: print("package:", e, file=sys.stderr)
-        app = Launcher(); app.register(); app.get_is_remote() or threading.Thread(target=unpack_rest).start(); SYSTEM and not app.get_is_remote() and threading.Thread(target=move_in).start(); app.run([])
+        pack_in.later = True; app = Launcher(); app.register(); app.get_is_remote() or threading.Thread(target=unpack_rest).start(); SYSTEM and not app.get_is_remote() and threading.Thread(target=move_in).start(); app.run([])
         if app.again: os.execv(NEXT, [NEXT])                       # after an update

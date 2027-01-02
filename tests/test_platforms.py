@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Pretends to be Linux, a Mac and Windows, with made-up folders in a temporary home, and checks which games are found and how they would start. Starts nothing.
     /usr/bin/python3 tests/test_platforms.py"""
-import importlib.machinery, importlib.util, json, os, plistlib, sqlite3, struct, subprocess, sys, tempfile, unittest, urllib.request
+import importlib.machinery, importlib.util, json, os, plistlib, sqlite3, struct, subprocess, sys, tempfile, threading, unittest, urllib.request
 from unittest import mock
 sys.dont_write_bytecode = True; REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def put(path, data=b""):
@@ -220,7 +220,21 @@ class Platforms(unittest.TestCase):
         with mock.patch.object(m.shutil, "disk_usage", return_value=none), self.assertRaisesRegex(OSError, "enough room to unpack Next. It takes 3 MB"): m.unpack_rom(*x)
         def stop(_): raise OSError(28, "No space left on device")
         with self.assertRaisesRegex(OSError, "No space"): m.unpack_rom(*x, stop)
-        self.assertEqual([n for n in os.listdir(W) if n.startswith(".") or "Next" in n], []); places.stop()
+        self.assertEqual([n for n in os.listdir(W) if n.startswith(".") or "Next" in n], [])
+        # only the start of a disc is read to see what it is, and nothing after it is gone to: that would unpack all of it
+        told = ["wii", 3145748, "Jungle Return/", "Jungle Return/Jungle Return (USA).iso"]; way = []; real = m.in_pack
+        def watched(f):
+            for n, size, take in real(f): way.append(n); yield n, size, lambda k, take=take: (way.append(k), take(k))[1]
+        for end in (".7z", ".rar"):
+            way.clear()
+            with mock.patch.object(m, "in_pack", watched): self.assertEqual(json.loads(m.pack_look(REPO + "/tests/packed" + end)), told)
+            self.assertTrue(way and isinstance(way[-1], int) and sum(x for x in way if isinstance(x, int)) < 1 << 20, way)
+        self.assertEqual(m.rar_list(REPO + "/tests/packed.rar") and sorted(m.rar_list(REPO + "/tests/packed.rar")), [("Jungle Return/Jungle Return (USA).iso", 3 << 20), ("Jungle Return/readme.txt", 20)])
+        # the list of games in the window never waits for a packed file: its game comes as soon as that was looked into
+        m.ZIPS.clear(); m.ZIPS[None] = False; go, come = threading.Event(), threading.Event(); look = m.pack_look; m.UNPACKED_NEWS.append(come.set)
+        with mock.patch.object(m.pack_in, "later", True), mock.patch.object(m, "pack_look", lambda f: (go.wait(20), look(f))[1]):
+            self.assertNotIn("Next", self.games(m)); self.assertFalse(come.is_set()); go.set(); self.assertTrue(come.wait(20)); self.assertIn("packed", self.games(m)["Next"])
+        places.stop()
     def test_steam_answers(self):
         """Steam's questions on Linux: seen in a picture of its window, answered with the drive that was chosen, and left to the user where they can't be."""
         m = self.load("linux")
