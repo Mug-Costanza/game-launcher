@@ -6,6 +6,7 @@ New
 - Web games open full screen in a window of their own instead of your web browser. With Chrome, Chromium, Edge, Brave or Vivaldi, a controller works in them too, with a keyboard on the screen for typing.
 - The first start finds covers and trailers in seconds, and shows each one as soon as it is there.
 - Games are found on every drive: a second disk, external drives, USB sticks and memory cards, also when you plug one in later.
+- Console games that are still packed in a 7z, rar or zip file, such as a Wii game, are listed too. The first time you press Play, they are unpacked and then start.
 - On Linux, Steam games are installed and removed with the controller alone, as on Windows: All Games asks which drive, and answers Steam's window for you.
 - Setting up takes two windows, and everything can be changed later in Settings.
 - It looks for updates when it opens and every hour.

@@ -55,6 +55,7 @@ jobs:
         run: |
           mkdir try; tar xzf dist/*-macos.tar.gz -C try; app=$(echo try/*/"All Games.app/Contents/MacOS/All Games")
           [ "$("$app" --version)" = "$(sed -n "$VERSION_OF" bin/game-launcher)" ]
+          "$app" --look-in tests/packed.7z | grep '"wii"'          # a packed game, with the system's own library
           "$app" > start.log 2>&1 & p=$!; sleep 25; alive=yes; kill $p || alive=no
           cat start.log; if [ $alive = no ] || grep -q Traceback start.log; then echo "::error::It didn't stay open"; exit 1; fi
       - uses: actions/upload-artifact@v7
@@ -99,6 +100,8 @@ jobs:
           $at = "$env:LOCALAPPDATA\Programs\All Games"; $log = "$env:LOCALAPPDATA\All Games\messages.log"
           $said = & "$at\runtime\bin\python.exe" -I -X utf8 "$at\app\bin\start.py" "$at\app\bin\game-launcher" --version
           if ("$said".Trim() -ne $version) { throw "It says it is '$said', not $version" }
+          $packed = & "$at\runtime\bin\python.exe" -I -X utf8 "$at\app\bin\start.py" "$at\app\bin\game-launcher" --look-in tests/packed.7z
+          if ("$packed" -notmatch '"wii"') { throw "It can't look into a packed game: $packed" }
           Start-Process "$at\All Games.exe"; $w = $null
           foreach ($i in 1..60) { Start-Sleep 1; $w = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if ($w) { break } }
           if ($w) { "Its window came after $i s: $($w.MainWindowTitle)"; Start-Sleep 15 }

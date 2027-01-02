@@ -302,7 +302,7 @@ if SYS == "win" and sys.stderr is None:                                       # 
     except OSError: pass
 import gi
 gi.require_version("Gdk", "3.0"); gi.require_version("Gtk", "3.0"); gi.require_version("PangoCairo", "1.0")
-import cairo, collections, colorsys, datetime, functools, hashlib, itertools, random, shlex, shutil, socket, stat, tempfile, unicodedata, urllib.parse
+import cairo, collections, colorsys, datetime, errno, functools, hashlib, itertools, random, shlex, shutil, socket, stat, tempfile, unicodedata, urllib.parse
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, Pango, PangoCairo
 if SYS == "linux": gi.require_version("GdkX11", "3.0"); import fcntl; from gi.repository import GdkX11
 if SYS == "linux": getattr(ctypes.CDLL(None), "mallopt", lambda *a: 0)(-8, 2)                  # M_ARENA_MAX: or each thread that reads pictures gets a heap of its own, and what is free in one is of no use to the others; about 19 MB less once a view with many covers was open
@@ -1537,8 +1537,8 @@ def look_in(d):
     return [n for n, is_dir in l if is_dir], [n for n, is_dir in l if not is_dir]
 def games_in(d, s, deep=0):
     """(name, file, which disc) for the games in a console's folder, also those in folders of their own or sorted into more folders."""
-    dirs, files = look_in(d); ends = SYSTEMS[s][3]; files = [n for n in files if n.lower().endswith(ends)]
-    if s in MORE: files.sort(key=lambda n: next(i for i, e in enumerate(ends) if n.lower().endswith(e)))      # a list of discs before the discs, a .cue before its parts
+    dirs, files = look_in(d); ends = SYSTEMS[s][3]; files = [n for n in files if n.lower().endswith(ends) or still_packed(s, n) and pack_in(f"{d}/{n}", s)]
+    if s in MORE: files.sort(key=lambda n: next((i for i, e in enumerate(ends) if n.lower().endswith(e)), 99))      # a list of discs before the discs, a .cue before its parts
     if deep and s == "n3ds": files = [n for n in files if not n.lower().endswith(".app")]                    # the parts of one game
     if deep: lists = [n for n in files if n.lower().endswith((".m3u", ".cue", ".gdi"))]; files = lists or files
     for n in files: yield n, f"{d}/{n}", disc(n)
@@ -1568,7 +1568,7 @@ def folder_games(p, s, n, deep):
         f = wiiu_file(p)
         if f: yield n, f, disc(n); return
     elif s == "wiiu" and len({bare_title(x) for x in dirs if "code" in look_in(f"{p}/{x}")[0] and not re.search(r"\b(base|game|update|dlc|aoc)\b", x, re.I)}) < 2: yield n, wiiu_file(p), disc(n); return      # a game with its update and extras
-    here = [x for x in games_in(p, s, deep) if os.path.dirname(x[1]) == p] if any(f.lower().endswith(SYSTEMS[s][3]) for f in files) else []
+    here = [x for x in games_in(p, s, deep) if os.path.dirname(x[1]) == p] if any(f.lower().endswith(SYSTEMS[s][3] + PACKS) for f in files) else []
     main = next((x for x in here if x[0].lower() in ("default.xex", "eboot.pbp", "boot.dol", "boot.elf")), None)
     if main: yield n, main[1], disc(n); return
     here = [x for x in here if not re.search(r"\b(update|upd|dlc|patch)\b", x[0], re.I)] or here; same = [x for x in here if bare_title(x[0]) == bare_title(n)]
@@ -1586,33 +1586,37 @@ def folder_games(p, s, n, deep):
         for name, f, number in folder_games(f"{p}/{x}", s, x, deep + 1): yield (n, f, int(part[1])) if part else (name, f, number)
 LOOSE = {e: s for s, l in dict(nes=".nes .unf .unif", fds=".fds", snes=".sfc .smc", gb=".gb", gbc=".gbc", gba=".gba", n64=".z64 .n64 .v64", nds=".nds", n3ds=".3ds .cci .cxi .3dsx", gc=".gcm", wii=".wbfs .wad", wiiu=".wux .wud .wua", switch=".nsp .xci .nro", genesis=".smd .gen .68k", sms=".sms", gg=".gg",
     sega32x=".32x", dreamcast=".gdi .cdi", pce=".pce", atari2600=".a26", atari5200=".a52", atari7800=".a78", lynx=".lnx", jaguar=".j64", ngpc=".ngc", ngp=".ngp", wonderswan=".ws", vb=".vb", c64=".d64", amiga=".adf", pico8=".p8 .p8.png", dos=".dosz").items() for e in l.split()}      # endings that only one console has
+def disc_says(at, size):
+    """The console of a disc image, from what is written at its start, or None. at(place, n): n bytes from there. size(): how large the whole image is."""
+    h = at(0, 0x60)
+    if h[:3] in (b"RVZ", b"WIA"): return {1: "gc", 2: "wii"}.get(int.from_bytes(h[0x48:0x4c], "big"))
+    if h[0x1c:0x20] == b"\xc2\x33\x9f\x3d": return "gc"
+    if h[0x18:0x1c] == b"\x5d\x1c\x9e\xa3": return "wii"
+    h = at(0x8000, 0x30)
+    if h[1:6] == b"CD001" and h[8:16] == b"PSP GAME": return "psp"
+    if h[1:6] == b"CD001" and h[8:19] == b"PLAYSTATION": return "ps2" if size() > 9e8 else None      # a CD can be for either
+    return "xbox" if at(0x10000, 20) == b"MICROSOFT*XBOX*MEDIA" else None
 @functools.lru_cache(4096)
 def disc_kind(f, _changed):
-    """The console of a disc image, from what is written at its start, or None."""
+    """The same for a file."""
     try:
-        with open(f, "rb") as o:
-            h = o.read(0x60)
-            if h[:3] in (b"RVZ", b"WIA"): return {1: "gc", 2: "wii"}.get(int.from_bytes(h[0x48:0x4c], "big"))
-            if h[0x1c:0x20] == b"\xc2\x33\x9f\x3d": return "gc"
-            if h[0x18:0x1c] == b"\x5d\x1c\x9e\xa3": return "wii"
-            o.seek(0x8000); h = o.read(0x30)
-            if h[1:6] == b"CD001" and h[8:16] == b"PSP GAME": return "psp"
-            if h[1:6] == b"CD001" and h[8:19] == b"PLAYSTATION": return "ps2" if os.path.getsize(f) > 9e8 else None      # a CD can be for either
-            o.seek(0x10000); return "xbox" if o.read(20) == b"MICROSOFT*XBOX*MEDIA" else None
+        with open(f, "rb") as o: return disc_says(lambda p, n: (o.seek(p), o.read(n))[1], lambda: os.path.getsize(f))
     except OSError: return None
 STRAY = "Downloads", "Desktop", "Documents"; VAGUE = ".smd", ".gen", ".68k", ".wad", ".rom", ".bin", ".prg", ".tap", ".int", ".col", ".vec", ".sg", ".ws", ".md"      # where a game's file lies when nobody sorted it anywhere; and endings that other things have too (a 3D model, a Doom level): those count only in a ROMs folder
 ZIPS = {}; ZIPS_USED = set(); ZIPS_FILE = CACHE + ("/zips-drives.json" if sys.argv[1:2] == ["--drives"] else "/zips.json")                # "file|changed|size": what zip_end found; None: whether that is more than is written down. Kept on the disk as well: opening a hundred .zip files in Downloads takes half a second at each start
 def zip_end(f, changed, size):
-    """The ending of the one game packed in a .zip, or "": remembered for as long as the file stays as it is."""
-    if size > 300 << 20: return ""
+    """The ending of the one game packed in a .zip, or ""."""
+    return "" if size > 300 << 20 else zip_known(f, f"{f}|{changed}|{size}", zip_look)
+def zip_known(f, k, look):
+    """What look(f) says, a text: remembered under k for as long as the file stays as it is."""
     if None not in ZIPS:
         ZIPS[None] = False
         try:
             with open(ZIPS_FILE, encoding="utf-8") as o: d = json.load(o)
             ZIPS.update({k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {})
         except (OSError, ValueError): pass
-    k = f"{f}|{changed}|{size}"; ZIPS_USED.add(k)
-    if k not in ZIPS: ZIPS[k] = zip_look(f); ZIPS[None] = True
+    ZIPS_USED.add(k)
+    if k not in ZIPS: ZIPS[k] = look(f); ZIPS[None] = True
     return ZIPS[k]
 def zips_keep():
     """Write down what zip_end found, if there is anything new. What wasn't asked for this time (a file that is gone, or changed) is left out."""
@@ -1634,8 +1638,124 @@ def zip_look(f):
 def zipped(f, changed, size):
     """The console of the one game packed in a .zip, by that game's ending, or None: only for consoles whose emulator opens a .zip as it is."""
     e = zip_end(f, changed, size); s = LOOSE.get(e) if e not in VAGUE else None; return s if s and ".zip" in SYSTEMS[s][3] else None
+# --- games in a .7z, .rar or .zip that their emulator can't open in there, such as a Wii disc. They show like any other, and are unpacked the first time they are played
+PACKS = ".7z", ".rar", ".zip"; PACK_LISTS = ".m3u", ".cue", ".gdi", ".ccd"      # those say which files belong together, so they go before the files themselves
+@functools.lru_cache(None)
+def pack_library():
+    """The library for such files that Linux, macOS and Windows have (libarchive), or None."""
+    P, I = ctypes.c_void_p, ctypes.c_int
+    for lib in {"linux": ("libarchive.so.13",), "mac": ("/usr/lib/libarchive.2.dylib", "/usr/lib/libarchive.dylib"), "win": ("libarchive-13.dll", "archiveint.dll")}[SYS]:      # Windows 10's own can't open most .7z files, so the Windows version brings one
+        try:
+            A = ctypes.CDLL(lib)
+            for n, res, *args in (("read_new", P), ("read_open_filename", I, P, ctypes.c_char_p, ctypes.c_size_t), ("read_next_header", I, P, P), ("read_data", ctypes.c_ssize_t, P, P, ctypes.c_size_t), ("read_free", I, P), ("error_string", ctypes.c_char_p, P), ("entry_pathname", ctypes.c_char_p, P), ("entry_pathname_w", ctypes.c_wchar_p, P), ("entry_size", ctypes.c_int64, P), ("entry_filetype", ctypes.c_uint, P),
+                *((f"read_support_format_{k}", I, P) for k in ("7zip", "rar", "rar5")), *([("read_open_filename_w", I, P, ctypes.c_wchar_p, ctypes.c_size_t)] if SYS == "win" else [("entry_pathname_utf8", ctypes.c_char_p, P)])): f = getattr(A, "archive_" + n); f.restype = res; f.argtypes = args
+            return A
+        except (OSError, AttributeError) as e: print("packed games:", repr(e)[:160], file=sys.stderr)
+    return None
+def in_zip(f):
+    """in_pack() for a .zip, Python's own way: that is ten times as fast."""
+    import zipfile, zlib
+    def sure(do):
+        try: return do()
+        except (RuntimeError, zipfile.BadZipFile, EOFError, ValueError, zlib.error) as e: raise OSError(0, f"{os.path.basename(f)} has a password" if "encrypted" in str(e) else f"{os.path.basename(f)} can't be read")      # NotImplementedError is a RuntimeError
+    with sure(lambda: zipfile.ZipFile(f)) as z:
+        for i in z.infolist():
+            if i.is_dir(): continue
+            o = []
+            def take(n=1 << 20): o or o.append(z.open(i)); return o[0].read(min(n, 1 << 20))
+            yield i.filename.replace("\\", "/"), i.file_size, lambda n=1 << 20, take=take: sure(lambda: take(n))
+            o and o[0].close()
+def in_pack(f):
+    """What is in a packed file, one after the other: (its path in there, its size, take). take(n): its next bytes, at most n, and none at its end. An OSError with words where it can't be read."""
+    if f.lower().endswith(".zip"): yield from in_zip(f); return
+    A = pack_library()
+    if not A: raise OSError(0, f"Nothing on this computer opens a {os.path.splitext(f)[1]} file")
+    a = A.archive_read_new(); e = ctypes.c_void_p(); b = ctypes.create_string_buffer(1 << 20)
+    def sad(): w = (A.archive_error_string(a) or b"").decode("utf-8", "replace"); return OSError(0, f"{os.path.basename(f)} has a password" if re.search("encrypt|pass(word|phrase)", w, re.I) else f"{os.path.basename(f)} can't be read" + (f" ({w})" if w else ""))
+    def take(n=1 << 20):
+        k = A.archive_read_data(a, b, min(n, 1 << 20))
+        if k < 0: raise sad()
+        return ctypes.string_at(b, k)
+    try:
+        for k in ("7zip", "rar", "rar5"): getattr(A, "archive_read_support_format_" + k)(a)
+        if A.archive_read_open_filename_w(a, f, 1 << 16) if SYS == "win" else A.archive_read_open_filename(a, os.fsencode(f), 1 << 16): raise sad()
+        while (r := A.archive_read_next_header(a, ctypes.byref(e))) != 1:
+            if r not in (0, -20): raise sad()                                 # -20 is only a warning
+            n = A.archive_entry_pathname_w(e) if SYS == "win" else os.fsdecode(A.archive_entry_pathname_utf8(e) or A.archive_entry_pathname(e) or b"")
+            if n and A.archive_entry_filetype(e) & 0o170000 == 0o100000: yield n.replace("\\", "/"), A.archive_entry_size(e), take
+    finally: A.archive_read_free(a)
+def astray(n): return n.startswith(("/", "__MACOSX")) or ".." in n.split("/") or ":" in n      # a path that leads out of the folder it is unpacked to, or what a Mac adds
+def pack_look(f):
+    """The console game in a packed file, as a text: [its console or "", how much it is unpacked, the folder that all of it is in or "", its file in there]. "" where there is none. Without a console the game doesn't say what it is for, and its folder has to."""
+    l, heads, before = [], {}, 0
+    try:
+        for n, size, take in in_pack(f):
+            if astray(n): continue
+            l.append((n, size)); h = b""
+            if len(l) > 400: return ""                                        # a PC game, or somebody's backup
+            if n.lower().endswith((".iso", ".rvz", ".wia", ".bin", ".img")) and size > 1 << 20 and before < 64 << 20 and len(heads) < 3:      # what comes after much else would take long to get to
+                while len(h) < 0x10020 and (b := take(0x10020 - len(h))): h += b
+                heads[n] = h
+            before += size
+    except OSError as e: print("packed:", e.strerror, file=sys.stderr); return ""
+    end = lambda n: os.path.splitext(n.lower())[1]; ends = {e for s in SYSTEMS for e in SYSTEMS[s][3]} - {*PACKS, ".md"}; able = [x for x in l if end(x[0]) in ends]; lists = [x for x in able if end(x[0]) in PACK_LISTS]; whole = sum(s for _, s in l)
+    if not able: return ""
+    big = max(able, key=lambda x: x[1]); n = min(lists)[0] if lists else min(x[0] for x in able if end(x[0]) == end(big[0]) and bare_title(os.path.basename(x[0])) == bare_title(os.path.basename(big[0])))      # the first of several discs
+    if sum(s for _, s in able) * 2 < whole: return ""                         # mostly something else
+    h = heads.get(n, b""); e = end(n); kind = LOOSE.get(e) if e not in VAGUE else None
+    if not kind: kind = disc_says(lambda p, k: h[p:p + k], lambda: dict(l)[n]) if h and e in (".iso", ".rvz", ".wia") else next(filter(None, map(cd_says, heads.values())), None) if e in PACK_LISTS else None
+    top = n.split("/")[0] + "/" if "/" in n else ""; return json.dumps([kind or "", whole, top if top and all(x.startswith(top) for x, _ in l) else "", n])
+def pack_in(f, s=None):
+    """(console, bytes, folder, file) of the console game in a packed file, or None. s: the console whose folder it lies in, for a game that doesn't say."""
+    if not f or not f.lower().endswith(PACKS): return None
+    try: st = os.stat(f); d = "" if only_online(f) else zip_known(f, f"{f}|{st.st_mtime_ns}|{st.st_size}|in", pack_look)
+    except OSError: return None
+    d = json.loads(d) if d else None; return (d[0] or s, *d[1:]) if d and (d[0] or s and os.path.splitext(d[3].lower())[1] in SYSTEMS[s][3]) else None
+def still_packed(s, f): return bool(f) and f.lower().endswith(PACKS) and not f.lower().endswith(SYSTEMS[s][3])      # its emulator can't open it as it is
+def pack_homes(s, f):
+    """Where a packed game may be unpacked to: beside it, if that is its console's folder, or in that console's folder in the ROMs folder."""
+    d = os.path.dirname(f); return list(dict.fromkeys([*([d] if console_of(os.path.basename(d)) == s else []), *(rom_places(rom_folder())[s][:1] or [f"{rom_folder()}/{called(s)[0]}"])]))
+def pack_names(n): n = tidy_name(os.path.splitext(n)[0] if n.lower().endswith(PACKS) else n); return n, n + " (unpacked)"      # what its folder there is called, and what if something else has that name already. n: what the packed file or the folder around it is called
+def unpacked_at(s, n, f):
+    """(the game's file, the name of its folder) where a packed game was unpacked before, or None."""
+    p = pack_in(f, s); return p and next(((x, m) for d in pack_homes(s, f) for m in pack_names(n) for x in [f"{d}/{m}/{p[3][len(p[2]):]}"] if os.path.isfile(x)), None)
+UNPACKING = DATA + "/unpacking"                                               # the unfinished folder, while a game is being unpacked
+def unpack_rest():
+    """Remove what is left of a game that was being unpacked when All Games was closed or the power went."""
+    d = read(UNPACKING).strip("\n")
+    if re.search(r"/\.[^/]+\.unpacking$", d): shutil.rmtree(d, ignore_errors=True)
+    if d:
+        try: os.remove(UNPACKING)
+        except OSError: pass
+def unpack_rom(s, n, f, tell=lambda done: None):
+    """Unpack a console game into a folder of its name and return its file there. The packed one stays. An OSError with words for the user. tell(bytes so far)."""
+    had = unpacked_at(s, n, f); p = pack_in(f, s); name = pack_names(n)[0]; unpack_rest()
+    if had: return had[0]
+    if not p: raise OSError(0, f"{os.path.basename(f)} can't be read")
+    home = None
+    for d in pack_homes(s, f):
+        try: os.makedirs(d, exist_ok=True); home = d if os.access(d, os.W_OK) and shutil.disk_usage(d).free > p[1] + (200 << 20) else None
+        except OSError: continue
+        if home: break
+    if not home: raise OSError(0, f"There isn't enough room to unpack {nice(name)}. It takes {room(p[1])}")
+    to = next((f"{home}/{m}" for m in pack_names(n) if not os.path.lexists(f"{home}/{m}")), None); tmp = f"{home}/.{name}.unpacking"; done = 0      # with a dot in front no search takes it for a game before it is whole
+    if not to: raise OSError(0, f"{name} is already a folder in {home}")
+    try:
+        os.makedirs(DATA, exist_ok=True); open(UNPACKING, "w", encoding="utf-8", errors="surrogateescape").write(tmp); shutil.rmtree(tmp, ignore_errors=True)
+        for x, size, take in in_pack(f):
+            if astray(x): continue
+            out = f"{tmp}/{x[len(p[2]):]}"; os.makedirs(os.path.dirname(out), exist_ok=True); was = done
+            with open(out, "wb") as o:
+                while b := take(): o.write(b); done += len(b); tell(done)
+            if done - was != size: raise OSError(0, f"{os.path.basename(f)} is damaged or wasn't downloaded to its end")
+        os.rename(tmp, to); return f"{to}/{p[3][len(p[2]):]}"
+    except OSError as e:
+        if e.errno == errno.EFBIG: raise OSError(0, f"{home} is on a drive that can't hold files as large as {nice(name)}. Choose a ROMs folder on another one in the settings")      # FAT32: 4 GB at most
+        raise
+    finally: unpack_rest()
 def elsewhere(s, f):
     """A .zip in one console's folder that holds another console's game (a NES game among the Super Nintendo ones): that console, else None."""
+    if still_packed(s, f): p = pack_in(f, s); return p[0] if p and os.path.splitext(p[3].lower())[1] not in SYSTEMS[s][3] else None
     if not f.lower().endswith(".zip"): return None
     try: st = os.stat(f); e = "" if getattr(st, "st_file_attributes", 0) & 0x441000 else zip_end(f, st.st_mtime_ns, st.st_size)
     except OSError: return None
@@ -1660,9 +1780,10 @@ def loose_games(top, most=3):
             if not s and low.endswith((".iso", ".rvz", ".wia")):
                 try: st = os.stat(f"{d}/{n}"); s = None if getattr(st, "st_file_attributes", 0) & 0x441000 else disc_kind(f"{d}/{n}", st.st_mtime_ns)      # a file that a cloud service keeps only online isn't opened: that would download all of it
                 except OSError: pass
-            if not s and low.endswith((".zip", ".7z")) and low.endswith(".zip"):
+            if not s and low.endswith(".zip"):
                 try: st = os.stat(f"{d}/{n}"); s = None if getattr(st, "st_file_attributes", 0) & 0x441000 else zipped(f"{d}/{n}", st.st_mtime_ns, st.st_size)
                 except OSError: pass
+            if not s and low.endswith(PACKS): s = (pack_in(f"{d}/{n}") or [None])[0]
             if s: yield s, n, f"{d}/{n}", disc(n)
         for n in dirs:
             if left[0] > 0 and deep < most and not beside(n) and (deep or not console_of(n) and squash(n) not in PC_NAMES): yield from look(f"{d}/{n}", deep + 1)
@@ -1678,16 +1799,21 @@ def rom_games():
     loose += [x for d, deep in strays if not any((r + "/").startswith(d + "/") for r in rs) for x in loose_games(d, deep) if not x[2].lower().endswith(VAGUE)]; [per.setdefault(x[0], []).append((x[1], x[2], x[3])) for d in every_drive().values() for x in d["games"] if x[0] in SYSTEMS]; zips_keep()      # a console game straight in Downloads, on the desktop or in Documents, or in one folder there: found without being sorted into a console's folder
     for s, (title, emulator, app, ends, extra) in SYSTEMS.items():
         found = {}
-        for n, f, number in per.get(s, []) + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"]:
+        for n, f, number in sorted(per.get(s, []) + [x[1:] for x in loose if x[0] == s] + [(n, f, 1) for n, f, kind, _ in (pc_folder() if s == "dos" else ()) if kind == "dos"], key=lambda x: still_packed(s, x[1])):      # one that is packed only counts if it isn't there unpacked as well
             k = (nice(n) + own_tags(n)).casefold(), number; old = found.get(k)                       # the first place wins: the 2 TB drive. But a game that was translated goes before its original, and two translations are both there
             if old and MADE_OVER.search(n) and lasting(old[0]) != lasting(n): k = (lasting(n), number) if MADE_OVER.search(old[0]) else k; found[k] = found.get(k, (n, f)) if k[0] == lasting(n) else (n, f); continue
             found.setdefault(k, (n, f))
         for (key, number), (n, f) in found.items():
             if number > 1 and (key, 1) in found: continue                                   # later discs belong to disc 1
-            discs = [found[k][1] for k in sorted(found) if k[0] == key]; name = nice(n) + own_tags(n); c = f"{COVERS}/{s}/{n}.png"; twin = key == lasting(n) and key != name.casefold(); name += "".join(" " + t for t in re.findall(r"\([^()]*\)|\[[^\[\]]*\]", n) if twin and MADE_OVER.search(t)); key = lasting(n)
+            both = [list(found[k]) for k in sorted(found) if k[0] == key]; discs = [d for _, d in both]; more = {}
+            if still_packed(s, f):                                            # called like the folder that it will be in, so that it stays the same game then
+                out = [unpacked_at(s, *d) if still_packed(s, d[1]) else (d[1], "") for d in both]; n = out[0][1] if out[0] else pack_names(n)[0]
+                if all(out): discs = [x for x, _ in out]; f = discs[0]
+                else: more = {"packed": both}
+            name = nice(n) + own_tags(n); c = f"{COVERS}/{s}/{n}.png"; twin = key == lasting(n) and key != name.casefold(); name += "".join(" " + t for t in re.findall(r"\([^()]*\)|\[[^\[\]]*\]", n) if twin and MADE_OVER.search(t)); key = lasting(n)
             if (s, key) in given: continue
-            given.add((s, key)); yield game(f"rom:{s}:{key}", name, title, reach(rom_command(s, discs), discs), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator)
-            if s in ("gc", "wii") and key.startswith("metroid prime") and installed(PRIMEHACK):          # once more with mouse and keyboard, in PrimeHack
+            given.add((s, key)); yield game(f"rom:{s}:{key}", name, title, reach(rom_command(s, discs), discs), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=app, emulator=emulator, **more)
+            if not more and s in ("gc", "wii") and key.startswith("metroid prime") and installed(PRIMEHACK):          # once more with mouse and keyboard, in PrimeHack
                 yield game(f"rom:{s}:{key}:mouse", name + " (Mouse)", title, reach(flat(PRIMEHACK, *dolphin_says(PRIMEHACK), "-e", f), [f]), c if os.path.exists(c) else None, system=s, file=f, rom=n, app=PRIMEHACK, emulator="PrimeHack")
 def rom_command(s, discs):
     if SYS == "win": discs = [os.path.normpath(d) for d in discs]
@@ -2652,9 +2778,12 @@ def cue_kind(f):
     m = re.search(r'FILE\s+"?(.+?)"?\s+BINARY', read(f, 4000), re.I)
     if not m or re.search(r"[\\/]", m[1]): return None
     try:
-        with open(os.path.dirname(f) + "/" + m[1], "rb") as o: h = o.read(0x40); o.seek(16 * 2352); s = o.read(0x60)
+        with open(os.path.dirname(f) + "/" + m[1], "rb") as o: return cd_says(o.read(CD_HEAD))
     except OSError: return None
-    return "saturn" if b"SEGASATURN" in h else "segacd" if b"SEGADISCSYSTEM" in h or b"SEGABOOTDISC" in h else "dreamcast" if b"SEGAKATANA" in h.replace(b" ", b"") else "ps1" if b"PLAYSTATION" in s else None
+CD_HEAD = 16 * 2352 + 0x60
+def cd_says(b):
+    """The console of a CD, from the start of its first part."""
+    h, s = b[:0x40], b[16 * 2352:CD_HEAD]; return "saturn" if b"SEGASATURN" in h else "segacd" if b"SEGADISCSYSTEM" in h or b"SEGABOOTDISC" in h else "dreamcast" if b"SEGAKATANA" in h.replace(b" ", b"") else "ps1" if b"PLAYSTATION" in s else None
 def believed(s, l):
     """Whether these files, in a folder that only shares its name with a console, really are that console's games."""
     for _, f, _ in l[:40]:
@@ -2668,7 +2797,7 @@ def believed(s, l):
             try: st = os.stat(f); e = "" if only_online(f) else zip_end(f, st.st_mtime_ns, st.st_size); ok = LOOSE.get(e) == s or e in SYSTEMS[s][3] and e not in (".exe", ".com", ".bat", ".md", ".bin", ".zip")
             except OSError: ok = False
         else: ok = False
-        if ok: return True
+        if ok or pack_in(f, s): return True
     return False
 def comb(top, news, others=()):
     """Go through a whole drive, the folders near its top first: ([[console, name, file, which disc]], [[name, file, kind, its folder]]). news(both): called now and then with what there is so far. others: places that are searched on their own."""
@@ -2709,7 +2838,7 @@ def comb(top, news, others=()):
                 except OSError: pass
             elif e == ".cue": k = cue_kind(p)
             elif e in (".md", ".gen") and is_rom(p, e): k = "genesis"
-            elif e == ".zip": zips.append((not (sure or GAMEY.search(n)), deep, p))
+            elif e in PACKS: zips.append((not (sure or GAMEY.search(n)), deep, p))
             if k: got.append([k, f, p, disc(f)])
         if got and len({bare_title(g[1]) for g in got}) == 1 and len(got) > 1 and all(g[1].lower().endswith(".iso") for g in got): got = [[k, n, p, d] for k, _, p, d in got]      # the discs of one game
         pc = [list(x) for x in laid_out(at, dirs, files)] if deep else []
@@ -2726,9 +2855,10 @@ def comb(top, news, others=()):
             for n, r in enumerate(ex.map(look, level)): below += r; n % 200 or tell()
             tell(); level = [x for x in below if os.path.normcase(x[0]) not in own and os.path.normcase(x[0]) not in others]
         def packed(x):
-            """A game packed in a .zip."""
-            try: st = os.stat(x[2]); k = None if only_online(x[2]) or st.st_size > 100 << 20 else zipped(x[2], st.st_mtime_ns, st.st_size)
+            """A game packed in a .zip, .7z or .rar."""
+            try: st = os.stat(x[2]); k = None if not x[2].lower().endswith(".zip") or only_online(x[2]) or st.st_size > 100 << 20 else zipped(x[2], st.st_mtime_ns, st.st_size)
             except OSError: return
+            k = k or (pack_in(x[2]) or [None])[0]
             if k:
                 with lock: games.append([k, os.path.basename(x[2]), x[2], disc(x[2])])
         for _ in ex.map(packed, sorted(zips)[:3000]): tell()
@@ -6061,6 +6191,25 @@ class Updates:
             try: exe = unpack_game(g["file"], g["zipped"], g.get("short") or g["name"], tell); GLib.idle_add(ready, exe, "")
             except OSError as e: GLib.idle_add(ready, None, e.strerror or f"{g['name']} couldn't be unpacked")
         threading.Thread(target=work, daemon=True).start()
+    def unpack(self, g):
+        """A console game that is still packed: unpacked into its console's folder, shown as it goes, then started."""
+        if getattr(self, "unzipping", None): self.say(f"{self.unzipping} is still being unpacked"); return
+        self.unzipping = g["name"]; s, packs = g["system"], g["packed"]; self.say(f"Unpacking {g['name']}\u2026", 30); last = [0.]
+        def ready(discs, why):
+            self.unzipping = None
+            if why: self.say(why + ".", 10); self.chime("cant"); return
+            g.pop("packed", None); g.update(file=discs[0], cmd=reach(rom_command(s, discs), discs))
+            if self.starting or not self.win: self.say(f"{g['name']} is unpacked. Press Play when you want it", 8)
+            else: self.start(g)
+        def work():
+            try:
+                whole = sum((pack_in(f, s) or (0, 0))[1] for _, f in packs if still_packed(s, f)) or 1; out, had = [], 0
+                def tell(done):
+                    if time.monotonic() - last[0] > .25: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Unpacking {g['name']} \u00b7 {min(99, int((had + done) / whole * 100))}% of {room(whole)}. Then it starts by itself", 30)
+                for n, f in packs: out.append(unpack_rom(s, n, f, tell) if still_packed(s, f) else f); had += (pack_in(f, s) or (0, 0))[1]
+                GLib.idle_add(ready, out, "")
+            except OSError as e: GLib.idle_add(ready, None, e.strerror or f"{g['name']} couldn't be unpacked")
+        threading.Thread(target=work, daemon=True).start()
     def watch_drives(self):
         """A drive, a stick or a memory card that is plugged in or taken out: its games come and go with it."""
         was = [drives_now(), False, 0]
@@ -6863,7 +7012,7 @@ class Achievements:
         return new
     def count_roms(self, games, old, new, login, since, now, on):
         """Fill in the emulator games. What was known stays if there is no answer."""
-        roms_ = [g for g in games if g["id"].startswith("rom:") and g.get("system") in RA_SYSTEMS and g.get("file")]; hashes = load(FEATS + "/files.json"); hashes = hashes if isinstance(hashes, dict) else {}; was = json.dumps(hashes); new.update((g["id"], old[g["id"]]) for g in roms_ if g["id"] in old)
+        roms_ = [g for g in games if g["id"].startswith("rom:") and g.get("system") in RA_SYSTEMS and g.get("file") and not g.get("packed")]; hashes = load(FEATS + "/files.json"); hashes = hashes if isinstance(hashes, dict) else {}; was = json.dumps(hashes); new.update((g["id"], old[g["id"]]) for g in roms_ if g["id"] in old)
         if not roms_ or not now and time.monotonic() < self.ra_wait: return
         try:
             got = ra_progress(login, since, now)
@@ -7382,7 +7531,7 @@ class Gear:
     """Part of the launcher: which controls an emulator game uses, in the game's own menu."""
     def gear_choice(self, g):
         """Its line in the menu, if its emulator can have controls for one game."""
-        if g.get("app") not in GEAR or not g.get("system") or not g.get("file"): return []
+        if g.get("app") not in GEAR or not g.get("system") or not g.get("file") or g.get("packed"): return []
         try: i = gear_id(g, False); on = i and any(s["value"] is not None for s in gear_slots(g, i))
         except (OSError, ValueError, AttributeError): on = False
         return [("Controller\u2026" + "  \u2713" * bool(on), lambda: self.gear_panel(g))]
@@ -11633,6 +11782,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         if g["id"].startswith("offer:"): self.visit(g["page"]); self.say(f"{g.get('source') or 'Its store'} has {g['name']} on this page", 6); return
         if g.get("zipped"): self.unzip(g); return
         if self.missing(g): return
+        if g.get("packed"): self.unpack(g); return
         self.starting = g["name"]; self.behind.look(); self.say(f"Starting {g['name']}…"); before = {str(x): c for x, (c, _, _) in windows().items()}; logs = [size(f) for f in Card.LOGS]; since = time.time(); deck = bool(self.pad.decks); job = self.job = {"card": None, "back": None, "sure": False, "since": since}
         def work():
             how = gone(g)
@@ -12285,6 +12435,9 @@ if __name__ == "__main__":
         try: n = len(rom_folders()); print(f"ROMs folder: {rom_folder()} ({n} new console folder{'s' * (n != 1)})")
         except OSError as e: sys.exit(f"The ROMs folder {rom_folder()} can't be made: {e.strerror}.")
     elif sys.argv[1:] == ["--version"]: print(VERSION)
+    elif sys.argv[1:2] == ["--look-in"]:                                       # what is in a packed game, for finding out why it doesn't show
+        try: print("\n".join(f"{n}  {room(size)}" for n, size, _ in in_pack(sys.argv[2]))); print("The game in it:", pack_look(sys.argv[2]) or "none")
+        except OSError as e: sys.exit(e.strerror)
     else:
         if SYS == "win":
             try: ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("AllGames")      # its own icon on the taskbar, not Python's
@@ -12292,5 +12445,5 @@ if __name__ == "__main__":
         if PACKAGE and not SYSTEM and Updates.ours() and (number(read(PACKAGE + MARK).strip()) or ()) >= number(VERSION):      # the package is there and isn't older: it goes on from here
             try: os.execv(NEXT, [NEXT])
             except OSError as e: print("package:", e, file=sys.stderr)
-        app = Launcher(); app.register(); SYSTEM and not app.get_is_remote() and threading.Thread(target=move_in).start(); app.run([])
+        app = Launcher(); app.register(); app.get_is_remote() or threading.Thread(target=unpack_rest).start(); SYSTEM and not app.get_is_remote() and threading.Thread(target=move_in).start(); app.run([])
         if app.again: os.execv(NEXT, [NEXT])                       # after an update

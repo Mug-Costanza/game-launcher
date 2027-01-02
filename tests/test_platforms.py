@@ -202,6 +202,25 @@ class Platforms(unittest.TestCase):
         with mock.patch.multiple(a, steam_store=steam, fetch=shop, get_picture=pics.get, store_item=lambda i: by(7, "pinnyo")):
             self.assertEqual(a.mistaken(e), []); put(f, drawn(0x2040c0ff, 300, 450)); self.assertEqual(a.mistaken(e), [f]); self.assertEqual(a.mistaken({**e, "maker": "", "page": None}), []); put(f, pics["mine"]); self.assertEqual(a.mistaken(e), [])
         with mock.patch.object(a, "store_item", lambda i: by(7, "Dani")), mock.patch.multiple(a, steam_store=steam, fetch=shop, get_picture=pics.get): put(f, pics["theirs"]); self.assertEqual(a.mistaken(e), [])
+    def test_packed(self):
+        """Console games in a .7z or .zip that their emulator can't open in there: listed like any other, unpacked into their console's folder the first time they are played, and the same game afterwards."""
+        import shutil, zipfile
+        m = self.load("linux"); R = self.home + "/Games/ROMs"; W = R + "/wii"; D = self.home + "/Downloads"; iso = lambda n: n + bytes(0x18 - len(n)) + b"\x5d\x1c\x9e\xa3" + bytes(3 << 20)
+        def pack(f, **l):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z: [z.writestr(n.replace("__", "/"), b) for n, b in l.items()]
+        os.makedirs(D); shutil.copy(REPO + "/tests/packed.7z", D + "/Jungle Return (USA) (En,Fr).7z"); pack(W + "/Moon Base/mb-usa.zip", **{"mb.wbfs": bytes(5000), "..__..__out.txt": b"x"}); pack(D + "/Holiday.zip", **{"beach.jpg": b"x", "film.iso": bytes(2 << 20)}); pack(D + "/Tool.zip", **{"a.iso": iso(b"A"), "b.exe": bytes(9 << 20)})
+        pack(D + "/Two Parts (Disc 1).zip", **{"d__one.iso": iso(b"1")}); pack(D + "/Two Parts (Disc 2).zip", **{"d__two.iso": iso(b"2")}); put(D + "/broken.7z", b"7z"); pack(R + "/snes/Old Hero.zip", **{"Old Hero.sfc": bytes(1 << 15)})
+        places = mock.patch.object(m, "USUAL_ROMS", [R, R]); places.start(); g = self.games(m); new = {"Jungle Return", "Moon Base", "Two Parts"}; self.assertEqual({n for n, x in g.items() if x.get("packed")}, new); self.assertEqual({g[n]["group"] for n in new}, {"Wii"}); self.assertEqual(len(g["Two Parts"]["packed"]), 2); self.assertNotIn("packed", g["Old Hero"])
+        for n in new: seen = []; out = [m.unpack_rom("wii", *x, seen.append) for x in g[n]["packed"]]; self.assertTrue(seen and all(map(os.path.isfile, out)), n); self.assertEqual(out, [m.unpack_rom("wii", *x) for x in g[n]["packed"]])
+        self.assertEqual(sorted(os.listdir(W)), ["Jungle Return (USA) (En,Fr)", "Moon Base", "Moon Base (unpacked)", "Two Parts (Disc 1)", "Two Parts (Disc 2)"]); self.assertFalse(os.path.exists(self.home + "/Games/out.txt") or os.path.exists(R + "/out.txt") or os.path.exists(m.UNPACKING))
+        for gone in (False, True):                                            # the packed ones can be thrown away afterwards
+            gone and [os.remove(f) for n in new for _, f in g[n]["packed"]]; h = self.games(m); self.assertEqual({n: h[n]["id"] for n in new}, {n: g[n]["id"] for n in new}); self.assertFalse([n for n, x in h.items() if x.get("packed")]); self.assertTrue(h["Jungle Return"]["cmd"][-1].endswith("/wii/Jungle Return (USA) (En,Fr)/Jungle Return (USA).iso"))
+        shutil.copy(REPO + "/tests/packed.7z", D + "/Next.7z"); x = ("wii", "Next", D + "/Next.7z"); os.makedirs(W + "/.Old.unpacking"); put(m.UNPACKING, W + "/.Old.unpacking"); none = mock.Mock(free=1 << 20)
+        with mock.patch.object(m.shutil, "disk_usage", return_value=none), self.assertRaisesRegex(OSError, "enough room to unpack Next. It takes 3 MB"): m.unpack_rom(*x)
+        def stop(_): raise OSError(28, "No space left on device")
+        with self.assertRaisesRegex(OSError, "No space"): m.unpack_rom(*x, stop)
+        self.assertEqual([n for n in os.listdir(W) if n.startswith(".") or "Next" in n], []); places.stop()
     def test_steam_answers(self):
         """Steam's questions on Linux: seen in a picture of its window, answered with the drive that was chosen, and left to the user where they can't be."""
         m = self.load("linux")

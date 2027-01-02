@@ -4,7 +4,7 @@
 Needs wine, zstd, zip, glib-compile-schemas and Python with PyGObject and Pillow; with 7z the zip gets some 3% smaller."""
 import glob, os, re, shutil, struct, subprocess, sys
 version, work, out = sys.argv[1], *map(os.path.abspath, sys.argv[2:4]); here = os.path.dirname(os.path.abspath(__file__)); repo = os.path.dirname(os.path.dirname(here)); run = lambda *a, **k: subprocess.run(a, check=True, input=b"", **k)      # with an empty pipe to read from, whatever the build itself was started from
-for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugin-gtk", "gst-plugins-bad", "glib-networking"))):
+for name, packs in (("run", ("gtk3", "python-gobject", "python-cairo", "librsvg", "libarchive")), ("tools", ("gcc", "nsis")), ("film", ("gst-plugins-good", "gst-plugin-gtk", "gst-plugins-bad", "glib-networking"))):
     if not os.path.exists(f"{work}/x/{name}/PACKAGES.txt"): run(sys.executable, here + "/fetch-msys2.py", work + "/pkgs", f"{work}/x/{name}", *packs)
 src = work + "/x/run/ucrt64"; film = work + "/x/film/ucrt64"; tools = work + "/x/tools/ucrt64"; top = work + "/package/All Games"; rt = top + "/runtime"
 env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")} | {"WINEPREFIX": work + "/wine", "WINEDEBUG": "-all", "WINEDLLOVERRIDES": "mscoree=d;mshtml=d;winemenubuilder.exe=d"}      # no display: nothing can open a window
@@ -44,7 +44,7 @@ def imports(f):
         while p and (q := struct.unpack_from("<I", b, p + name)[0]): i = at(q); found.append(b[i:b.index(b"\0", i)].decode()); p += step
     return found
 dlls = {os.path.basename(f).lower(): f for f in glob.glob(film + "/bin/*.dll") + glob.glob(src + "/bin/*.dll")}
-todo = [f"{src}/bin/{n}" for n in ("python.exe", "pythonw.exe", "gdbus.exe", "gspawn-win64-helper.exe", "gspawn-win64-helper-console.exe")] + [f for f in glob.glob(rt + "/lib/**/*", recursive=True) if f.endswith((".pyd", ".dll"))]
+todo = [f"{src}/bin/{n}" for n in ("python.exe", "pythonw.exe", "gdbus.exe", "gspawn-win64-helper.exe", "gspawn-win64-helper-console.exe", "libarchive-13.dll")] + [f for f in glob.glob(rt + "/lib/**/*", recursive=True) if f.endswith((".pyd", ".dll"))]
 for t in glob.glob(rt + "/lib/girepository-1.0/*.typelib"): todo += [dlls[n.lower()] for n in map(bytes.decode, re.findall(rb"[\w.+-]+\.dll", open(t, "rb").read())) if n.lower() in dlls]      # what PyGObject loads by name
 done = set()
 while todo:
