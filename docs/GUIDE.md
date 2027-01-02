@@ -380,6 +380,10 @@ If Steam's window comes to the front although it only asks the usual question, A
 
 Games start in Dolphin, Cemu, PCSX2, Azahar, RMG, Xenia, Flycast, melonDS, PPSSPP, RPCS3, xemu or Ryujinx, and everything else in RetroArch, all from Flathub except Xenia. If one is missing, the launcher offers to install it when you start a game, with `flatpak install --user`. A missing RetroArch core comes from [RetroArch's own site](https://buildbot.libretro.com), as with its Core Downloader. The drive's place is `DRIVE` near the top of `bin/game-launcher`; change it there if yours is somewhere else.
 
+While something is being installed, there is a **Downloads** tab with the games on their way, and a game's own page shows how far it is. On Linux that comes from Steam's log and from how much Steam has written, so it can be a few percent off from what Steam's window says.
+
+When a game is done, a circle on the Downloads tab counts it until you open that tab. Its cover says **Just installed** until you start the game or come back to its page.
+
 ## Where the details come from
 
 Wikidata's facts are free for any use (CC0). Descriptions from Wikipedia are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); the launcher says so below each one and links to the article. Descriptions and trailers from Steam belong to their publishers and are only shown on your computer. So do the trailers and commercials that people have put in the Internet Archive: they play straight from archive.org, and nothing is saved. None of it comes with the program.

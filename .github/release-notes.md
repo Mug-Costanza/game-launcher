@@ -8,12 +8,14 @@ New
 - Games are found on every drive: a second disk, external drives, USB sticks and memory cards, also when you plug one in later.
 - Console games that are still packed in a 7z, rar or zip file, such as a Wii game, are listed too. The first time you press Play, they are unpacked and then start.
 - On Linux, Steam games are installed and removed with the controller alone, as on Windows: All Games asks which drive, and answers Steam's window for you.
+- The Downloads tab has a circle that counts the games that finished installing, until you look. Their covers say "Just installed" until you start them or open their page again.
 - Setting up takes two windows, and everything can be changed later in Settings.
 - It looks for updates when it opens and every hour.
 
 Better
 - Names leave out what isn't the title, such as "(English translation)", and more covers are found because of it.
 - PC games found in a folder have their whole title, such as Friday Night Funkin' instead of Funkin, and say whether they are from itch.io or Game Jolt. One that shares its name with another game on Steam, such as RE:RUN, no longer gets that game's cover and trailer.
+- On Linux, the bar of a Steam installation shows how far it really is, and its speed, instead of "waiting".
 - The View menu and Settings open whole, without anything to unfold.
 - Trailers that you let play with sound start out quiet.
 - On a Mac everything is inside the app, for Apple and Intel processors. Nothing else has to be installed.

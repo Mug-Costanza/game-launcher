@@ -235,6 +235,41 @@ class Platforms(unittest.TestCase):
         with mock.patch.object(m.pack_in, "later", True), mock.patch.object(m, "pack_look", lambda f: (go.wait(20), look(f))[1]):
             self.assertNotIn("Next", self.games(m)); self.assertFalse(come.is_set()); go.set(); self.assertTrue(come.wait(20)); self.assertIn("packed", self.games(m)["Next"])
         places.stop()
+    def test_downloads(self):
+        """How far Steam's downloads are on Linux, from its log and from what its program has written; and what happens when one is whole: its banner, and the circle on the tab Downloads."""
+        import time; S = self.home + "/.steam/steam"; steam(S, self.home + "/lib"); m = self.load("linux"); now = time.time(); log = S + "/logs/content_log.txt"; at = lambda s: time.strftime("[%Y-%m-%d %H:%M:%S] ", time.localtime(now + s)); os.makedirs(S + "/logs")
+        def says(*l):
+            with open(log, "a") as f: f.write("".join(at(s) + x + "\n" for s, x in l))
+        self.assertEqual(m.steam_tale(), {}); says((-9, "AppID 7 update started : download 0/700, store 0/0, reuse 0/0, delta 0/0, stage 0/1000"), (-9, "AppID 7 App update changed : Running Update,Downloading,Staging,"), (-5, "Current download rate: 0.000560 Mbps")); d = m.steam_tale()[7]
+        self.assertEqual((d["got"], d["put"], d["on"], len(d["rates"])), ((0, 700), (0, 1000), True, 1)); self.assertTrue(abs(d["since"] - now + 9) < 2); size = os.path.getsize(log); self.assertEqual(m.steam_tale.at, size)
+        with open(log, "a") as f: f.write(at(0) + "AppID 7 App update chan")          # half a line: read once it is whole
+        self.assertTrue(m.steam_tale()[7]["on"]); self.assertEqual(m.steam_tale.at, size)
+        with open(log, "a") as f: f.write("ged : None\n")
+        self.assertFalse(m.steam_tale()[7]["on"]); put(log, at(0) + "AppID 8 update started : download 50/100\n"); self.assertEqual({k: v["put"] for k, v in m.steam_tale().items()}, {8: (50, 100)})      # a new, shorter log
+        job = lambda since=now, done=0, rates=(): {"since": since, "got": (0, 700), "put": (done, 1000), "on": True, "rates": list(rates)}; share = m.steam_share
+        self.assertEqual(share(None, (1, 1), now), (None, None)); self.assertEqual(share({**job(), "put": (0, 0)}, (1, 1), now), (None, None))
+        x, h = share(job(), (5000, 90), now); self.assertEqual(x, 0); x, h = share(job(), (5400, 95), now + 2, h); self.assertAlmostEqual(x, .4); x, h = share(job(), (5400, 590), now + 4, h); self.assertAlmostEqual(x, .5)      # whichever count grew more
+        x, h = share(job(), (99999, 590), now + 6, h); self.assertEqual(x, .99); x, h = share(job(), (10, 0), now + 8, h); self.assertEqual(x, .99)      # never whole by this alone, and Steam started again takes nothing away
+        x, h = share(job(now, 300), (100, 0), now); self.assertAlmostEqual(x, .3); self.assertAlmostEqual(share(job(now, 300), (200, 0), now + 2, h)[0], .4)      # gone on after a pause
+        x, h = share(job(now - 10), (9000, 0), now); self.assertIsNone(x); self.assertAlmostEqual(share(job(now - 10), (9040, 0), now + 2, h)[0], .24)      # begun before All Games was opened: made up for from how fast it is now
+        self.assertAlmostEqual(share(job(now - 10, rates=[35.]), (9000, 0), now)[0], .5)      # or by Steam's own word
+        # two games at once: only the one Steam works on moves, one that was stopped says so
+        a = type("A", (), {"far_along": m.Launcher.far_along, "flow_of": m.Launcher.flow_of})(); tale = {1: job(), 2: {**job(), "on": False}}; coming = [(1, "One", None, 0), (2, "Two", None, 0), (3, "Three", None, 0)]; n = [(0, 0)]
+        with mock.patch.multiple(m, steam_tale=lambda: tale, steam_wrote=lambda: n[0]):
+            a.far_along(coming, set()); n[0] = (250, 0); out = {c[0]: c[2:] for c in a.far_along(coming, set())[0]}; self.assertEqual(out, {1: (.25, 700), 2: (None, 700), 3: (None, 0)})
+            tale[1]["on"] = False; n[0] = (900, 0); self.assertEqual(a.far_along(coming, set())[0][0][2], .25); self.assertEqual((a.flow_of(1), 2 in a.halted), ("paused", False))
+        # whole: counted until the tab was open in front, and the banner until the page was opened again or the game started
+        b = type("B", (), {k: getattr(m.Launcher, k) for k in ("come", "made_it", "arrivals", "bell_seen", "on_page", "unwrap", "remember")})(); b.__dict__.update(coming={1: .9, 2: None}, bell=set(), rang=set(), games=[{"id": "steam:1"}, {"id": "steam:5"}], group="All", win=mock.Mock(), view="grid", boxes=[], played={}, save=mock.Mock(), here_id=lambda: "getsteam:1")
+        b.come([(2, "Two", .1, 9)], {1, 5}); self.assertEqual((set(m.JUST), b.bell, b.fresh, b.coming), ({"steam:1"}, {"steam:1"}, "steam:1", {2: .1})); b.bell_seen(); self.assertEqual(b.bell, {"steam:1"}); b.group = m.LOADS; b.win.is_active.return_value = False; b.bell_seen(); self.assertEqual(b.bell, {"steam:1"})
+        b.win.is_active.return_value = True; b.bell_seen(); self.assertEqual((b.bell, b.arrivals()), (set(), {"steam:1"})); b.group = "All"; b.bell_seen(); self.assertEqual(b.arrivals(), set())
+        clock = [100.]; later = []; game = lambda i: {"id": i}
+        with mock.patch.object(m.time, "monotonic", lambda: clock[0]), mock.patch.object(m.GLib, "timeout_add", lambda _ms, f, *x: later.append((f, x))):
+            def visit(i, stay=5): b.on_page(game(i)); clock[0] += stay
+            visit("getsteam:1"); visit("steam:1"); visit("steam:5"); self.assertEqual(later, []); visit("steam:1", .2); visit("steam:5"); self.assertEqual(later, []); visit("steam:1"); self.assertEqual(later, []); visit("steam:5"); self.assertEqual(len(later), 1)      # the visit it came in, one passed by, and a real one
+        later[0][0](*later[0][1]); self.assertEqual(m.JUST, set()); m.JUST.add("steam:5")
+        try: b.remember({"id": "steam:5"})
+        except AttributeError: pass                                          # the rest of it belongs to the window
+        self.assertEqual(m.JUST, set())
     def test_steam_answers(self):
         """Steam's questions on Linux: seen in a picture of its window, answered with the drive that was chosen, and left to the user where they can't be."""
         m = self.load("linux")

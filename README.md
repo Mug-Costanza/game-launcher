@@ -112,7 +112,7 @@ Works with your controller: Xbox, PlayStation, Nintendo or Steam Deck.
 ## More that it does
 
 - **Finds games by itself.** Games from Steam, Epic Games, GOG, EA, Ubisoft, Battle.net, Riot, Rockstar, Humble, itch.io, Game Jolt and the Microsoft Store, and games you only unpacked somewhere or that are still packed: console games in a 7z, rar or zip file are unpacked the first time you play them. No folders to set up.
-- **Install and remove without leaving.** Steam games are installed and removed from inside All Games, with a controller alone: it asks which drive, and answers Steam's own window for you. (Windows, Linux) On Windows also Epic games, with a Downloads tab, and Game Jolt's free games download with one press.
+- **Install and remove without leaving.** Steam games are installed and removed from inside All Games, with a controller alone: it asks which drive, and answers Steam's own window for you. A Downloads tab shows what is on its way and counts what is done. (Windows, Linux) On Windows also Epic games, and Game Jolt's free games download with one press.
 - **Free games, demos and sales.** Lists from many stores with prices, screenshots, ratings and how much room a game needs. Filter by store, by age rating, or hide what you don't want.
 - **Web games.** Well-known ones such as Wordle and 2048, and any website you add. Each fills the screen in a window of its own, without tabs or an address bar. A controller works in them too, with a keyboard on the screen for typing.
 - **Covers and trailers on their own.** Covers come from each game's own store first, and a new game gets its cover right away.

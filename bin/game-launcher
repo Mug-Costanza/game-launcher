@@ -463,7 +463,13 @@ def steam_state():
             all_ = n("BytesToDownload") + n("BytesToStage"); coming.append((int(i), field(t, "name").strip().replace("™", "").replace("®", "") or "A game", min(1., (n("BytesDownloaded") + n("BytesStaged")) / all_) if all_ else None, all_))
     return sorted(coming, key=lambda x: x[1].casefold()), whole
 def steam_wrote():
-    """How many bytes Steam's program has written since it started, or None. Windows: Steam's own notes stay at 0 for as long as it fetches a game, and its files have their full size from the first moment, so this is the only thing that moves."""
+    """How many bytes Steam's program has written since it started, or None. Windows: Steam's own notes stay at 0 for as long as it fetches a game, and its files have their full size from the first moment, so this is the only thing that moves.
+    Linux: the same, as (bytes handed to the system for writing, bytes the system took for a disk): which of them counts depends on how Steam writes and on the drive, so the one that grew more is taken."""
+    if SYS == "linux":
+        s = steam_wrote; now = time.monotonic()
+        def has(d): t = read(d + "/io"); return tuple(int((re.search(rf"^{k}: (\d+)", t, re.M) or [0, 0])[1]) for k in ("wchar", "write_bytes"))
+        if now - s.at > 20 or not s.proc or read(s.proc + "/comm").strip() != "steam": s.at = now; s.proc = max((d for d in glob.glob("/proc/[0-9]*") if read(d + "/comm").strip() == "steam"), key=has, default="")      # the script that starts Steam has that name too, and writes next to nothing
+        return has(s.proc) if s.proc else None
     if SYS != "win": return None
     try:
         from ctypes import wintypes as W
@@ -478,6 +484,40 @@ def steam_wrote():
         try: return io[4] if k.GetProcessIoCounters(h, io) else None      # 4: bytes written
         finally: k.CloseHandle(h)
     except (OSError, AttributeError, ValueError): return None
+steam_wrote.at = -99.; steam_wrote.proc = ""
+def steam_tale():
+    """What Steam's own log says about its downloads: {number: {"since": when this one began, "got" and "put": (bytes done then, all bytes) fetched and written to the disk, "on": is it working on it, "rates": how fast it was since then, in bytes a second}}.
+    Steam writes there at once what its notes on the disk only say at the end. Each time only what is new in the log is read."""
+    s = steam_tale; f = STEAM + "/logs/content_log.txt"
+    try:
+        n = os.path.getsize(f)
+        if f != s.file or n < s.at: s.file, s.at, s.all, s.now = f, max(0, n - (4 << 20)), {}, None      # another log, or a new one
+        with open(f, "rb") as o: o.seek(s.at); b = o.read(8 << 20)
+    except OSError: return s.all if f == s.file else {}
+    b = b[:b.rfind(b"\n") + 1]; s.at += len(b)
+    for m in re.finditer(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] (?:AppID (\d+) (?:update started : (.*)|App update changed : (.*))|Current download rate: ([\d.]+) Mbps)", b.decode("utf-8", "replace"), re.M):
+        if m[5]: s.now in s.all and s.all[s.now]["rates"].append(float(m[5]) * 125e3); continue
+        d = s.all.setdefault(int(m[2]), {"since": 0, "got": (0, 0), "put": (0, 0), "on": False, "rates": []})
+        if m[4] is not None: d["on"] = "Running Update" in m[4]; continue
+        v = {k: (int(x), int(y)) for k, x, y in re.findall(r"(\w+) (\d+)/(\d+)", m[3])}; d.update(since=time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S")), got=v.get("download", (0, 0)), put=v.get("stage") or v.get("download", (0, 0)), on=True, rates=[]); s.now = int(m[2])
+    return s.all
+steam_tale.file = ""; steam_tale.at = 0; steam_tale.all = {}; steam_tale.now = None
+def steam_share(d, wrote, now, had=None):
+    """How far a download from steam_tale() is: (share or None, what to hand in as had the next time). wrote: what steam_wrote() says now. Since it began, Steam's program has written what belongs to this game;
+    what it wrote before All Games first looked is made up for from how fast it is, by Steam's own word or else as seen here."""
+    if not d or not d["put"][1]: return None, None
+    done, all_ = d["put"]; grew = lambda a, b: max(0, *(y - x for x, y in zip(a, b)))
+    if not had or had["since"] != d["since"] or wrote and had["n"] and any(y < x for x, y in zip(had["n"], wrote)):      # a new one, or Steam was started again
+        had = {"since": d["since"], "n": wrote, "first": wrote, "t": now, "done": had["share"] * all_ if had and had["since"] == d["since"] else done, "late": 0. if had and had["since"] == d["since"] or now - d["since"] < 1 else None, "share": 0.}
+    if wrote and had["first"]:
+        new = grew(had["first"], wrote)
+        if had["late"] is None and d["rates"] and d["got"][1]: had["late"] = sum(d["rates"]) / len(d["rates"]) * (had["t"] - d["since"]) / d["got"][1] * all_
+        elif had["late"] is None and now - had["t"] >= 1 and new: had["late"] = new / (now - had["t"]) * (had["t"] - d["since"])
+        had["n"] = wrote
+        if had["late"] is None: return None, had                              # not known yet: a moment later it is
+        had["share"] = max(had["share"], min(.99, (had["done"] + min(had["late"], max(had["first"])) + new) / all_))
+    elif wrote: had["first"] = had["n"] = wrote
+    return max(had["share"], min(.99, done / all_)), had
 def steam_library():
     """Steam's games on this account that are not installed here: [(number, name)] by name. Without a login: the games that Steam's program has listed for this user on this computer, which is nearly all of the library.
     Tools, demos and games for another kind of computer are left out. A game that was only tried for a free weekend can be among them; Steam then offers to buy it."""
@@ -3731,6 +3771,18 @@ def tall(g):
     try: w, h = picture_size(g["cover"], os.stat(g["cover"]).st_mtime_ns) if g["cover"] else (0, 0)
     except OSError: w = h = 0
     return H if not w or w / h < .8 else max(60, round(W * h / w))
+JUST = set()                                                                  # the ids of games that were just installed: until one is started or its page opened again, its cover says so
+def just_strip(c, x, y, w, h):
+    """The banner at the bottom of a cover that is at x, y and w by h large."""
+    r, g, b = LOOK.get("hot", (.56, .78, 1)); high = max(14, h * .115); c.save(); c.rectangle(x, y + h - high, w, high); c.set_source_rgb(r, g, b); c.fill(); t = PangoCairo.create_layout(c); f = Pango.FontDescription("Sans Bold"); size = high * .56
+    while True:
+        f.set_absolute_size(size * Pango.SCALE); t.set_font_description(f); t.set_text("Just installed", -1); a, d = t.get_pixel_size()
+        if a <= w - 8 or size < 6: break
+        size *= .92
+    c.set_source_rgb(*((.05, .06, .08) if .3 * r + .59 * g + .11 * b > .45 else (1, 1, 1))); c.move_to(x + (w - a) / 2, y + h - high / 2 - d / 2); PangoCairo.show_layout(c, t); c.restore()
+def with_strip(p, show=(1, 1)):
+    """A cover's picture with that banner. show: how much of it is seen, across and down, from its middle."""
+    w, h = p.get_width(), p.get_height(); s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h); c = cairo.Context(s); Gdk.cairo_set_source_pixbuf(c, p, 0, 0); c.paint(); u, v = w * show[0], h * show[1]; just_strip(c, (w - u) / 2, (h - v) / 2, u, v); return Gdk.pixbuf_get_from_surface(s, 0, 0, w, h)
 class Cover(Gtk.DrawingArea):
     """One picture, read only when it is first seen and kept at the size shown."""
     BOX = W, H; near = False; grown = None
@@ -3801,6 +3853,7 @@ class Cover(Gtk.DrawingArea):
         if not self.g["cover"]:                                          # no box art: the title on a plain tile
             t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans Bold 11")); t.set_width((W - 20) * Pango.SCALE); t.set_wrap(Pango.WrapMode.WORD_CHAR); t.set_alignment(Pango.Alignment.CENTER); t.set_height(-4); t.set_ellipsize(Pango.EllipsizeMode.END); t.set_text(self.g["name"], -1)
             h = t.get_pixel_size()[1]; c.move_to(10, self.high - h - 18 if self.pic else (self.high - h) / 2); c.set_source_rgba(1, 1, 1, .85); PangoCairo.show_layout(c, t)
+        if self.g["id"] in JUST: just_strip(c, x0, y0, w_, h_)
         on = self.g["id"] in self.fav
         if on or self.over or self.get_parent() and self.get_parent().get_parent() and self.get_parent().get_parent().has_focus():
             c.arc(x1 - 17, y0 + 17, 12, 0, 6.2832); c.set_source_rgba(0, 0, 0, .55); c.fill(); t = PangoCairo.create_layout(c); t.set_font_description(Pango.FontDescription("Sans 11")); t.set_text("★" if on else "☆", -1); w, h = t.get_pixel_size()
@@ -4887,7 +4940,7 @@ class Covers(Gtk.Box):
         return True
     def tap(self, g): return False                                           # what else a click on a game does: see Simple
     # --- pictures: "s:" small ones, "b:" the backs of boxes, "q:" and "t:" little ones, the rest full size
-    def name(self, g): return f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]
+    def name(self, g): return (f"{g['cover']}@{g.get('stamp', 0)}" if g["cover"] else "tile:" + g["id"]) + "+just" * (g["id"] in JUST)      # with its banner it is another picture
     def little(self, k):
         """The key of a cover's little picture, which stands in for it until the right one has been read: at 80 games a second none would be there in time."""
         return k if k[:2] == "b:" else ("t:" if self.mode in self.WHOLE else "q:") + (k[2:] if k[:2] in ("s:", "u:", "t:", "q:") else k)
@@ -4981,6 +5034,7 @@ class Covers(Gtk.Box):
             else:
                 self.pics[k] = p or (text_tile(g, 600, 900) if self.mode == "spotlight" and k == self.name(g) else text_tile(g)); self.shape[k] = s
                 if k[:2] == "q:": [self.shape.setdefault(q + k[2:], s) for q in ("", "s:")]
+                if k[-5:] == "+just": self.pics[k] = with_strip(self.pics[k], s[2:])
             self.go()
         return False
     def let_go(self, *_):
@@ -5581,6 +5635,7 @@ class Extras:
         """What the state file says about these. Older files don't have them, and whatever makes no sense is left out."""
         try: s = json.load(open(STATE)); s = s if isinstance(s, dict) else {}
         except (OSError, ValueError): s = {}
+        some = lambda k, kind: {x for x in s[k] if type(x) is kind} if isinstance(s.get(k), list) else set(); JUST.clear(); JUST.update(some("just", str)); self.bell = some("bell", str); self.rang = set(); self.coming = dict.fromkeys(some("coming", int))
         self.tilted = s.get("tilt") is True; self.hours = next((k for k, _ in CLOCKS if k == s.get("clock")), ""); self.by_console = s.get("consoles") is True; self.glow = ""; self.text = s.get("text") if s.get("text") in dict(TEXTS) else 100; self.over = ""; a, n, o, h, l = (s.get(k) for k in ("accent", "covers", "sort", "hidden", "launch")); self.accent = a if isinstance(a, str) and re.fullmatch(r"#[0-9a-f]{6}", a) else ""; self.sort = o if isinstance(o, str) and o in dict(ORDERS) else "name"
         Cover.BOX = (n, n * 3 // 2) if type(n) is int and n in [v for _, v in SIZES] else (W, H); self.hidden = {x for x in h if isinstance(x, str)} if isinstance(h, list) else set(); self.hid = set(AUTO_HIDDEN); self.hidden |= AUTO_HIDDEN - set(s["hid"] if isinstance(s.get("hid"), list) else ()); self.launch = {k: v for k, v in l.items() if isinstance(v, str) and v.strip() and "\0" not in v} if isinstance(l, dict) else {}
         p = self.back.get("pad") if isinstance(self.back, dict) else ""; self.hand, self.kind = ("pad", p) if isinstance(p, str) and p in PADS else ("keys", "generic"); self.trying = False; self.kept = None; self.rolled = 0.; self.recall_keys(s.get("keys"))
@@ -6152,6 +6207,13 @@ class Updates:
         threading.Thread(target=work, daemon=True).start(); return False
     def far_along(self, coming, whole):
         """Steam's list of what it is fetching, with how far the one it works on really is. Its notes say 0 until the end; what its program has written to the disk since the game was first seen here says more. Only while there is one game with a size: with several, nobody knows whose bytes they are."""
+        if SYS == "linux":
+            tale = steam_tale() if coming else {}; n = steam_wrote() if coming else None; was = getattr(self, "wrote", {}); self.wrote = {}; self.halted = set(); out = []
+            for a, name, part, all_ in coming:
+                d = tale.get(a); going = bool(d and d["on"]); old = was.get(a); far, self.wrote[a] = steam_share(d, n if going else None, time.time(), old) if going or not old else (old["share"] or None, old)
+                if d and d["since"] and not going and far is not None: self.halted.add(a)
+                out.append((a, name, max(far or 0., part or 0.) if far is not None or part is not None else None, d and d["got"][1] or all_))
+            return out, whole
         sized = [c for c in coming if c[3]]; n = steam_wrote(); was = getattr(self, "wrote", {}); self.wrote = {}
         if len(sized) != 1 or n is None: return coming, whole
         a, name, part, all_ = sized[0]; base = was.get(a) or (n, part or 0.); self.wrote = {a: base}
@@ -6169,6 +6231,7 @@ class Updates:
     def flow_of(self, a, part=None, all_=0, short=False):
         """A game's speed in words, with the time left where that can be told: "12 MB a second  \u00b7  about 4 minutes left". Nothing while it stands still."""
         v = getattr(self, "flowing", {}).get(a)
+        if a in getattr(self, "halted", ()): return "paused"
         if not v or v < 1e4: return ""
         fast = (f"{round(v / 1e6)}" if v >= 9.95e6 else f"{v / 1e6:.1f}".rstrip("0").rstrip(".")) + " MB" if v >= 1e5 else f"{round(v / 1e3)} KB"
         if short: return fast + "/s"
@@ -6228,7 +6291,7 @@ class Updates:
                 if not isinstance(u, str) or not re.match(r"https://[\w.-]*gamejolt\.net/", u): raise OSError(0, "Game Jolt gave no address for it")
                 def tell(part):
                     if time.monotonic() - last[0] > .5: last[0] = time.monotonic(); GLib.idle_add(self.say, f"Downloading {g['name']} \u00b7 {int(part * 100)}% of {room(f[2])}", 20)
-                bring_file(u, to, f[2], tell, g["page"])
+                bring_file(u, to, f[2], tell, g["page"]); zip_game(to) and GLib.idle_add(self.made_it, {f"gamejolt:{n}"})
                 GLib.idle_add(end, f"{g['name']} is in your games, under Game Jolt. It is unpacked the first time you play it" if zip_game(to) else f"{g['name']} was downloaded to Downloads, but no game that All Games knows how to start is in it")
             except (OSError, ValueError) as e: GLib.idle_add(end, f"{g['name']} couldn't be downloaded: {getattr(e, 'strerror', None) or getattr(e, 'reason', None) or 'Game Jolt did not answer'}. Its page opens in your web browser", True)
         threading.Thread(target=work, daemon=True).start()
@@ -6337,9 +6400,38 @@ class Updates:
     def loading(self):
         """The games that are being installed right now, for the tab Downloads: Steam's that are on their way, and the one the Epic Games Launcher works on."""
         return {g["id"] for g in self.games if g.get("get") and g["get"] in self.coming} | ({self.epic_at} if getattr(self, "epic_me", None) else set())
+    def come(self, coming, whole):
+        """Steam's list of what is on its way is new. What was on it and is whole now has been installed, also while All Games was closed."""
+        had = set(self.coming); self.coming = {c[0]: c[2] for c in coming}; done = {f"steam:{a}" for a in had & whole}; done and self.made_it(done)
+        if had != set(self.coming) and not done: self.save()
+    def made_it(self, ids):
+        """These games have just been installed: their covers say so, and the tab Downloads counts them until it is opened."""
+        JUST.update(ids); self.bell |= ids; at = self.here_id(); at and at[:3] == "get" and at[3:] in ids and setattr(self, "fresh", at[3:]); self.save()      # whoever is looking at one of them stays with it
+    def arrivals(self): return (self.bell | self.rang) & {g["id"] for g in self.games}
+    def bell_seen(self):
+        """The tab Downloads is open and the window is in front: what it counted has been seen. Those games stay in it until another tab is chosen."""
+        if self.group == LOADS and self.win and self.win.is_active():
+            if self.bell: self.rang |= self.bell; self.bell.clear(); self.save()
+        elif self.group != LOADS: self.rang.clear()
+        b = getattr(self, "bell_face", None); n = len(self.arrivals() - self.rang)
+        if b and b.n != n: b.n = n; b.queue_draw()
+        b and b.named(f"{LOADS}, {n} finished" if n else LOADS); return False
+    def on_page(self, g):
+        """Which game's page is open: in the views with one game in front, in List, and on its card. One that was just installed loses its banner when its page was opened again and left; the page that was open while it came doesn't count, nor one that was only passed by."""
+        i = g["id"] if g else None; at, since, counts = getattr(self, "paged", (None, 0., False)); now = time.monotonic()
+        if i == at: return
+        self.paged = i, now, i in JUST and not (at and at == "get" + i)
+        if counts and now - since > 1: GLib.timeout_add(600, self.unwrap, at)      # once the covers stand still again
+    def unwrap(self, i):
+        """Its banner goes."""
+        if i not in JUST: return False
+        JUST.discard(i); self.save(); [c.cover.again() for f in self.boxes for c in f.get_children() if c.cover.g["id"] == i] if self.view == "grid" else None
+        if self.view == "list" and i in self.lines: self.lines[i].chip and self.lines[i].chip.hide()
+        if self.view in MOVING: self.shelf.wish(); self.shelf.go()
+        return False
     def loads_news(self):
-        """The tab Downloads comes when something is being installed and goes when nothing is any more."""
-        k = frozenset(self.loading())
+        """The tab Downloads comes when something is being installed or has come, and goes when that was seen."""
+        k = frozenset(self.loading() | self.arrivals())
         if k == getattr(self, "loads_was", frozenset()) or self.panel.get_visible(): return
         self.loads_was = k; self.cur = self.here_id(); self.show()
     def on_its_way(self, new):
@@ -6356,19 +6448,23 @@ class Updates:
             name = None
             try: name = next(((o.get("app_id") or {}).get("appName") for o in json_in(os.environ.get("LOCALAPPDATA", "") .replace("\\", "/") + "/com.epicgames.eglv2/download/queue.json")["operations"] if isinstance(o, dict) and o.get("kind") == "Install"), None) if SYS == "win" and not getattr(self, "epic_me", None) else None
             except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
-            GLib.idle_add(tell, st, name)
+            GLib.idle_add(then, st, name)
+        def then(st, name):
+            try: return tell(st, name)
+            finally: self.win and GLib.timeout_add(1500 if self.coming else 5000, tick)      # more often while something comes, for its bar
         def tell(st, name):
             if not self.win: return False
             if st is not None and not self.fetching and (st[0] or self.coming):
-                had = set(self.coming); self.coming = {c[0]: c[2] for c in self.inflow(self.far_along(*st)[0])}; set(self.coming) - had and self.on_its_way(set(self.coming) - had); [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
+                had = set(self.coming); self.come(self.inflow(self.far_along(*st)[0]), st[1]); set(self.coming) - had and self.on_its_way(set(self.coming) - had); [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
                 had - set(self.coming) and had & st[1] and self.refresh()      # one of them is whole
             g = name and next((g for g in self.games if g["id"] == "getepic:" + name), None)
             g and not getattr(self, "epic_me", None) and (self.epic_watch(g), self.on_its_way({g["id"]}))
             self.loads_news(); return False
         def tick():
             if not self.win: return False
-            self.busy or threading.Thread(target=look, daemon=True).start(); return True
-        GLib.timeout_add_seconds(5, tick)
+            if self.busy: return True
+            threading.Thread(target=look, daemon=True).start(); return False
+        GLib.timeout_add(1500, tick)
     def epic_watch(self, g):
         """A game that the Epic Games Launcher is installing: how far it is shows in the bar over the games, as for Steam's, until it is whole and moves to Epic Games' section."""
         name = g["id"].partition("epic:")[2]; me = self.epic_me = object(); self.epic_at = g["id"]; began = time.monotonic(); was = [None]; q = self.seek; self.loads_news()
@@ -6385,7 +6481,7 @@ class Updates:
             if held is not None and held != getattr(self, "epic_held", False): self.epic_held = held; [d.fetch() for d in Deeds.every if d.get_visible()]
             if not x:
                 if not whole and time.monotonic() - began < 40: GLib.timeout_add(3000, tick); return False      # the launcher hasn't written it down yet
-                clear(); self.epic_me = None; self.epic_held = False; self.loads_news(); [d.fetch() for d in Deeds.every if d.get_visible()]; self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
+                clear(); self.epic_me = None; self.epic_held = False; whole and self.made_it({g["id"].removeprefix("get")}); self.loads_news(); [d.fetch() for d in Deeds.every if d.get_visible()]; self.say(f"{g['name']} is installed" if whole else f"Epic Games isn't installing {g['name']} any more", 6); whole and self.refresh(); return False
             have, all_, going = x; part = min(have / all_, .999) if all_ else 0; now = time.monotonic(); k = "epic:" + name
             if not hasattr(self, "flowing"): self.flowing = {}
             if was[0] and now > was[0][0]: v = max(0, have - was[0][1]) / (now - was[0][0]); self.flowing[k] = v if not self.flowing.get(k) else .6 * self.flowing[k] + .4 * v
@@ -6533,7 +6629,7 @@ class Updates:
             q.word.set_text(f"Installing {x[1]}" + (f"  \u00b7  {room(x[3])}" if x[3] else "") + ("  \u00b7  waiting" if x[2] is None else "") + (self.flow_of(x[0], x[2], x[3]) and "  \u00b7  " + self.flow_of(x[0], x[2], x[3]))); q.bar.set_fraction(x[2] or 0); q.show(); self.say(""); return True
         def watch():
             if self.fetching is not me or not self.win: return False
-            coming, whole = self.far_along(*steam_state()); self.inflow(coming); x = next((c for c in coming if c[0] == a), None); x and self.back_here(me); self.coming = {c[0]: c[2] for c in coming}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
+            coming, whole = self.far_along(*steam_state()); self.inflow(coming); x = next((c for c in coming if c[0] == a), None); x and self.back_here(me); self.come(coming, whole); a in whole and self.made_it({f"steam:{a}"}); [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled()
             if a in whole: gauge(None); self.say(f"{g['name']} is installed", 6); self.refresh(); self.coming or setattr(self, "fetching", None); return bool(self.coming) and (GLib.timeout_add(2000, rest), False)[1]
             if x: gauge(x) or self.say(f"Installing {x[1]}: " + ("waiting" if x[2] is None else f"{int(x[2] * 100)}% of {room(x[3])}" + (self.flow_of(x[0], x[2], x[3]) and "  \u00b7  " + self.flow_of(x[0], x[2], x[3]))))
             else: gauge(None)
@@ -6541,7 +6637,7 @@ class Updates:
         def rest():
             """Others are still on their way: their bars go on."""
             if self.fetching is not me or not self.win: return False
-            self.coming = {c[0]: c[2] for c in self.inflow(self.far_along(*steam_state())[0])}; [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled(); return bool(self.coming)
+            had = set(self.coming); coming, whole = self.far_along(*steam_state()); self.come(self.inflow(coming), whole); had & whole and self.refresh(); [d.fetch() for d in Deeds.every if d.get_visible()]; self.shelf.tooled(); return bool(self.coming)
         GLib.timeout_add(2000, watch)
     def shut_tab(self, n):
         """A right-click on a tab at the top: put it away. All stays."""
@@ -9302,7 +9398,7 @@ class Details:
         """All of it, with the way to where it is from."""
         g = g or self.here()
         if not g: return
-        self.settle(); f = self.facts.get(g["id"], {}); line, who, text, credit = self.gist(g); page = f.get("page"); i = g["id"]; url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(page.replace(" ", "_")) if page else f"https://store.steampowered.com/app/{i[6:]}/" if re.fullmatch(r"steam:\d+", i) else ""
+        self.settle(); self.unwrap(g["id"]); f = self.facts.get(g["id"], {}); line, who, text, credit = self.gist(g); page = f.get("page"); i = g["id"]; url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(page.replace(" ", "_")) if page else f"https://store.steampowered.com/app/{i[6:]}/" if re.fullmatch(r"steam:\d+", i) else ""
         def go():
             self.panel.close()
             try: show(url); self.say("Opening the web browser\u2026", 3)
@@ -10912,7 +11008,15 @@ class Simple:
         t.set_max_children_per_line(400 if self.simple else 30); t.set_margin_start(0 if self.simple else 8); t.set_margin_end(0 if self.simple else 8); self.rail.set_visible(self.simple); self.rail_length()
     def rail_length(self): self.tabs.set_min_children_per_line(max(1, len(self.tabs.get_children())) if self.simple else 0)
     def tab_face(self, n, lit):
-        """What is on a tab: the console's logo, larger on the simple screen, or the name where there is no logo."""
+        """What is on a tab: the console's logo, larger on the simple screen, or the name where there is no logo. Downloads has a glyph, with a circle that counts what has come and wasn't looked at yet."""
+        if n == LOADS:
+            size = 24 if self.simple else 19; l = self.bell_face = Gtk.Label(); l.n = len(self.arrivals() - self.rang); l.set_size_request(size + 13, size + 7); l.named = lambda text: l.get_ancestor(Gtk.Button) and l.get_ancestor(Gtk.Button).get_accessible().set_name(text)
+            def draw(w, c):
+                k = w.get_style_context().get_color(w.get_state_flags()); h = w.get_allocated_height(); c.set_source_rgba(k.red, k.green, k.blue, k.alpha); c.save(); c.translate(size / 2, h / 2 + 1); icon(c, "download", size); c.restore()
+                if not w.n: return
+                hot = LOOK.get("hot", (.56, .78, 1)); r = 8.5; x = size + 13 - r - .5; c.arc(x, r + .5, r, 0, 6.2832); c.set_source_rgb(*hot); c.fill(); t = PangoCairo.create_layout(c); f = Pango.FontDescription("Sans Bold"); f.set_absolute_size(11 * Pango.SCALE); t.set_font_description(f); t.set_text(str(w.n) if w.n < 10 else "9+", -1); a, b = t.get_pixel_size()
+                c.set_source_rgb(*((.05, .06, .08) if .3 * hot[0] + .59 * hot[1] + .11 * hot[2] > .45 else (1, 1, 1))); c.move_to(x - a / 2, r + .5 - b / 2); PangoCairo.show_layout(c, t)
+            l.connect("draw", draw); box = Gtk.Box(spacing=5); box.add(l); box.add(Gtk.Label(label=LOADS)); return box
         w = system_mark(n, 26 if self.simple else 20, .5, lit); self.simple and isinstance(w, Gtk.Label) and w.set_text({"All": "All games", "Recent": "Played lately"}.get(n, n)); return w
     # --- a game
     def verb(self, g):
@@ -10923,7 +11027,7 @@ class Simple:
         self.start(g) if g.get("door") else self.card(g); return True
     def card(self, g):
         """What the game is, and one large button that plays it."""
-        self.settle(); p = self.panel; line, _who, text, _from = self.gist(g); i = g["id"]; do = lambda f: lambda *_: (p.close(), f())
+        self.settle(); self.unwrap(g["id"]); p = self.panel; line, _who, text, _from = self.gist(g); i = g["id"]; do = lambda f: lambda *_: (p.close(), f())
         go = worded(Gtk.Button(), "play_arrow" if self.verb(g) in ("Play", "Open") else "download", self.verb(g), 26); go.get_style_context().add_class("go"); go.connect("clicked", do(lambda: self.start(g)))
         p.open(g["name"], [[go], [self.update_choice("Remove from favorites" if i in self.fav else "Add to favorites", do(lambda: self.like(g))), self.update_choice("More choices\u2026", do(lambda: self.game_menu(g)))], [self.update_choice("Back", p.close)]], wide=min(600, self.win.get_allocated_width() - 60), first=go); p.still = time.monotonic() + .45      # a double-click is a click too many: its second half doesn't close this
         row = Gtk.Box(spacing=20, margin_bottom=10); pic = None
@@ -10988,7 +11092,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             self.win.move(x, y)
         if self.back.get("big"): self.win.maximize()
     def save(self):
-        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "room": HOARDED // 10 ** 9, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar, "drives": self.everywhere, "simple": self.simple}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
+        os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "room": HOARDED // 10 ** 9, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar, "drives": self.everywhere, "simple": self.simple, "just": sorted(JUST), "bell": sorted(self.bell), "coming": sorted(self.coming)}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: False if self.under_covers(w, c) else Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.ready_top(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); self.watch_drives(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
@@ -11302,7 +11406,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         threading.Thread(target=work, daemon=True).start()
     def tell_game(self):
         """Grid and List: the chosen game's facts at the bottom, after how many there are."""
-        g = None if self.view in MOVING else self.here(); self.view == "list" and self.page.show_game(g); t = "  \u00b7  ".join(filter(None, (self.counted, self.advice()))) if self.simple else self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
+        g = None if self.view in MOVING else self.here(); self.view == "list" and (self.page.show_game(g), self.on_page(g)); t = "  \u00b7  ".join(filter(None, (self.counted, self.advice()))) if self.simple else self.counted + (f"  \u00b7  {g['name']}  \u00b7  {self.about(g)}" if g else ""); self.foot.get_text() != t and self.foot.set_text(t); self.behind.look()
     def when(self, g): return max(self.played.get(g["id"], 0), g["played"])
     def look(self, view):
         """Change to another view, staying at the same game where there is one."""
@@ -11317,11 +11421,11 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         self.css = css; self.tints = {}; self.mixing = False; self.fading = 0; self.win.connect("draw", self.backdrop)
         self.themes = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True); box = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True, propagate_natural_width=True, max_content_height=236); box.add(self.themes); Roller(box); menu.attach(box, 0, 5, 3, 1); self.theme_buttons()
         self.extras(menu)
-        menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint(), self.behind.look())
+        menu.show_all(); change = self.shelf.caption; self.shelf.caption = lambda: (change(), self.tint(), self.behind.look(), self.shelf.spin or self.on_page(self.shelf.here()))
         box = Gtk.Box(spacing=8, margin_end=6); self.date, self.time = Gtk.Label(no_show_all=True), Gtk.Label(); top.pack_start(box, False, False, 0); self.next = 0
         for l in (self.date, self.time): l.get_style_context().add_class("clock"); box.add(l)
         self.time.get_style_context().add_class("time"); self.time.set_attributes(Pango.AttrList.from_string("0 -1 font-features 'tnum=1'")); source = Gio.SettingsSchemaSource.get_default(); name = "org.cinnamon.desktop.interface"; self.day = SYS != "linux" and day_clock()
-        self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: self.tell())      # also right after the PC slept
+        self.system = Gio.Settings.new(name) if source and source.lookup(name, True) else None; self.system and self.system.connect("changed::clock-use-24h", lambda *_: self.tell()); self.win.connect("notify::is-active", lambda *_: (self.tell(), self.bell_seen()))      # also right after the PC slept
         top.connect("size-allocate", lambda _w, a: (a.width >= self.dated()) != self.date.get_visible() and GLib.idle_add(lambda: self.date.set_visible(top.get_allocated_width() >= self.dated()) and False)); self.tell(); self.wear(self.theme, False)
     def theme_buttons(self):
         for w in self.themes.get_children(): self.themes.remove(w)
@@ -11639,27 +11743,29 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         for k, b in self.sorts2.items(): b.set_label({"price": "Price", "cut": "Discount", "rate": "Rating", "size": "Size"}[k] + (" \u25be" if k == self.shop_order() else "")); b.set_visible(self.group == DEALS or k in ("rate", "size") and self.group in (FREE, DEMOS))
         if self.sort != "name": hits = self.ordered(hits)
         for n, g in enumerate(hits):
-            r = self.lines.get(g["id"]); key = (self.detail(g), g["id"] in self.fav)
+            r = self.lines.get(g["id"]); key = (self.detail(g), g["id"] in self.fav, g["id"] in JUST)
             if r and r.g == g and r.key == key: r.g = r.thumb.g = g; r.rank = n; r.show(); continue
             r and r.destroy(); r = self.lines[g["id"]] = Gtk.ListBoxRow(no_show_all=True); r.g = g; r.key = key; r.rank = n; b = Gtk.Box(spacing=12); r.add(b); r.thumb = Thumb(g); b.pack_start(r.thumb, False, False, 0); two = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER, spacing=1); b.pack_start(two, True, True, 0)
             line = Gtk.Box(spacing=8); i = Gtk.Image(); i.get_style_context().add_class("logo"); note = self.detail(g); marked = show_logo(i, home(g), 13); marked and line.add(i); g.get("tag") and line.add(price_tag(g["tag"])); note = "  \u00b7  ".join(x for x in ("" if marked else home(g), g.get("also")) if x) if g.get("tag") else note.removeprefix(home(g)).removeprefix("  \u00b7  ").removeprefix(" \u00b7 ") if marked else note      # the system's logo in place of its name
             for t, kind, to in ((g["name"], "", two), (note, "note", line)): l = Gtk.Label(label=t, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=1, hexpand=True); kind and l.get_style_context().add_class(kind); to.add(l)
-            two.add(line)
+            two.add(line); r.chip = None
+            if g["id"] in JUST: r.chip = Gtk.Label(label="Just installed", valign=Gtk.Align.CENTER); r.chip.get_style_context().add_class("cut"); line.pack_start(r.chip, False, False, 0); line.reorder_child(r.chip, 0)
             s = Gtk.Button(label="\u2605" if g["id"] in self.fav else "\u2606", can_focus=False, valign=Gtk.Align.CENTER); s.get_style_context().add_class("star"); g["id"] in self.fav and s.get_style_context().add_class("on"); s.connect("clicked", lambda _b, r=r: self.star_row(r)); r.star = s; b.pack_start(s, False, False, 0); b.show_all(); r.show(); self.rows.add(r)
         keep = {g["id"] for g in hits}; [r.hide() for i, r in self.lines.items() if i not in keep]; self.rows.invalidate_sort(); self.lscroll.get_vadjustment().set_value(0); self.page.show_game(None if hits else False)
     def star_row(self, r):
-        self.toggle_game(r.g); on = r.g["id"] in self.fav; r.key = (r.key[0], on); self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
+        self.toggle_game(r.g); on = r.g["id"] in self.fav; r.key = (r.key[0], on, r.key[2]); self.page.show_game(self.here()); r.star.set_label("\u2605" if on else "\u2606"); c = r.star.get_style_context(); c.add_class("on") if on else c.remove_class("on")
     def toggle_game(self, g):
         c = type("C", (), {"g": g, "queue_draw": lambda s: None})(); self.toggle(c)
     def bare(self, t): return re.sub(r"[^\w\s]", "", t.casefold())
     def wanted_here(self):
         """The games of the open tab that the search finds, before any filter."""
-        words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = self.loading() if n == LOADS else set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
+        words = [self.bare(w) for w in self.search.get_text().casefold().split()]; n = self.group; mine = self.loading() | self.arrivals() if n == LOADS else set(self.sets.get(n, ())) if n in self.sets else None; hidden = n == "Hidden"
         return [g for g in self.games if (g["id"] in self.hidden) == hidden and (g["group"] not in ASIDE or n in (g["group"], "Hidden", LOADS)) and (g["group"] != "Emulators" or n != "All" or bool(words)) and (n in ("All", "Hidden") or (g["id"] in mine if mine is not None else g["group"] == n or n == "Favorites" and g["id"] in self.fav or n == "Recent" and self.when(g))) and all(w in self.bare(g["name"] + " " + g["group"]) for w in words)]
     def show(self):
         self.fresh_until = time.monotonic() + .2; self.bar and self.aim(None); typing = self.typing(); new = self.search.get_text() != self.shown; self.shown = self.search.get_text(); self.hop += 1
+        self.bell_seen()
         if new and self.shown.strip() and self.simple and self.group not in ("All", "Hidden", LOADS, *ASIDE): self.group = "All"      # whoever looks for a game looks for it everywhere
-        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *([LOADS] if self.loading() else []), *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS, DEALS, WEB) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
+        order = ["Steam", *dict.fromkeys(STORES.values()), "PC", *(s[0] for s in SYSTEMS.values()), *ASIDE, "Emulators"]; seen = [g for g in self.games if g["id"] not in self.hidden]; have = {g["group"] for g in seen}; groups = ["All", *([LOADS] if self.loading() or self.arrivals() else []), *(["Recent"] if any(map(self.when, seen)) else []), *(["Favorites"] if self.fav & {g["id"] for g in seen} else []), *(n for n, l in self.sets.items() if {g["id"] for g in seen} & set(l)), *(o for o in order if o in have or o in (FREE, DEMOS, DEALS, WEB) and may_fetch() and not self.hello), *(["Hidden"] if len(seen) < len(self.games) else [])]      # the two store tabs are there before their lists are: those are only asked for when one is chosen
         self.every = groups[1:]; groups = [n for n in groups if n == "All" or n not in self.shut]          # tabs that were switched off with the three dots at the end, or a right-click; their games stay under All
         self.groups = groups
         if self.group not in groups: self.group = "All"
@@ -11673,7 +11779,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             for n in groups:
                 b = Gtk.Button(can_focus=False); b.add(self.tab_face(n, n == self.group)); b.get_accessible().set_name(n); n == self.group and b.get_style_context().add_class("on"); b.connect("clicked", self.pick, n); b.connect("button-press-event", lambda _b, e, n=n: e.button == 3 and ((self.edit_set(n) if n in self.sets else self.shut_tab(n)) or True)); self.tabs.add(b); b.get_parent().set_can_focus(False)
             b = told(Gtk.Button(can_focus=False, tooltip_text="Tabs: choose which ones show here"), "Tabs"); b.add(emblem("more_horiz", 22)); b.connect("clicked", lambda *_: self.tabs_panel()); self.tabs.add(b); b.get_parent().set_can_focus(False)
-            self.tabs.show_all(); self.rail_length(); GLib.timeout_add(60, lambda: self.win and self.group in self.groups and self.rail_sight(self.lit_tab(), True))
+            self.tabs.show_all(); self.bell_seen(); self.rail_length(); GLib.timeout_add(60, lambda: self.win and self.group in self.groups and self.rail_sight(self.lit_tab(), True))
         words = self.search.get_text().casefold().split(); hits = [g for g in self.ordered(self.wanted_here()) if self.passes(g)]; hits = [] if self.lost() else hits; self.sift_lit()
         if hits and not words and not self.sift and door(self.group): hits = [door(self.group), *hits]      # first in a store's tab, whatever the order: the way to the store itself. It is no game: not under All, in no search, in no count
         if self.group == "Recent": hits = sorted(hits, key=self.when, reverse=True)[:30]; hits = hits if self.sort == "name" else self.ordered(hits)
@@ -11687,7 +11793,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         own_grid = self.view == "grid" and "grid" not in MOVING                # GTK's Grid: not while the graphics card draws it
         if not own_grid and self.parts: [c.destroy() for c in self.body.get_children()]; self.parts = {}      # another view: give the memory back
         self.boxes = []; now = {g["id"] for g in self.games}; names = ["Recently played", "Favorites", *order, "Others", "Hidden", "All games"]; names += [t for t, _ in parts if t and t not in names]
-        wanted = {title or ("All games" if words else {"Recent": "Recently played", **dict.fromkeys(self.sets, "All games")}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
+        wanted = {title or ("All games" if words else {"Recent": "Recently played", LOADS: "All games", **dict.fromkeys(self.sets, "All games")}.get(self.group, self.group)): (bool(title), games) for title, games in parts}      # one system alone is its section of All
         for title in names if own_grid else ():      # cells stay too: with the pictures they have
             if title not in self.parts:
                 if not wanted.get(title, (0, 0))[1]: continue
@@ -11925,7 +12031,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             if game and self.win.is_active(): to_front(game[-1])      # or whatever was used before All Games would come to the front
             self.starting = False; self.win.close(); return False
         GLib.timeout_add(300, watch)
-    def remember(self, g): self.played[g["id"]] = int(time.time()); self.save()
+    def remember(self, g): JUST.discard(g["id"]); self.played[g["id"]] = int(time.time()); self.save()
 
 def windows():
     """{id: (class, width, height)} of the windows that are open. On Windows the class is the program's name, and a Mac tells nothing."""
