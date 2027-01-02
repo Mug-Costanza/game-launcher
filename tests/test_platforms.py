@@ -235,6 +235,49 @@ class Platforms(unittest.TestCase):
         with mock.patch.object(m.pack_in, "later", True), mock.patch.object(m, "pack_look", lambda f: (go.wait(20), look(f))[1]):
             self.assertNotIn("Next", self.games(m)); self.assertFalse(come.is_set()); go.set(); self.assertTrue(come.wait(20)); self.assertIn("packed", self.games(m)["Next"])
         places.stop()
+    def test_trailers(self):
+        """Trailers that come in pieces: what the lists say, the time that each piece gets, the first seconds kept ready on the disk; and that nobody forgets to ask for them."""
+        import time; m = self.load("linux"); got = []; net = {}; box = lambda k, b: struct.pack(">I4s", len(b) + 8, k) + b
+        def pull(u, most=0, headers={}, *_):
+            got.append((u, headers.get("Range")))
+            if u not in net: raise OSError("no connection")
+            b = net[u]; r = headers.get("Range"); return (b[int(r[6:].split("-")[0]):int(r.split("-")[1]) + 1] if r else b), {}
+        m.pull = pull; top = m.TRAILERS + "7/1/"; uri = top + "hls_264_master.m3u8"; self.addCleanup(m.HASTE.clear)
+        head = lambda v, n: box(b"ftyp", b"iso6") + box(b"moov", box(b"mvhd", bytes(100)) + box(b"trak", box(b"mdia", box(b"mdhd", bytes([v, 0, 0, 0]) + bytes(16 if v else 8) + struct.pack(">I", n) + bytes(8)))))
+        part = lambda at, v=1, flags=0x20000: box(b"styp", b"msdh") + box(b"sidx", bytes(44)) + box(b"moof", box(b"mfhd", bytes(8)) + box(b"traf", box(b"tfhd", struct.pack(">II", flags, 1)) + box(b"tfdt", struct.pack(">IQ" if v else ">II", v << 24, at)))) + box(b"mdat", b"picture")
+        # the time in a piece
+        time_of = lambda b: [struct.unpack_from(">Q" if b[i3] else ">I", b, i3 + 4)[0] for k, _, i, e in m.boxes(b) if k == b"moof" for k2, _, i2, e2 in m.boxes(b, i, e) if k2 == b"traf" for k3, _, i3, _ in m.boxes(b, i2, e2) if k3 == b"tfdt"]
+        self.assertEqual((m.ticks(head(0, 12800)), m.ticks(head(1, 48000))), (12800, 48000)); self.assertRaises(ValueError, m.ticks, box(b"ftyp", b"iso6"))
+        for v in (0, 1): b = m.moved(part(90000, v), -60000); self.assertEqual(time_of(b), [30000]); self.assertEqual([k for k, *_ in m.boxes(b)], [b"moof", b"mdat"]); self.assertEqual(time_of(m.moved(part(5, v), -60000)), [0])
+        self.assertRaises(ValueError, m.moved, part(0, flags=1), 5); self.assertRaises(ValueError, lambda: list(m.boxes(part(0)[:-3])))
+        # the lists: the best of no more than 720 lines, its sound, and nothing from elsewhere
+        sound = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="ears.m3u8"\n'; way = lambda n, u: f'#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH={n},AUDIO="a"\n{u}\n'
+        net[uri] = ("#EXTM3U\n" + sound + way(5800000, "big.m3u8") + way(2600000, "film.m3u8") + way(1000000, "low.m3u8")).encode(); self.assertEqual(m.film_ways(uri), [top + "film.m3u8", top + "ears.m3u8"]); self.assertEqual(m.film_ways(uri, 1500000)[0], top + "low.m3u8")
+        rows = lambda s, n=10: "#EXTM3U\n" + f'#EXT-X-MAP:URI="d/init{s}.m4s"\n' + "".join(f"#EXTINF:3.0,\nd/{s}-{k}.m4s\n" for k in range(n)) + "#EXT-X-ENDLIST\n"; net[top + "film.m3u8"] = rows("v").encode(); net[top + "ears.m3u8"] = rows("s").encode()
+        for s, n in (("v", 12800), ("s", 48000)): net[f"{top}d/init{s}.m4s"] = head(0, n); net.update({f"{top}d/{s}-{k}.m4s": part(3 * k * n) for k in range(10)})
+        plan = m.film_plan(uri); self.assertEqual(plan["at"], [3. * k for k in range(11)]); self.assertEqual([h for h, _ in plan["sides"]], [top + "d/initv.m4s", top + "d/inits.m4s"]); self.assertEqual(m.first_pieces(plan)[1::2], [top + "d/v-3.m4s", top + "d/s-3.m4s"])      # a third into it
+        for bad in ("#EXT-X-KEY:METHOD=AES-128\n" + rows("v"), rows("v").replace("d/v-4", "https://else.where/v-4"), rows("v", 2), rows("v").replace("#EXT-X-MAP", "#NO")): m.PLANS.clear(); m.PIECES.clear(); net[top + "film.m3u8"] = bad.encode(); self.assertIsNone(m.film_plan(uri))
+        m.PLANS.clear(); m.PIECES.clear(); net[top + "film.m3u8"] = rows("v").encode()
+        # parts of one file, as in Microsoft's store: only those are asked for
+        far = m.MSFILMS + "0/film.mp4"; net[far] = bytes(range(100)); net[m.MSFILMS + "0/l.m3u8"] = f'#EXTM3U\n#EXT-X-MAP:URI="{far}",BYTERANGE="10@0"\n#EXTINF:6,\n#EXT-X-BYTERANGE:20@10\n{far}\n#EXTINF:6,\n#EXT-X-BYTERANGE:30\n{far}\n'.encode()
+        h, l, _ = m.listed(m.MSFILMS + "0/l.m3u8", m.film_home(m.MSFILMS + "1/x.m3u8")); self.assertEqual((h, l), (far + "#0-9", [far + "#10-29", far + "#30-59"])); self.assertEqual(m.piece(l[1]), bytes(range(30, 60))); self.assertEqual(got[-1], (far, "bytes=30-59")); net[far] = b"short"; self.assertRaises(OSError, m.piece, l[0])
+        # two who want the same wait for one answer
+        slow = m.pull; m.pull = lambda *a: (time.sleep(.1), slow(*a))[1]; got.clear(); m.PIECES.clear(); two = [threading.Thread(target=m.piece, args=(uri,)) for _ in range(4)]; [t.start() for t in two]; [t.join() for t in two]; self.assertEqual(len(got), 1); m.pull = slow
+        # the first seconds: kept, read without a connection, loaded again if they are damaged, and gone with the saved trailers
+        m.PIECES.clear(); m.begun_film(uri, False); self.assertFalse(os.path.exists(m.start_at(uri))); self.assertEqual(m.begun_film(uri, True), plan); f = m.start_at(uri); self.assertEqual(os.listdir(m.HOARD), [os.path.basename(f)]); self.assertEqual(m.saved_films(), (0, os.path.getsize(f)))
+        m.PLANS.clear(); m.PIECES.clear(); got.clear(); kept = dict(net); net.clear(); self.assertEqual(m.begun_film(uri, True), plan); self.assertEqual(m.piece(top + "d/v-3.m4s"), kept[top + "d/v-3.m4s"]); self.assertEqual(got, []); m.PLANS.clear(); m.PIECES.clear(); self.assertRaises(OSError, m.begun_film, uri, False)
+        put(f, open(f, "rb").read()[:-9]); m.PLANS.clear(); m.PIECES.clear()
+        with mock.patch.object(sys, "stderr"): self.assertRaises(OSError, m.begun_film, uri, True); net.update(kept); self.assertEqual(m.begun_film(uri, True), plan)
+        [put(f"{m.HOARD}/{k}.start", b"12") for k in range(5)]; put(m.HOARD + "/x.start.1.new", b"1"); put(m.saved_at(uri), b"12345")
+        with mock.patch.object(m, "BEGINNINGS", 3): m.drop_oldest(10 ** 9); self.assertEqual(len([x for x in os.listdir(m.HOARD) if x.endswith(".start")]), 3); self.assertIn("x.start.1.new", os.listdir(m.HOARD)); self.assertEqual(m.saved_films()[0], 1)
+        m.begin_anew(uri); self.assertNotIn(uri, m.PLANS); m.drop_oldest(0); self.assertEqual(os.listdir(m.HOARD), [])
+        # whoever only saves waits for the one that is looked at
+        m.HASTE.add("film"); t = time.monotonic(); threading.Timer(.15, m.HASTE.clear).start(); m.after_you(lambda: True); self.assertGreater(time.monotonic() - t, .1); m.HASTE.add("me"); m.after_you(lambda: True, "me"); m.HASTE.add("film"); m.after_you(lambda: False)
+        # asked for too early, as right after a game: remembered. Failed: again soon, and then more and more seldom
+        a = type("A", (), {"learn": m.Launcher.learn, "learning": False, "unlearned": False, "games": [], "hidden": set(), "unsure": False})(); a.learn(); self.assertTrue(a.unlearned); a.unlearned = False; a.games = [{"id": "steam:7", "group": "Steam"}]; a.unsure = True; a.learn(); self.assertTrue(a.unlearned)
+        b = m.Behind(None); waits = []
+        for _ in range(7): b.fail("x"); waits.append(round(300 - time.monotonic() + b.bad["x"]))
+        self.assertEqual(waits, [3, 6, 12, 25, 60, 300, 300])
     def test_downloads(self):
         """How far Steam's downloads are on Linux, from its log and from what its program has written; and what happens when one is whole: its banner, and the circle on the tab Downloads."""
         import time; S = self.home + "/.steam/steam"; steam(S, self.home + "/lib"); m = self.load("linux"); now = time.time(); log = S + "/logs/content_log.txt"; at = lambda s: time.strftime("[%Y-%m-%d %H:%M:%S] ", time.localtime(now + s)); os.makedirs(S + "/logs")

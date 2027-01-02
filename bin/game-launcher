@@ -330,7 +330,7 @@ def stamp(form, *when):
     return time.strftime(form.replace("%-", "%#") if SYS == "win" else form, *when)
 def steam_link(url): quiet = ["-silent"] if url.startswith(("steam://install/", "steam://uninstall/")[:1 + (SYS == "linux")]) else []; return {"linux": ["steam", *quiet, url], "mac": ["open", url], "win": [STEAM + "/steam.exe", *quiet, url]}[SYS]      # -silent: if Steam isn't open yet it starts in the corner of the screen, and only its question about where to install comes up, not all of Steam
 W, H = 140, 210
-VERSION = "1.1.9"                                                           # the only place that has it; a release's tag is the same with a v before it
+VERSION = "1.1.10"                                                          # the only place that has it; a release's tag is the same with a v before it
 NOT_GAMES = re.compile(r"^(proton\b|steam linux runtime|steamworks|blender$|wallpaper engine)", re.I)
 flat = (lambda app, *a: [emulator(app) or app, *(x for x in a if not x.startswith("--command"))]) if SYS != "linux" else lambda app, *a: ["flatpak", "run", *a[:1], app, *a[1:]] if a and a[0].startswith("--command") else ["flatpak", "run", app, *a]
 #         name, emulator, flatpak (None = Xenia's own script), file endings, extra folders
@@ -7967,7 +7967,7 @@ def pull(url, most=12 << 20, headers={}, wait=20, stay=False):
         if whole_ and not r.will_close: pull.lines.open[u.netloc] = c
         else: c.close()
         if 300 <= r.status < 400 and r.status != 304 and not stay: return plain()
-        if r.status != 200: raise urllib.error.HTTPError(url, r.status, r.reason, r.headers, io.BytesIO(b[:4000]))
+        if r.status != 200 and not (r.status == 206 and "Range" in headers): raise urllib.error.HTTPError(url, r.status, r.reason, r.headers, io.BytesIO(b[:4000]))
         return b, r.headers
 pull.lines = web_lines(); pull.turn = threading.Lock(); pull.safe = None
 class Later(Exception):
@@ -8315,7 +8315,7 @@ def shows(G, f):
     """Whether a file has a picture that can be played. Called in a thread."""
     p = None
     try:
-        p = G.parse_launch("filesrc name=f ! decodebin ! videoconvert ! appsink name=o sync=false max-buffers=1 caps=video/x-raw"); p.get_by_name("f").set_property("location", f); p.set_state(G.State.PLAYING); o = p.get_by_name("o"); end = time.monotonic() + 10
+        p = steady(G.parse_launch("filesrc name=f ! decodebin ! videoconvert ! appsink name=o sync=false max-buffers=1 caps=video/x-raw")); p.get_by_name("f").set_property("location", f); p.set_state(G.State.PLAYING); o = p.get_by_name("o"); end = time.monotonic() + 10
         while time.monotonic() < end:
             if o.emit("try-pull-sample", 200 * G.MSECOND): return True
             if o.get_property("eos") or p.get_bus().pop_filtered(G.MessageType.ERROR): return False
@@ -8354,27 +8354,152 @@ TIGHT = 30e9      # a drive with less free than this is nearly full for installi
 FAINT = .06, .12, .25           # how loud a trailer behind the games is, of its full sound: quiet, normal, loud
 NEAR = 3              # the trailers of that many games on each side of the chosen one are saved ahead
 HEAVY = 10 ** 9      # from here on All Games says by itself how much they take
-def saved_films(): l = [s for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith(".mp4")]; return len(l), sum(l)
+def saved_films(): l = [(f, s) for f, s in kept_files() if f.startswith(HOARD + "/") and f.endswith((".mp4", ".start"))]; return sum(f.endswith(".mp4") for f, _ in l), sum(s for _, s in l)
 def saved_at(uri): return f"{HOARD}/{hashlib.sha1(uri.encode()).hexdigest()}.mp4"
 def saved_film(uri):
     """The address of the saved copy of a trailer, or None."""
     f = saved_at(uri) if uri and uri.startswith(("http:", "https:")) else ""; return GLib.filename_to_uri(f, None) if f and os.path.isfile(f) else None
 def drop_oldest(most):
     """The trailers that nobody has seen for the longest time go, until the others take no more than this. What was left half done goes, too."""
-    l = []
+    l = []; few = []
     for x in os.scandir(HOARD) if os.path.isdir(HOARD) else ():
         try:
-            if x.name.endswith(".mp4"): s = x.stat(); l.append((s.st_mtime, s.st_size, x.path))
-            else: os.remove(x.path)
+            if x.name.endswith((".mp4", ".start")): s = x.stat(); (l if x.name.endswith(".mp4") else few).append((s.st_mtime, s.st_size, x.path))
+            elif time.time() - x.stat().st_mtime > 600 or not most: os.remove(x.path)      # not what is being written right now
         except OSError: pass
-    n = sum(s for _, s, _ in l)
+    for _, _, f in sorted(few, reverse=True)[BEGINNINGS if most else 0:]:
+        try: os.remove(f)
+        except OSError: pass
+    n = sum(s for _, s, _ in l) + sum(s for _, s, _ in few[:BEGINNINGS])
     for _, s, f in sorted(l):
         if n <= most: break
         try: os.remove(f); n -= s
         except OSError: pass
+# --- trailers that come in pieces. Those in Steam's store are cut up, three seconds each, and for those in Microsoft's a list says where in the file each six seconds are. To start one at its good part, only the pieces from there on are needed; the player by itself reads the beginning first, and then looks for its middle.
+BEGINNINGS = 400      # of that many games the first seconds are kept, about a megabyte each: these start at once
+AHEAD, LEAD = 12., 5.      # how many seconds of the trailer that plays are fetched ahead, and with how many of them others may use the connection too
+HASTE = set()      # what the internet connection is needed for right now: the trailer that is looked at, and the first seconds of those beside it. Whatever is only saved for later waits for them
+PIECES = collections.OrderedDict(); PIECING = threading.Lock(); PLANS = {}; COMING = {}
+def after_you(on, me=None):
+    """Wait as long as something more urgent is being loaded. on(): whether to go on at all."""
+    while HASTE - {me} and on(): time.sleep(.04)
+def keep_piece(u, b):
+    with PIECING:
+        PIECES[u] = b; PIECES.move_to_end(u); n = sum(map(len, PIECES.values()))
+        while n > 40 << 20 and len(PIECES) > 1: n -= len(PIECES.popitem(False)[1])
+def piece(whole):
+    """One piece: an address, and after a # which part of the file there. The last ones stay in memory: a trailer that plays is saved meanwhile, and nothing is loaded twice for that. Who wants one that is on its way already waits for it."""
+    while True:
+        with PIECING:
+            b = PIECES.get(whole)
+            if b is not None: return b
+            other = COMING.get(whole); mine = COMING.setdefault(whole, threading.Event())
+        if other: other.wait(20); continue
+        try:
+            since = time.monotonic(); u, _, part = whole.partition("#"); b = pull(u, EACH + 1, {"User-Agent": "game-launcher/" + VERSION, **({"Range": "bytes=" + part} if part else {})})[0]
+            if part and len(b) != int(part.split("-")[1]) - int(part.split("-")[0]) + 1: raise OSError("not the part that was asked for")
+            keep_piece(whole, b)
+            if len(b) > 200000: v = len(b) * 8 * max(1, len(COMING)) / max(.001, time.monotonic() - since); piece.pace = .7 * (piece.pace or v) + .3 * v      # how fast the connection is, in bits a second: others share it
+            return b
+        finally:
+            with PIECING: COMING.pop(whole, None)
+            mine.set()
+piece.pace = 0.
+def film_home(uri): return MSFILMS if uri.startswith(MSFILMS) else uri.rsplit("/", 1)[0] + "/"      # a list may only name its own neighbors: what is below this
+def listed(u, top):
+    """What a list of pieces names: (the address of what has to come before them or None, [their addresses], [how many seconds each has])."""
+    from urllib.parse import urljoin
+    head = None; l = []; long = []; part = ""; end = 0
+    def cut(text):
+        """Which part of a file is meant by 75128@1241: so many bytes, from there or from where the last part ended."""
+        nonlocal end
+        n, _, at = text.partition("@"); at = int(at) if at else end; end = at + int(n); return f"#{at}-{end - 1}"
+    for x in piece(u).decode("utf-8", "replace").splitlines():
+        m = re.match(r'#EXT-X-MAP:.*URI="([^"]+)"', x); y = m and re.search(r'BYTERANGE="([\d@]+)"', x); m and (l.append("") if l else (head := urljoin(u, m[1]) + (cut(y[1]) if y else ""))); n = re.match(r"#EXTINF:([\d.]+)", x); n and long.append(float(n[1]))
+        if x.startswith("#EXT-X-KEY"): raise ValueError("another kind of list")
+        if x.startswith("#EXT-X-BYTERANGE:"): part = cut(x[17:].strip())
+        if x.strip() and x[0] != "#": l.append(urljoin(u, x.strip()) + part); part = ""
+    if not all(x.startswith(top) for x in [*([head] if head else []), *l]): raise ValueError("elsewhere")
+    return head, l, long
+def film_ways(uri, most=3500000):
+    """Of the qualities that a trailer comes in, the address of the list for the picture, and for the sound if that is apart. most: bits a second; as many as 720 lines need."""
+    from urllib.parse import urljoin
+    l = piece(uri).decode("utf-8", "replace").splitlines(); ways = [(int(m[1]), l[n + 1].strip(), (re.search(r'AUDIO="([^"]+)"', x) or [0, ""])[1]) for n, x in enumerate(l[:-1]) if x.startswith("#EXT-X-STREAM-INF") and (m := re.search(r"[:,]BANDWIDTH=(\d+)", x))]
+    if not ways: raise ValueError("another kind of list")
+    _, film, group = max((w for w in ways if w[0] <= most), default=min(ways)); ears = next((m[1] for x in l if x.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and f'GROUP-ID="{group}"' in x and (m := re.search(r'URI="([^"]+)"', x))), None); out = [urljoin(uri, x) for x in (film, ears) if x]
+    if not all(x.startswith(film_home(uri)) for x in out): raise ValueError("elsewhere")
+    return out
+def both(f, l):
+    import concurrent.futures as cf
+    with cf.ThreadPoolExecutor(len(l)) as ex: return list(ex.map(f, l))
+def film_plan(uri):
+    """How a trailer is cut up: {"at": [when each piece begins, and the end], "sides": [[what comes before the pieces, [pieces]] for the picture and for the sound]}. None for one that comes in any other way. Raises OSError without a connection."""
+    if uri not in PLANS:
+        try:
+            l = both(lambda u: listed(u, film_home(uri)), film_ways(uri, 3500000 if not piece.pace or piece.pace > 7e6 else piece.pace * .45)); n = len(l[0][1]); fine_ = n > 2 and n == len(l[0][2]) and all(h and abs(len(x) - n) < 3 for h, x, _ in l); PLANS[uri] = {"at": [0., *itertools.accumulate(l[0][2])], "sides": [[h, x] for h, x, _ in l]} if fine_ else None
+        except ValueError: PLANS[uri] = None
+    return PLANS[uri]
+def good_part(plan): at = plan["at"]; return max(0, bisect.bisect_right(at, .35 * at[-1]) - 1)      # the piece that it starts with
+def first_pieces(plan): k = good_part(plan); return [u for h, l in plan["sides"] for u in (h, l[min(k, len(l) - 1)])]
+def start_at(uri): return saved_at(uri)[:-4] + ".start"
+def begin_anew(uri):
+    """What is known about a trailer's pieces is no good: ask again the next time."""
+    PLANS.pop(uri, None)
+    try: os.remove(start_at(uri))
+    except OSError: pass
+def begun_film(uri, keep, wait=lambda: None):
+    """A trailer's plan, with the pieces that it starts with in memory: from the disk, or else from the internet, and then kept there if keep says so. wait(): called before the larger part. None, or an OSError, as for film_plan()."""
+    f = start_at(uri)
+    if keep:
+        try:
+            with open(f, "rb") as i: d = json.loads(i.readline(1 << 20)); l = [i.read(n) for n in d["sizes"]]
+            plan = d["plan"]; us = first_pieces(plan)
+            if [len(b) for b in l] != d["sizes"] or len(us) != len(l) or not all(u.startswith(film_home(uri)) for h, x in plan["sides"] for u in (h, *x)): raise ValueError("damaged")
+            PLANS[uri] = plan; [keep_piece(*x) for x in zip(us, l)]; os.utime(f); return plan
+        except FileNotFoundError: pass
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as e: print("a trailer's beginning:", repr(e)[:200], file=sys.stderr)
+    plan = film_plan(uri)
+    if not plan: return None
+    wait(); l = both(piece, first_pieces(plan))
+    if keep:
+        try:
+            os.makedirs(HOARD, exist_ok=True); new = f"{f}.{threading.get_ident()}.new"
+            with open(new, "wb") as o: o.write(json.dumps({"plan": plan, "sizes": [len(b) for b in l]}).encode() + b"\n"); [o.write(b) for b in l]
+            swap_in(new, f)
+        except OSError as e: print("a trailer's beginning:", repr(e)[:200], file=sys.stderr)
+    return plan
+def boxes(b, at=0, end=None):
+    """The parts that an MP4 file, or a part of one, is made of: (kind, where it begins, where what is in it begins, where it ends)."""
+    end = len(b) if end is None else end
+    while at + 8 <= end:
+        n, k, i = struct.unpack_from(">I", b, at)[0], bytes(b[at + 4:at + 8]), at + 8
+        if n == 1: n, i = struct.unpack_from(">Q", b, at + 8)[0], at + 16
+        n = n or end - at
+        if at + n < i or at + n > end: raise ValueError("a damaged piece")
+        yield k, at, i, at + n; at += n
+def ticks(head):
+    """Into how many parts a second is divided in the pieces that follow this."""
+    def inside(way, at, end):
+        for k, _, i, e in boxes(head, at, end):
+            if k == way[0]: return inside(way[1:], i, e) if way[1:] else struct.unpack_from(">I", head, i + (20 if head[i] else 12))[0]
+        raise ValueError("another kind of film")
+    return inside((b"moov", b"trak", b"mdia", b"mdhd"), 0, len(head))
+def moved(b, by):
+    """A piece with another time on it, by so many parts of a second later. Only its pictures or sound, without what else is in it."""
+    out = bytearray()
+    for k, a, i, e in boxes(b):
+        if k == b"moof":
+            m = bytearray(b[a:e])
+            for _, _, i2, e2 in [x for x in boxes(b, i, e) if x[0] == b"traf"]:
+                for k3, _, i3, _ in boxes(b, i2, e2):
+                    if k3 == b"tfhd" and b[i3 + 3] & 1: raise ValueError("another kind of piece")      # it counts from the file's beginning
+                    if k3 == b"tfdt": how = ">Q" if b[i3] else ">I"; struct.pack_into(how, m, i3 + 4 - a, max(0, struct.unpack_from(how, b, i3 + 4)[0] + by))
+            out += m
+        elif k == b"mdat": out += b[a:e]
+    return bytes(out)
 def save_film(G, uri, on):
     """Keep a trailer as one file, 720 lines at most. Called in a thread. on(): whether to go on. False if it wasn't kept."""
-    import io, urllib.request; from urllib.parse import urljoin
+    import urllib.request
     to = saved_at(uri); parts = [f"{to}.{n}" for n in ("video", "audio", "whole")]; had = 0
     if shutil.disk_usage(HOME).free < 5 * 10 ** 9: return False                # never the last of the disk
     os.makedirs(HOARD, exist_ok=True); drop_oldest(HOARDED)
@@ -8385,43 +8510,31 @@ def save_film(G, uri, on):
         if had > EACH: raise ValueError("too large")
         if not on(): raise OSError("stopped")
     def fetch(u, f):
-        if u.startswith("https://") and not u.startswith(ARCHIVE) and urllib.parse.urlsplit(u).path.endswith((".m3u8", ".ts", ".m4s", ".mp4", ".aac")) and uri.split("?")[0].endswith(".m3u8"): b = pull(u, EACH - had + 1, mine)[0]; more(len(b)); f.write(b); return      # a trailer comes in about 60 pieces: over connections that stay open
         far = u.startswith(ARCHIVE); u = landed_at(u) if far else u
         with urllib.request.urlopen(urllib.request.Request(u, headers=mine), timeout=20) as i:
             if far and int(i.headers.get("Content-Length") or 0) > EACH: raise ValueError("too large")
-            while b := i.read(1 << 18): more(len(b)); f.write(b)
-    def text(u): b = io.BytesIO(); fetch(u, b); return b.getvalue().decode("utf-8", "replace").splitlines()
-    def there(base, name):
-        u = urljoin(base, name)
-        if not u.startswith(uri.rsplit("/", 1)[0] + "/"): raise ValueError("elsewhere")      # a list may only name its own neighbors
-        return u
+            while b := i.read(1 << 18): more(len(b)); f.write(b); after_you(on)
     def pieces(u, f):
-        """All that a list names, in its order, a few of them at once."""
+        """All that a list names, in its order, a few of them at once. The trailer that is looked at goes first."""
         import concurrent.futures as cf
-        l = []
-        for x in text(u):
-            m = re.match(r'#EXT-X-MAP:.*URI="([^"]+)"', x)
-            if x.startswith("#EXT-X-KEY") or "BYTERANGE" in x: raise ValueError("another kind of list")
-            if m or x.strip() and x[0] != "#": l.append(there(u, m[1] if m else x.strip()))
-        with cf.ThreadPoolExecutor(6) as ex:
-            for n in range(0, len(l), 12):
-                for b in ex.map(lambda x: pull(x, EACH + 1, mine)[0], l[n:n + 12]): more(len(b)); f.write(b)
+        head, l, _ = listed(u, film_home(uri)); l = [head] * bool(head) + l
+        with cf.ThreadPoolExecutor(3) as ex:
+            for n in range(0, len(l), 6):
+                for b in ex.map(lambda x: after_you(on) or (piece(x) if on() else b""), l[n:n + 6]): more(len(b)); f.write(b)
     try:
         if not uri.split("?")[0].endswith(".m3u8"):
             with open(parts[2], "wb") as f: fetch(uri, f)
         else:
-            l = text(uri); ways = [(int(m[1]), l[n + 1].strip(), (re.search(r'AUDIO="([^"]+)"', x) or [0, ""])[1]) for n, x in enumerate(l[:-1]) if x.startswith("#EXT-X-STREAM-INF") and (m := re.search(r"[:,]BANDWIDTH=(\d+)", x))]
-            if not ways: raise ValueError("another kind of list")
-            _, film, group = max((w for w in ways if w[0] <= 3500000), default=min(ways)); ears = next((m[1] for x in l if x.startswith("#EXT-X-MEDIA:TYPE=AUDIO") and f'GROUP-ID="{group}"' in x and (m := re.search(r'URI="([^"]+)"', x))), None)
+            film, ears = (*film_ways(uri), None)[:2]
             for u, f in ((film, parts[0]), (ears, parts[1])):
                 if u:
-                    with open(f, "wb") as o: pieces(there(uri, u), o)
+                    with open(f, "wb") as o: pieces(u, o)
             p = G.parse_launch("mp4mux name=m ! filesink name=o " + (("filesrc name=v ! tsdemux name=d d. ! queue ! h264parse ! m. " + ("" if ears else "d. ! queue ! aacparse ! m. ")) if open(parts[0], "rb").read(1) == b"G" else "filesrc name=v ! qtdemux ! queue ! h264parse ! m. ") + (f"filesrc name=a ! {'tsdemux' if open(parts[1], 'rb').read(1) == b'G' else 'qtdemux'} ! queue ! aacparse ! m." if ears else "")); [p.get_by_name(n).set_property("location", f) for n, f in zip("vao" if ears else "vo", parts if ears else (parts[0], parts[2]))]
             try: p.set_state(G.State.PLAYING); m = p.get_bus().timed_pop_filtered(60 * G.SECOND, G.MessageType.ERROR | G.MessageType.EOS); ok = m and m.type == G.MessageType.EOS
             finally: p.set_state(G.State.NULL)
             if not ok: raise ValueError("couldn't be joined")
         if not on() or not shows(G, parts[2]): return False
-        swap_in(parts[2], to); drop_oldest(HOARDED); return True
+        swap_in(parts[2], to); os.path.exists(start_at(uri)) and os.remove(start_at(uri)); drop_oldest(HOARDED); return True
     except Exception as e: print("saving a trailer:", repr(e)[:200], file=sys.stderr); return False
     finally:
         for f in parts:
@@ -8434,6 +8547,10 @@ BEGIN = threading.Lock()                                                     # t
 def begin(Gst):
     if SYS == "win": os.makedirs(CACHE, exist_ok=True); os.environ.update(GST_REGISTRY=CACHE + "/gstreamer.bin", GST_REGISTRY_FORK="no")      # its list of parts goes with the rest, and is made without a helper that would show a black window
     with BEGIN: Gst.init(None)
+def steady(p):
+    """Let what decodes a film hand over copies of its pictures. Otherwise the decoder that most Linux systems come with gives up, and the whole program with it, when a film with cut edges rests and goes on."""
+    def new(_p, _b, e): e.find_property("direct-rendering") and e.set_property("direct-rendering", False)
+    p.connect("deep-element-added", new); return p
 def player():
     """GStreamer, if it is here with everything that a trailer needs, or None."""
     try:
@@ -8497,7 +8614,7 @@ class Peek:
     """Small pictures from all over a film, for its timeline. A second, silent player in the lowest quality reads them ahead, one after the other, and the one asked for first."""
     WIDE = 224
     def __init__(self, G, uri, long, got):
-        self.G, self.got, self.long = G, got, long; far = self.far = bool(FROM_ARCHIVE.match(uri)); self.step = max(1., long / (24 if far else 60)); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = G.ElementFactory.make("playbin"); self.see = G.ElementFactory.make("gdkpixbufsink")
+        self.G, self.got, self.long = G, got, long; far = self.far = bool(FROM_ARCHIVE.match(uri)); self.step = max(1., long / (24 if far else 60)); self.pics = {}; self.want = 0; self.now = None; self.dead = False; self.timer = 0; p = self.p = steady(G.ElementFactory.make("playbin")); self.see = G.ElementFactory.make("gdkpixbufsink")
         if not self.see: self.dead = True; return
         self.see.set_property("post-messages", False); p.set_property("uri", uri); p.set_property("flags", 1); p.set_property("connection-speed", 400); p.set_property("video-sink", self.see); far and p.connect("source-setup", goes_there); self.bus = p.get_bus(); self.bus.add_signal_watch(); self.ear = self.bus.connect("message", self.told); p.set_state(G.State.PAUSED)
     def slot(self, t): return max(0, min(int(t / self.step + .5), int((self.long - .2) / self.step)))
@@ -8541,7 +8658,7 @@ class Film:
     PAD = {"system-": "back", "system+": "on", "letter-": "softer", "letter+": "louder", "options": "play", "favorite": "full", "random": "mute"}
     TIPS = {"start": "From the start (0)", "back": "10 seconds back (,)", "play": "Play or pause (Space)", "on": "10 seconds on (.)", "mute": "Sound on or off (M)", "full": "Full screen (F)", "close": "Close (Esc)"}
     def __init__(self, app, G, g, uri, credit=""):
-        self.app, self.G, self.g = app, G, g; self.ready = not uri.startswith(ARCHIVE); self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = G.ElementFactory.make("playbin"); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = self.own_window = w or see.get_property("widget")
+        self.app, self.G, self.g = app, G, g; self.ready = not uri.startswith(ARCHIVE); self.playing = True; self.begun = self.low = self.over = self.broken = self.full = self.was = False; self.goal = None; self.sought = self.touched = 0.; self.long = 0; self.waiting = self.mine = self.held = False; self.told_ = 0; self.last = None; self.rest = 0; p = self.p = steady(G.ElementFactory.make("playbin")); see = self.own = direct(G); w = Gtk.DrawingArea() if see else None; see = see or G.ElementFactory.make("gtksink"); w = self.own_window = w or see.get_property("widget")
         p.connect("element-setup", lambda _p, x: x.get_factory() and x.get_factory().get_name() == "fakesink" and x.set_property("sync", True))      # what stands in where there is no sound output: or it is at the end at once, and the film's time with it
         p.set_property("uri", uri); p.set_property("video-sink", see); p.set_property("connection-speed", 8000); app.speaker and p.set_property("audio-sink", G.ElementFactory.make(app.speaker)); self.sound(); bus = self.bus = p.get_bus(); bus.add_signal_watch()
         W_, H_ = app.win.get_size(); wide = int(max(320, min(W_ - 160, (H_ - 330) * 16 / 9, 1280))); self.size = wide, wide * 9 // 16
@@ -8564,6 +8681,7 @@ class Film:
         self.ear = bus.connect("message", self.told); self.timer = GLib.timeout_add(200, self.tick); self.begin(); self.ready or threading.Thread(target=self.find, daemon=True).start()
     def begin(self):
         """As soon as the address is known and the film's window is there."""
+        self.uri.startswith("http") and HASTE.add(self)                        # until it is closed, nothing else uses the connection
         self.ready and not (self.own and not self.own_window.get_realized()) and self.calmly(self.p.set_state, self.G.State.PLAYING if self.playing else self.G.State.PAUSED)
     def find(self):
         """Where the archive has the film: in a thread, that can take a second."""
@@ -8731,45 +8849,101 @@ class Film:
         if not self.uri.startswith("file:") and a.hoard and saved_film(a.film_of(self.g)): a.soon(lambda: a.film is self and (a.panel.close(), a.trailer(self.g, True)) and False); return
         self.broken = True; self.fill(False); self.calmly(self.p.set_state, self.G.State.NULL); self.room.hide(); self.bar.get_children()[0].hide(); [x.set_sensitive(x is self.b["close"]) for x in (*self.b.values(), self.vol)]; self.app.panel.aim(self.b["close"]); self.credit.hide(); self.app.panel.tell("The trailer isn't there any more." if gone else "The trailer can't be played now. Try again later."); gone and self.app.film_gone(self.g)
     def stop(self):
-        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.calmly(self.p.set_state, self.G.State.NULL); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
+        self.full and not self.was and self.app.win.unfullscreen(); self.rest and GLib.source_remove(self.rest); self.rest = 0; self.bus.remove_signal_watch(); self.bus.disconnect(self.ear); self.unpeek(); self.peek and self.peek.stop(); self.peek = None; self.calmly(self.p.set_state, self.G.State.NULL); HASTE.discard(self); self.box.get_style_context().remove_class("own"); self.app.film = None; self.app.save()
         SYS == "linux" and GLib.timeout_add(1000, lambda: ctypes.CDLL(None).malloc_trim(0) and False)      # once the player is gone: what it kept for its pictures goes back to the system, 25 MB and more a trailer
 class Reel(threading.Thread):
     """One trailer without sound, going round, from its opening to its closing. In a thread of its own, as either can take half a second; there is never more than one, the next waits for the last to be gone.
     got(this, (width, height, colors, picture)) is called there for each picture: NV12 for OpenGL, otherwise a cairo surface. lost(this): it can't be played.
     due: not before this time, however soon it is ready.
+    quick: start as soon as possible, at the price of no more than 720 lines; True if its beginning may be kept on the disk, too, False if not.
     fit: (width, height) that each picture is made to here, whole, with black beside it. For the screensaver, where doing that while drawing took 35 ms a picture."""
     one = threading.Lock(); calm = False                                      # calm: no more than 30 pictures a second, for one that only plays behind the games
-    def __init__(self, G, uri, gl, high, got, lost, fit=None, loud=0., speaker=None, due=0.): super().__init__(daemon=True); self.due = due; self.G, self.uri, self.gl, self.high, self.got, self.lost = G, uri, gl, high, got, lost; self.fit = fit; self.loud, self.speaker = loud, speaker; self.gone = False; self.bus = None; self.last = 0.; self.many = 0; self.start()
+    def __init__(self, G, uri, gl, high, got, lost, fit=None, loud=0., speaker=None, due=0., quick=None): super().__init__(daemon=True); self.due = due; self.quick = quick if uri.startswith("https:") and uri.split("?")[0].endswith(".m3u8") else None; self.G, self.uri, self.gl, self.high, self.got, self.lost = G, uri, gl, high, got, lost; self.fit = fit; self.loud, self.speaker = loud, speaker; self.gone = False; self.bus = None; self.last = 0.; self.many = 0; self.start()
     def quit(self): self.gone = True; b = self.bus; b and b.post(self.G.Message.new_application(None, self.G.Structure.new_empty("quit")))
     def run(self):
-        far = self.uri.startswith(ARCHIVE)
-        try: self.uri = landed_at(self.uri) if far else self.uri                # before waiting for the last one, so that nobody waits for this
-        except (OSError, ValueError) as e: print("trailer behind:", repr(e)[:200], file=sys.stderr); self.gone or self.lost(self); return
-        with self.one:
-            if self.gone: return
-            ok = False
-            try: ok = self.play()
-            except Exception as e: print("trailer behind:", repr(e)[:200], file=sys.stderr)
-            self.bus = None; ok or self.gone or self.lost(self)
+        far = self.uri.startswith(ARCHIVE); self.uri.startswith("http") and HASTE.add(self)
+        try:
+            try: self.uri = landed_at(self.uri) if far else self.uri; plan = self.quick is not None and begun_film(self.uri, self.quick)      # before waiting for the last one, so that nobody waits for this
+            except (OSError, ValueError) as e: print("trailer behind:", repr(e)[:200], file=sys.stderr); self.gone or self.lost(self); return
+            if not plan: self.quick = None                                     # it doesn't come in pieces
+            with self.one:
+                if self.gone: return
+                ok = False
+                try: ok = self.pour(plan) if plan else self.play()
+                except Exception as e: print("trailer behind:", repr(e)[:200], file=sys.stderr)
+                self.bus = None; ok or self.gone or self.lost(self)
+        finally: HASTE.discard(self)
+    def ears(self, p):
+        """What its sound goes through, faintly, or nothing."""
+        l = [self.G.ElementFactory.make(n) for n in ("queue", "audioconvert", "audioresample", "volume", self.speaker or "autoaudiosink")] if self.loud > 0 else []
+        if not l or not all(l): return []
+        l[3].set_property("volume", self.loud); [p.add(x) for x in l]; [a.link(b) for a, b in zip(l, l[1:])]; return l
+    def joined(self, p, q, v, ear):
+        """One of the film's streams has been found: to where it is drawn, or heard."""
+        here = q.get_current_caps() or q.query_caps(None)
+        if here.to_string().startswith("audio/"): to = ear and ear[0].get_static_pad("sink"); to and not to.is_linked() and q.link(to); return
+        to = v.get_static_pad("sink")
+        if to.is_linked(): return
+        here = q.get_current_caps() or q.query_caps(None); far = SYS == "win" and "D3D11Memory" in here.to_string() and self.G.ElementFactory.make("d3d11download")      # the graphics card decoded it, and has it
+        if far: p.add(far); far.sync_state_with_parent(); far.get_static_pad("src").link(to); to = far.get_static_pad("sink")
+        q.link(to)
+    def screen(self, s, more=""):
+        for k, y in (("caps", self.G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}" + more)), ("max-buffers", 1), ("drop", True), ("qos", True), ("enable-last-sample", False), ("emit-signals", True)): s.set_property(k, y)
+    def pour(self, plan):
+        """A trailer in pieces, from its good part on and round and round. The player gets one long film, as each piece is told the time at which it is its turn: so nothing has to be looked for, and going round takes no time."""
+        G, make = self.G, self.G.ElementFactory.make; p = steady(G.Pipeline.new(None)); v, s = make("videoconvert"), make("appsink"); T = G.MessageType; ear = self.ears(p) if len(plan["sides"]) > 1 else []; sides = plan["sides"][:2 if ear else 1]; ins = [(make("appsrc"), make("decodebin")) for _ in sides]
+        if not (v and s and all(x for l in ins for x in l)): return False
+        self.screen(s); [p.add(x) for x in (v, s)]; v.link(s); ears = [(s, s.connect("new-sample", self.sample))]
+        for (a, d), kind in zip(ins, ("video/x-raw(ANY)", "audio/x-raw")): d.set_property("caps", G.Caps.from_string(kind)); d.set_property("expose-all-streams", False); a.set_property("format", G.Format.BYTES); p.add(a); p.add(d); a.link(d); ears.append((d, d.connect("pad-added", lambda _d, q: self.joined(p, q, v, ear))))
+        at = plan["at"]; n = len(at) - 1; first = good_part(plan); last = max(first, bisect.bisect_left(at, at[-1] - min(5, .06 * at[-1]), 0, n) - 1); again = min(first, bisect.bisect_left(at, min(.12 * at[-1], 10), 0, n)); till = [0.] * len(sides); ready = goes = dry = False; fault = []; over = threading.Event(); bus = self.bus = p.get_bus()      # to the end, but without the names there, and from behind the names at its beginning
+        def get(u, more=()):
+            for x in (.3, 1., *more, None):
+                try: return piece(u)
+                except OSError as e:
+                    if x is None or self.gone or getattr(e, "code", 0) in (403, 404, 410): raise
+                    time.sleep(x)
+        def now(): ok, x = s.query_position(G.Format.TIME); return x / 1e9 if ok else 0.
+        def pump(k):
+            (head, l), src = sides[k], ins[k][0]; i = first; by = -at[first]; give = lambda b: src.emit("push-buffer", G.Buffer.new_wrapped(b))
+            try:
+                b = get(head); tick = ticks(b); give(b)
+                while not (self.gone or over.is_set()):
+                    if till[k] - now() > AHEAD * (2 if dry and not goes else 1): time.sleep(.05); continue      # at rest, each of them has to have something, or it never goes on
+                    if i < len(l): give(moved(get(l[i], (2., 4., 8.) if till[k] else ()), round(by * tick)))
+                    i += 1; till[k] = at[i] + by
+                    if i > last:
+                        if self.quick and saved_film(self.uri): till[k] = math.inf; src.emit("end-of-stream"); return      # all of it is here by now
+                        by += at[i] - at[again]; i = again
+            except Exception as e: fault.append(e)
+        try:
+            if p.set_state(G.State.PAUSED) == G.StateChangeReturn.FAILURE: return False
+            [threading.Thread(target=pump, args=(k,), daemon=True).start() for k in range(len(sides))]; since = moves = time.monotonic(); was = 0.
+            while not self.gone:
+                left = self.due - time.monotonic(); m = bus.timed_pop_filtered(int(max(.001, min(.05, left if left > 0 else .05)) * G.SECOND), T.ERROR | T.EOS | T.ASYNC_DONE | T.APPLICATION); t = time.monotonic()
+                if fault: print("trailer behind:", repr(fault[0])[:200], file=sys.stderr); (not isinstance(fault[0], OSError) or getattr(fault[0], "code", 0) in (403, 404, 410)) and begin_anew(self.uri); return False      # not where only the connection is gone
+                if m and m.type == T.ERROR: print("trailer behind:", m.parse_error()[0].message, file=sys.stderr); begin_anew(self.uri); return False
+                if m and m.type == T.EOS: self.uri = saved_film(self.uri) or self.uri; break
+                if m and m.type == T.ASYNC_DONE: ready = True
+                if not self.many and t - since > 25: return False
+                here = now(); more = min(till) - here; (HASTE.add if more < (AHEAD - 1 if dry else LEAD) else HASTE.discard)(self)
+                if here != was: was, moves = here, t
+                if not goes and ready and t >= self.due and more > (3.5 if dry else .2): goes = True; moves = t; p.set_state(G.State.PLAYING)
+                elif goes and more < 2 and t - moves > .2:                      # the connection is too slow for it: a moment's rest, and not picture by picture. What decodes it keeps its last pictures back, so more is never quite 0
+                    goes = False; p.set_state(G.State.PAUSED)
+                    if not dry: dry = True; begin_anew(self.uri)                # next time with fewer lines
+        finally: over.set(); HASTE.discard(self); [x.disconnect(n) for x, n in ears]; p.set_state(G.State.NULL)
+        return self.gone or self.play()
     def play(self):
-        G, make = self.G, self.G.ElementFactory.make; p = G.Pipeline.new(None); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
+        G, make = self.G, self.G.ElementFactory.make; p = steady(G.Pipeline.new(None)); d, v, s = make("uridecodebin"), make("videoconvert"), make("appsink"); T = G.MessageType; film = G.Caps.from_string("video/x-raw(ANY)")
         if not (d and v and s): return False
-        ear = [make(n) for n in ("queue", "audioconvert", "audioresample", "volume", self.speaker or "autoaudiosink")] if self.loud > 0 else []      # its sound, faintly, only where that was switched on
-        if ear and all(ear): film = G.Caps.from_string("video/x-raw(ANY); audio/x-raw"); ear[3].set_property("volume", self.loud); [p.add(x) for x in ear]; [a.link(b) for a, b in zip(ear, ear[1:])]
-        else: ear = []
+        ear = self.ears(p)                                                     # its sound, only where that was switched on
+        if ear: film = G.Caps.from_string("video/x-raw(ANY); audio/x-raw")
         size = make("videoscale") if self.fit and not self.gl else None; pace = make("videorate") if size else None      # no more than 30 pictures a second are made larger: half of the trailers have 60, and each one takes a while
         if size: [x.set_property("n-threads", 4) for x in (v, size) if x.find_property("n-threads")]; pace and (pace.set_property("max-rate", 30), pace.set_property("drop-only", True))
         for x, k, y in ((d, "uri", self.uri), (d, "caps", film), (d, "expose-all-streams", False), (d, "use-buffering", True), (d, "connection-speed", 8000 if self.high > 900 and self.gl else 3500 if self.high > 540 else 2000),      # not playbin, which would decode the sound even if it is not to be played. The speed chooses the quality: 1080 lines where the picture is higher than 900 and the graphics card draws it (720 looked soft there), 720, or 480 in a small window
-                (s, "caps", G.Caps.from_string(f"video/x-raw,format={'NV12' if self.gl else 'BGRx'}" + (f",height={self.fit[1]},pixel-aspect-ratio=1/1" if size else ""))), (s, "max-buffers", 1), (s, "drop", True), (s, "qos", True), (s, "enable-last-sample", False), (s, "emit-signals", True)): x.set_property(k, y)
-        [p.add(x) for x in (d, v, s)]; chain = [v, *([pace] if pace else []), *([size] if size else []), s]; [p.add(x) for x in chain[1:-1]]; [a.link(b) for a, b in zip(chain, chain[1:])]; ears = (d, d.connect("pad-added", lambda _d, q: joined(q))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = held = False; since = time.monotonic(); had = 0
-        def joined(q):
-            here = q.get_current_caps() or q.query_caps(None)
-            if here.to_string().startswith("audio/"): to = ear and ear[0].get_static_pad("sink"); to and not to.is_linked() and q.link(to); return
-            to = v.get_static_pad("sink")
-            if to.is_linked(): return
-            here = q.get_current_caps() or q.query_caps(None); far = SYS == "win" and "D3D11Memory" in here.to_string() and make("d3d11download")      # the graphics card decoded it, and has it
-            if far: p.add(far); far.sync_state_with_parent(); far.get_static_pad("src").link(to); to = far.get_static_pad("sink")
-            q.link(to)
+                ): x.set_property(k, y)
+        self.screen(s, f",height={self.fit[1]},pixel-aspect-ratio=1/1" if size else "")
+        [p.add(x) for x in (d, v, s)]; chain = [v, *([pace] if pace else []), *([size] if size else []), s]; [p.add(x) for x in chain[1:-1]]; [a.link(b) for a, b in zip(chain, chain[1:])]; ears = (d, d.connect("pad-added", lambda _d, q: self.joined(p, q, v, ear))), (s, s.connect("new-sample", self.sample)), *([(d, d.connect("source-setup", goes_there))] if FROM_ARCHIVE.match(self.uri) else []); bus = self.bus = p.get_bus(); long = 0; sought = ready = low = held = False; since = time.monotonic(); had = 0
         def go(part, most): at = min(part * long, most); return bool(long) and p.seek(1., G.Format.TIME, G.SeekFlags.FLUSH | G.SeekFlags.KEY_UNIT | G.SeekFlags.SNAP_NEAREST, G.SeekType.SET, int(at * 1e9), G.SeekType.SET, int((long - min(5, .06 * long)) * 1e9))      # to the end, but without the names there
         try:
             if p.set_state(G.State.PAUSED) == G.StateChangeReturn.FAILURE: return False
@@ -8794,7 +8968,7 @@ class Reel(threading.Thread):
             return True
         finally: [x.disconnect(n) for x, n in ears]; p.set_state(G.State.NULL)
     def sample(self, s):
-        q = s.emit("pull-sample"); now = time.monotonic()
+        q = s.emit("pull-sample"); now = time.monotonic(); self.many or self.quick is not None or HASTE.discard(self)
         if q and not self.gone and (self.gl and not self.calm or now - self.last > 1 / 36):      # without OpenGL 30 a second are enough
             c = q.get_caps().get_structure(0); w, h = c.get_value("width"), c.get_value("height"); b = q.get_buffer(); data = b.extract_dup(0, b.get_size()); how = c.get_value("colorimetry") or ""; self.last = now
             if len(data) == ((w + 3) // 4 * 4 * ((h + 1) // 2 * 3) if self.gl else w * h * 4): self.many += 1; self.got(self, (w, h, float(how == "bt601" or how.split(":")[1:2] == ["4"]) + 2. * how.startswith("1:"), data if self.gl else cairo.ImageSurface.create_for_data(bytearray(data), cairo.FORMAT_RGB24, w, h)))
@@ -8827,7 +9001,8 @@ class Still(Reel):
 class Behind:
     """The chosen game's trailer behind the words in List and Spotlight, in place of its wide picture: only if that is switched on, once the choice has rested for a moment, and while nothing else goes on."""
     GO = .18; COME = property(lambda self: .5 if self.kind == "film" else .3)      # a picture is there at once, so it comes sooner than a trailer
-    def __init__(self, app): self.app = app; self.kind = None; self.under = self.by = None; self.key = self.reel = self.frame = self.id = self.new = self.kept = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None
+    def __init__(self, app): self.app = app; self.kind = None; self.under = self.by = None; self.key = self.reel = self.frame = self.id = self.new = self.kept = None; self.at = self.begun = self.left = self.high = 0.; self.timer = 0; self.bad = {}; self.sheet = None; self.fell = {}
+    def fail(self, i): n = self.fell[i] = self.fell.get(i, 0) + 1; self.bad[i] = time.monotonic() - 300 + (3, 6, 12, 25, 60, 300)[min(n, 6) - 1]      # a connection that was gone for a moment, as right after a game: soon again, and only then more and more seldom
     def fitting(self):
         """Its newest picture. None while it is one for the other way of drawing: from List to a view with OpenGL, or back, the last one is still there for a moment."""
         f = self.last; return f if f and isinstance(f[3], bytes) == (self.app.view != "list" and bool(self.app.shelf.gl)) else None
@@ -8863,7 +9038,7 @@ class Behind:
                 w = a.page.area if a.view == "list" else a.shelf.area; gl = a.view != "list" and bool(a.shelf.gl); high = w.get_allocated_height() * w.get_scale_factor(); lost = lambda r: GLib.idle_add(self.lost, r, g["id"]); old = self.reel; old and old.quit()      # the picture stays until the trailer's first one is there
                 if not old: self.frame = self.new = None
                 if due == "still": self.kept = True; self.reel = Still(a.films, GLib.filename_to_uri(os.path.abspath(hero(g)), None), gl, high, self.got, lost)
-                else: uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, gl, high, self.got, lost, loud=FAINT[a.murmur] if a.murmur is not None and not a.hushed else 0., speaker=a.speaker, due=self.at + a.linger); self.reel.calm = True
+                else: uri = a.film_of(g); own = saved_film(uri) if a.hoard else None; self.kept = own or a.hoard and uri.startswith("file:"); own and a.seen_film(uri); self.reel = Reel(a.films, own or uri, gl, high, self.got, lost, loud=FAINT[a.murmur] if a.murmur is not None and not a.hushed else 0., speaker=a.speaker, due=self.at + a.linger, quick=a.hoard); self.reel.calm = True
                 self.kind = due
         elif key and self.kind != "film": times = [self.at + soon] * bool(still and self.kind is None) + [self.at + early] * bool(film); wait = max(.005, min([.5, *(t - now for t in times)]))
         if a.hoard and g and self.reel and self.kind == "film" and not self.kept and self.begun and now - self.begun > 3: self.kept = True; a.save_soon(a.film_of(g))
@@ -8883,9 +9058,9 @@ class Behind:
             f = file_of(r.uri) if r.uri.startswith("file:") else ""
             if f.startswith(HOARD + "/") and os.path.isfile(f):               # a damaged copy: away with it, and the trailer comes from the internet again
                 try: os.remove(f)
-                except OSError: self.bad[i] = time.monotonic()
+                except OSError: self.fail(i)
                 self.stop(); self.key = None
-            else: self.bad[i] = time.monotonic()
+            else: self.fail(i); GLib.timeout_add(int(max(1, 300.1 - time.monotonic() + self.bad[i]) * 1000), lambda: self.app.win and self.look() and False)      # nobody else would ask again while this game stays chosen
             self.look()
         return False
     # --- its pictures. They come from the player's thread; the newest counts
@@ -8895,7 +9070,7 @@ class Behind:
         if new and new[0] is self.reel:
             if self.begun and self.frame and self.by is not new[0]: self.under = self.frame; self.begun = time.monotonic(); self.glide()      # a trailer after the picture: the picture stays below while the trailer comes
             self.by = new[0]; self.frame = new[1]
-            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.app.view != "list" and self.app.shelf.go(); self.glide()
+            if not self.begun: self.begun = time.monotonic(); self.id = self.key[0]; self.neared = None if self.fell.pop(self.id, 0) else getattr(self, "neared", None); self.app.view != "list" and self.app.shelf.go(); self.glide()
             self.show()
         return False
     def glide(self):
@@ -9254,12 +9429,16 @@ class Details:
         try: d = json.load(open(ABOUT)); self.web, self.disk = ({i: fine(x) for i, x in d[k].items()} for k in ("web", "disk"))
         except (OSError, ValueError, KeyError, TypeError, AttributeError): self.web, self.disk = {}, {}
         self.facts = merged(self.web, self.disk)
-    def watch_facts(self): GLib.timeout_add(200, lambda: self.learn() and False); GLib.timeout_add_seconds(900, lambda: bool(self.win) and (self.learn(), True)[1])
+    def load_films(self):
+        """The player. In a thread."""
+        if self.films is None: self.films = player() or False
+        self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game(), self.behind.look()) and False)
+    def watch_facts(self): (self.trails or self.cast) and threading.Thread(target=self.load_films, daemon=True).start(); GLib.timeout_add(200, lambda: self.learn() and False); GLib.timeout_add_seconds(900, lambda: bool(self.win) and (self.learn(), True)[1])
     def learn(self):
         """Read what is on the disk, and ask about the games that nobody was asked about yet, all in the background. Hidden games are left out."""
         if self.learning: self.unlearned = True; return
         games = [g for g in self.games if g["group"] != "Emulators" and g["id"] not in self.hidden]
-        if not games or self.unsure: return
+        if not games or self.unsure: self.unlearned = True; return               # done() asks again as soon as the list is there. Without that, no trailer played for a quarter of an hour where looking for the games takes longer than a moment
         self.learning = True; self.unlearned = False; here = lambda: bool(self.win) and self.online and not self.first
         where = {g["id"]: n for n, g in enumerate(self.hits)}; at = where.get(self.here_id(), 0); N = len(where); away = lambda g: min((where[g["id"]] - at) % N, (at - where[g["id"]]) % N) if g["id"] in where else N; games.sort(key=away)      # the chosen game first, then those beside it
         turn = threading.RLock(); web, disk = dict(self.web), dict(self.disk); told = [-9., None, time.monotonic()]; bad = []; loading = []
@@ -9280,10 +9459,7 @@ class Details:
                 told[0] = time.monotonic(); self.soon(self.learned, web, disk, merged(web, disk)); reel(); time.monotonic() - told[2] > 5 and keep()
         def reel():
             """The player is only loaded once there is something to play, or will be in a moment."""
-            if self.films is None and not loading and (self.cast or self.trails and here() or any(x.keys() & {"trailer", "archive", "msfilm", "film"} for x in (*web.values(), *disk.values()))): loading.append(1); threading.Thread(target=load, daemon=True).start()
-        def load():
-            if self.films is None: self.films = player() or False
-            self.soon(lambda: self.win and (self.shelf.tooled() if self.view == "spotlight" else self.view == "list" and self.tell_game(), self.behind.look()) and False)
+            if self.films is None and not loading and (self.cast or self.trails and here() or any(x.keys() & {"trailer", "archive", "msfilm", "film"} for x in (*web.values(), *disk.values()))): loading.append(1); threading.Thread(target=self.load_films, daemon=True).start()
         def alone(work):
             """A part of the round in a thread of its own: what goes wrong in one doesn't stop the others."""
             def go():
@@ -9444,10 +9620,10 @@ class Details:
         if not self.learning and g["id"] in self.web: self.web = {**self.web, g["id"]: {k: v for k, v in self.web[g["id"]].items() if k not in ("archive", "looked")}}; self.facts = merged(self.web, self.disk)
         self.learn()
     def trailer(self, g=None, again=False):
-        """again: it couldn't be reached, so the saved copy."""
+        """again: it couldn't be reached, so the saved copy. One of Microsoft's takes this player five seconds and more, so there the saved copy always comes first."""
         g = g or self.here()
         if not self.has_trailer(g): w = self.watch_of(g); w and self.visit(w); return
-        self.settle(); uri = self.film_of(g); uri = again and saved_film(uri) or uri; self.film = Film(self, self.films, g, uri, "Saved on this computer" if uri.startswith("file:") and HOARD in file_of(uri) else "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Microsoft Store" if uri.startswith(MSFILMS) else "From the Steam store")
+        self.settle(); uri = self.film_of(g); uri = (again or self.hoard and uri.startswith(MSFILMS)) and saved_film(uri) or uri; self.film = Film(self, self.films, g, uri, "Saved on this computer" if uri.startswith("file:") and HOARD in file_of(uri) else "A video file on this computer" if uri.startswith("file:") else "From the Internet Archive, archive.org" if uri.startswith(ARCHIVE) else "From the Microsoft Store" if uri.startswith(MSFILMS) else "From the Steam store")
     def seen_film(self, uri):
         """The ones seen last stay the longest."""
         try: os.utime(saved_at(uri))
@@ -9460,6 +9636,23 @@ class Details:
         l = self.hits; i = next((n for n, x in enumerate(l) if x["id"] == g["id"]), None)
         if i is None or not self.hoard or not self.films: return
         near = [l[(i + d) % len(l)] for k in range(1, NEAR + 1) for d in (k, -k) if len(l) > 2 * k or 0 <= i + d < len(l)]; self.near_films = [u for u in dict.fromkeys(self.film_of(x) for x in near) if u and not u.startswith("file:") and not saved_film(u)]; self.near_films and self.hoard_on()
+        have = set(look_in(HOARD)[1]) if os.path.isdir(HOARD) else set(); N = len(l); ring = sorted(range(N), key=lambda n: min((n - i) % N, (i - n) % N))[:BEGINNINGS * 3 // 4]; has = lambda u: {os.path.basename(f) for f in (saved_at(u), start_at(u))} & have
+        self.starts = [u for u in dict.fromkeys(self.film_of(l[n]) for n in ring) if u and u.startswith("https:") and u.split("?")[0].endswith(".m3u8") and PLANS.get(u, 1) and not has(u)]; self.by_it = {self.film_of(x) for x in near}; self.starts and self.start_films()
+    def start_films(self):
+        """The first seconds of every game's trailer, the nearest first, so that each of them starts at once: about a megabyte a game. Two at a time, and never while the one that is looked at needs the connection."""
+        if getattr(self, "begins", 0): return
+        self.begins = 2; on = lambda: self.hoard and self.trails and bool(self.win) and not self.starting; bad = []
+        def work():
+            try:
+                while on() and len(bad) < 4 and shutil.disk_usage(HOME).free > 5 * 10 ** 9:
+                    try: u = self.starts.pop(0)
+                    except IndexError: break
+                    (HASTE.add if u in self.by_it else HASTE.discard)("near"); after_you(on, "near")
+                    try: on() and begun_film(u, True, lambda: after_you(on, "near"))
+                    except (OSError, ValueError) as e: bad.append(e)
+            finally:
+                self.begins -= 1; HASTE.discard("near"); bad and print("trailers ahead:", repr(bad[-1])[:200], file=sys.stderr)
+        [threading.Thread(target=work, daemon=True).start() for _ in range(2)]
     def hoard_on(self):
         if self.hoarding: return
         self.hoarding = True
@@ -9469,15 +9662,17 @@ class Details:
                     if u == self.next_film: self.next_film = None
                     else: self.near_films = [x for x in self.near_films if x != u]
                     if not saved_film(u) and save_film(self.films, u, lambda: self.hoard and bool(self.win) and not self.starting): pass      # no sheet about how much they take: the pages where games are installed say it when the drive is nearly full
-            finally: self.hoarding = False
+            finally:
+                self.hoarding = False
+                with PIECING: HASTE or PIECES.clear()
         threading.Thread(target=work, daemon=True).start()
-    def hoarded(self): l = [s for f, s in kept_known(self.kept_news) or () if f.startswith(HOARD + "/") and f.endswith(".mp4")]; n, s = len(l), sum(l); return f"{n} saved, {room(s)} of at most {HOARDED // 10 ** 9} GB" if n else f"They start faster, also offline. Up to {HOARDED // 10 ** 9} GB"
+    def hoarded(self): l = [(f, s) for f, s in kept_known(self.kept_news) or () if f.startswith(HOARD + "/") and f.endswith((".mp4", ".start"))]; n, s = sum(f.endswith(".mp4") for f, _ in l), sum(s for _, s in l); return f"{n} saved, {room(s)} of at most {HOARDED // 10 ** 9} GB" if n else f"They start faster, also offline. Up to {HOARDED // 10 ** 9} GB"
     def let_go(self):
         """Stop the trailer behind the games. Windows deletes no file that is still open, so there this waits until the player has let go of it."""
         b = self.behind; b.kept = None; b.stop(); b.key = None; SYS == "win" and Reel.one.acquire(timeout=3) and Reel.one.release()
     def purge(self):
         """All saved trailers go, with one press. The switch stays as it is."""
-        self.next_film = None; self.near_films = []; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; kept_known.at = -999.; kept_known.files = [x for x in kept_known.files or () if not x[0].startswith(HOARD + "/")]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
+        self.next_film = None; self.near_films = []; self.starts = []; n = saved_films()[1]; self.let_go(); drop_oldest(0); self.heavy = False; self.save(); left = saved_films()[1]; kept_known.at = -999.; kept_known.files = [x for x in kept_known.files or () if not x[0].startswith(HOARD + "/")]; self.panel.get_visible() and self.panel.close(); self.behind.look(); self.say(f"{room(n - left)} freed. A trailer is still in use, so {room(left)} couldn't be deleted. Try again in a moment" if left else f"Saved trailers deleted. {room(n - left)} freed", 9 if left else 5)
     def weigh(self):
         """Say once that the saved trailers take a lot of room, and offer to delete them right there. Again only after they were deleted. Never over anything else."""
         if not self.win or self.first or self.heavy or not self.win.is_active() or not self.behind.free(): return False
@@ -9486,7 +9681,7 @@ class Details:
         self.heavy = True; self.save(); self.settle(); self.panel.open(f"Saved trailers take up {room(s)}", [[self.update_choice("Delete them all", self.purge), self.update_choice("Keep them", self.panel.close)]], f"There are {n} of them. You lose nothing by deleting them: trailers then come from the internet again. Your games, covers and own videos stay.\n\nYou can also do this later: Settings, General, Delete saved trailers.", wide=460); b = next((b for r in self.panel.rows for b in r if b.get_label() == "Keep them"), None); b and self.panel.aim(b); return False
     def switch_hoard(self):
         """Switched off, the saved ones go at once: that is what the space is wanted for."""
-        self.hoard = not self.hoard; n = 0; self.next_film = None; self.near_films = []
+        self.hoard = not self.hoard; n = 0; self.next_film = None; self.near_films = []; self.starts = []
         if not self.hoard: n = saved_films()[1]; self.let_go(); drop_oldest(0); n -= saved_films()[1]; self.heavy = False
         self.save(); self.lit(); self.behind.look(); self.settings("more"); self.say("Each trailer that plays behind your games is saved, up to 6 GB" if self.hoard else f"Trailers aren't saved anymore. {room(n)} freed" if n else "Trailers aren't saved anymore", 4)
     def recast(self, g, f):
@@ -9567,7 +9762,7 @@ class Details:
         self.say(("Rest on a game for a moment, and its trailer plays" if self.view in self.screens else "Trailers are on. They play in " + self.playing_in()) if self.trails and gliding() else "The system's animations are switched off, so no trailers play" if self.trails else "Trailers in the background: off", 4 if self.trails else 2)
     def trailless(self):
         """What is missing for them, or nothing."""
-        return "" if self.online or any(self.cast.values()) or self.hoard and any(f.startswith(HOARD + "/") for f, _ in kept_files()) else "Needs \u201cLook up details online\u201d: Settings, Games"
+        return "" if self.online or any(self.cast.values()) or self.hoard and any(f.startswith(HOARD + "/") and f.endswith(".mp4") for f, _ in kept_files()) else "Needs \u201cLook up details online\u201d: Settings, Games"
     def trail_lit(self):
         """Their switch in the view menu, and the one in the settings. Without GStreamer there is none."""
         b = self.runner; why = self.trailless(); on = self.trails and not why; b.set_visible(False); b.set_sensitive(not why); self.running.set_text(why or (f"On, in {self.playing_in()}, without sound" if on else "Off. Play behind the game you rest on")); b.get_accessible().set_name("Trailers: " + ("on" if on else "off")); q = b.get_style_context(); (q.add_class if on else q.remove_class)("on"); b.queue_draw()
@@ -10273,7 +10468,7 @@ class Chimes(threading.Thread):
     def pack(self, data): return self.G.Buffer.new_wrapped(data)
     def line(self, title, rate, n, each, slack):
         """n sources, mixed, to the computer's sound output. each: how much is mixed at a time, in ms, and slack: how much waits in the output."""
-        G = self.G; p = G.Pipeline.new(None); p.on = False; live = n == self.VOICES
+        G = self.G; p = steady(G.Pipeline.new(None)); p.on = False; live = n == self.VOICES
         def add(name, **k):
             e = G.ElementFactory.make(name)
             if not e: raise RuntimeError(f"no {name or 'sound output'} in GStreamer")
@@ -11095,6 +11290,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         os.makedirs(DATA, exist_ok=True); json.dump({"favorites": sorted(self.fav), "played": self.played, "view": self.view, "theme": self.theme, "themes": self.mine, "accent": self.accent, "covers": Cover.BOX[0], "sort": self.sort, "tilt": self.tilted, "clock": self.hours, "text": self.text, "consoles": self.by_console, "hidden": sorted(self.hidden), "hid": sorted(self.hid), "launch": self.launch, "keys": self.binds, "news": self.updates, "saves": self.sync.c, "loud": self.loud, "online": self.online, "collections": self.sets, "saver": self.rest, "scene": self.scene, "full": self.full, "fullstart": self.fullstart, "trailers": self.trails, "bigs": self.bigs, "backs": sorted(self.backs), "tallies": sorted(self.tallies), "pad": self.padmap, "linger": self.linger, "films": self.cast, "hoard": self.hoard, "room": HOARDED // 10 ** 9, "murmur": self.murmur, "screens": sorted(self.screens), "heavy": self.heavy, "ready": self.ready, "shut": sorted(self.shut), "fetch": self.fetch, "gl": with_gl.on is not False, "fps": self.fps, "friends": self.friends, "discord": self.discord, **({"new": True} if self.first else {}), **self.noises, "muted": self.hushed, "afar": self.afar, "drives": self.everywhere, "simple": self.simple, "just": sorted(JUST), "bell": sorted(self.bell), "coming": sorted(self.coming)}, open(STATE + ".new", "w"), indent=1); swap_in(STATE + ".new", STATE)
     def do_activate(self):
         if not self.win: it = Gtk.IconTheme.get_default(); it.set_search_path(list(dict.fromkeys(it.get_search_path()))); self.win = Gtk.ApplicationWindow(application=self, title="All Games", icon_name="game-launcher"); self.screen_hz = (0, 0); SYS == "win" and self.win.connect("realize", lambda w: w.get_frame_clock().connect("before-paint", self.paced)); SYS == "mac" or self.win.set_icon_from_file(OWNICONS + "game-launcher.svg"); self.win.set_default_size(1200, 780); self.wire(); self.root = Gtk.EventBox(); self.root.glass = False; self.root.group = None; self.root.connect("draw", self.gather); self.root.connect_after("draw", self.show_group); self.root.connect("draw", lambda w, c: False if self.under_covers(w, c) else Gtk.render_background(self.win.get_style_context(), c, 0, 0, w.get_allocated_width(), w.get_allocated_height()) or self.backdrop(w, c)); self.root.add(self.build()); self.win.add(self.root); self.put_back(); self.win.show_all(); self.ready_top(); self.note.hide(); self.normal(); self.watch_saves(); self.watch_updates(); self.watch_feats(); self.watch_facts(); self.watch_drives(); GLib.timeout_add(5000, keep_sizes); self.hello or GLib.timeout_add(1500, self.seek_roms)
+        elif self.starting and self.job: self.job["again"] = True              # opened once more while a game starts: by the helper, as the game is over, or by hand
         at = self.win.get_window(); self.win.present_with_time(GdkX11.x11_get_server_time(at)) if SYS == "linux" and isinstance(at, GdkX11.X11Window) else self.win.present()      # with the time, or it may stay behind
         self.refresh()
     def wire(self):
@@ -11183,6 +11379,7 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
             if self.unsure:                                                  # what was asked for while last time's list was showing
                 self.unsure = False; w, self.wanted = self.wanted, None; now = next((x for x in g if x["id"] == w), None)
                 if w: self.start(now) if now else self.vanished(self.wished_for, gone(self.wished_for) or "gone")
+            self.unlearned and self.learn()
         old = seen() if t else None
         if t and not old: t.join(.2)                                         # mostly there already: the window's first picture has the games. With last time's list there is nothing to wait for
         if t and not t.is_alive(): done(self.ahead.pop()); return
@@ -12025,6 +12222,8 @@ class Launcher(Gtk.Application, Simple, Welcome, Sounds, Night, Details, Achieve
         def watch():
             if not self.win or self.job is not job: return False
             if self.canceled(job): self.starting = False; self.job = None; self.say(f"Canceled {g['name']}", 4); return False
+            if job.get("again") and job.get("back") and job["back"].poll() is not None:      # the game was quit before its window was recognized. Without this, All Games went on waiting for it, and showed no trailers meanwhile
+                self.starting = False; self.job = None; card and card.poll() is None and card.terminate(); self.note.hide(); self.behind.look(); return False
             if card and card.poll() is None or not job["sure"]: return True
             game = opened(before)
             if not game and not there(): self.starting = False; self.say(f"{g['name']} doesn't seem to have started.", 9); self.chime("cant"); return False
